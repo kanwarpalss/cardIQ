@@ -4,6 +4,7 @@ import { createCachedResource } from "./resource-cache";
 
 export type OrdersAllPayload = {
   orders: unknown[];
+  coverage?: { source: string; latest: string | null }[];
   error?: string;
 };
 

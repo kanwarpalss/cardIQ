@@ -21,6 +21,7 @@
 //   • Item/restaurant extraction tries the HTML path first, then the text table.
 
 import { type ParsedOrder, type OrderItem, parseInrAmount, decodeEntities } from "./types";
+import { extractItemsGeneral } from "./item-extract";
 
 // Global on purpose: split payments produce MULTIPLE "Paid Via" rows
 // (e.g. "Paid Via Swiggy Money ₹50.00" + "Paid Via Credit/Debit card ₹315.00").
@@ -69,16 +70,16 @@ function paymentBreakdown(text: string): PaidBreakdown | undefined {
     paid.push({ method: m[1], amount: parseInrAmount(m[2]) });
   }
   if (paid.length === 0) return undefined;
-  const card = paid.filter((p) => /card/i.test(p.method));
+  const card = paid.filter((p) => /card/i.test(p.method) && !/gift|voucher/i.test(p.method));
   const voucher = paid.filter((p) => /money|wallet|voucher|gift\s*card|balance/i.test(p.method));
   return {
     // Payment rows are mutually exclusive funding portions. Their sum is the
     // actual order value, whereas the old parser silently kept only the card
     // row and lost the voucher-funded portion of split orders.
     total: paid.reduce((sum, p) => sum + p.amount, 0),
-    ...(card.length ? { card: card.reduce((sum, p) => sum + p.amount, 0) } : {}),
+    card: card.reduce((sum, p) => sum + p.amount, 0),
+    voucher: voucher.reduce((sum, p) => sum + p.amount, 0),
     ...(voucher.length ? {
-      voucher: voucher.reduce((sum, p) => sum + p.amount, 0),
       voucherBrand: voucher[voucher.length - 1].method.trim(),
     } : {}),
   };
@@ -111,6 +112,7 @@ export function parseSwiggyOrder(subject: string, text: string, html: string): P
     }
   }
   if (items.length === 0) items.push(...itemsFromText(text));
+  if (items.length === 0) items.push(...extractItemsGeneral(text, "Swiggy"));
 
   // ── Restaurant: HTML bold-<p> (Format A), else the text label (Format B). ──
   const journeyIdx = html.indexOf("ORDER JOURNEY");

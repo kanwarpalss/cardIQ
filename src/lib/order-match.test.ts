@@ -346,3 +346,21 @@ describe("reviewStatusFor — auto-confirm policy (migration 014)", () => {
     expect(reviewStatusFor("low")).toBe("pending");
   });
 });
+
+describe("merchant similarity and ambiguity safeguards", () => {
+  it("never treats a generic shared word or a substring as merchant identity", () => {
+    expect(matchOrderToTxn(order({ source: "generic", merchant_name: "Happy Home" }), [txn({ merchant: "Pure Home" })])?.confidence).not.toBe("high");
+    expect(matchOrderToTxn(order({ source: "amazon" }), [txn({ merchant: "NOTAMAZON TEST" })])?.confidence).not.toBe("high");
+  });
+  it("a distinctive near-name within exactly two hours can skip review, one millisecond later cannot", () => {
+    const o = order({ source: "generic", merchant_name: "Syntheticbrand", order_at: "2026-11-10T12:00:00Z" });
+    expect(matchOrderToTxn(o, [txn({ merchant: "Syntheticbrnd", txn_at: "2026-11-10T14:00:00Z" })])?.confidence).toBe("high");
+    expect(matchOrderToTxn(o, [txn({ merchant: "Syntheticbrnd", txn_at: "2026-11-10T14:00:00.001Z" })])?.confidence).toBe("medium");
+  });
+  it("a second amount candidate cannot be ignored merely because its name is different", () => {
+    expect(matchOrderToTxn(order({}), [txn({}), txn({ id: "other", merchant: "Unrelated" })])?.confidence).toBe("low");
+  });
+  it("a split cannot be called fully covered with a fifty-paise voucher shortage", () => {
+    expect(matchSplitOrderToTxn(order({ total_amount: 1000 }), [txn({ amount_inr: 100 })], 899.5)).toBeNull();
+  });
+});
