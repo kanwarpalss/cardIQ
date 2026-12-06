@@ -320,6 +320,16 @@ A one-stop credit-card destination: syncs bank transaction emails from Gmail (Ax
 - **Tests: 327 passing** (up from 239 at session start). Typecheck + lint clean. Pushed to Vercel.
 - **All 4 migrations applied:** 013 (orders_any_source), 014 (review_status), 015 (vouchers), 016 (duplicate_of).
 
+### Wishlist (not started)
+
+Moved here from the retired `HANDOFF.md` (2026-12-06); it was the one part of it this SPEC lacked.
+
+- Anthropic-backed chat for "what did I spend on flights last quarter?"
+- Card recommendation engine (knowledge base of cards + your spend pattern → "switch from Magnus to Atlas because…")
+- Reward-points tracking per card
+- Statement-period view (not just calendar months)
+- Export to CSV / GST helper
+
 ## §6b Current State (as of 2026-07-12)
 
 **New 2026-07-12 (C order-matching redesign — merchant-first ranking):**

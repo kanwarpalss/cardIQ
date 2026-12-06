@@ -8,7 +8,7 @@ extracted. Structured in the canonical **three zones** (see
 - **Zone B** — cardIQ-specific knowledge (architecture, conventions, gotchas).
 - **Zone C** — generic principles that are promotion *candidates* (smell
   global, not yet cleared the `puppy-lesson` gate). The `G1`–`G13` anchors
-  here are referenced by commit messages and HANDOFF.md — **do not renumber.**
+  here are referenced by commit messages and SPEC.md — **do not renumber.**
 
 Read this before touching the code. Add to it when you fix something
 non-obvious.
@@ -35,7 +35,7 @@ or severity fast-track), move it here as a pointer:
 
 > These apply beyond cardIQ but have **not** been promoted to global. Each is
 > a candidate for `puppy-lesson propose`. `G`-anchors are stable — referenced
-> by commit messages (`fix(sync): … (G1)`) and HANDOFF.md. Do not renumber.
+> by commit messages (`fix(sync): … (G1)`) and SPEC.md. Do not renumber.
 
 ### G1. Supabase `.select()` defaults to a 1000-row cap
 

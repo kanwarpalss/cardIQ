@@ -280,7 +280,7 @@ tests add cleanly).
       within one run cycle.
 - [ ] `npx vitest run` is still ≥74 passing (existing) + new tests
       green. `npx tsc --noEmit` clean.
-- [ ] HANDOFF.md updated with the new tab + new tables; LEARNINGS.md
+- [ ] SPEC.md updated with the new tab + new tables; LEARNINGS.md
       gets whatever new project-specific lesson we paid for.
 
 ---

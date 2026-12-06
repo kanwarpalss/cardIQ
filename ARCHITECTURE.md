@@ -343,7 +343,7 @@ cardiq-app/
 ├── .env.local                ← Secrets (NEVER commit this)
 ├── .env.local.example        ← Template (safe to commit)
 ├── README.md                 ← Setup instructions
-├── HANDOFF.md                ← For future Claude sessions
+├── SPEC.md                   ← For future Claude sessions (the single source of truth)
 └── ARCHITECTURE.md           ← This file
 ```
 

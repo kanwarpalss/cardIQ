@@ -218,7 +218,7 @@ When you want to start the next session (capturing real API fixtures
 > **cardIQ Dining — sessions captured on Mac mini, all three
 > `dining-verify-session.ts` checks pass, Dining tab shows empty
 > state cleanly with 3 green session dots. Ready for chunks 5b–d
-> (per-platform scrapers + orchestrator). Read `HANDOFF.md` +
+> (per-platform scrapers + orchestrator). Read `SPEC.md` +
 > `docs/DINING_BUILD_PLAN.md` + `docs/DINING_SCRAPE_STRATEGY.md` +
 > `docs/DINING_RUNBOOK.md` first.**
 
@@ -269,7 +269,7 @@ Anything else weird, screenshot it and share next session 📸
   locked decisions D1–D5, definition of done.
 - `docs/DINING_SCRAPE_STRATEGY.md` — two endpoint tiers × three
   freshness tiers; bootstrap math; politeness policy.
-- `HANDOFF.md` — current state of the whole cardIQ project, what's
+- `SPEC.md` — current state of the whole cardIQ project, what's
   shipped, what's pending, conventions.
 
 Good luck — see you on the other side 🚀
