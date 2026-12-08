@@ -9,6 +9,14 @@ const voucher = (p: Partial<WorkflowVoucher> = {}): WorkflowVoucher => ({ id: "v
 const run = (orders = [order()], txns = [txn()], vouchers: WorkflowVoucher[] = []) => planOrderWorkflow({ orders, txns, vouchers });
 
 describe("shared order association workflow", () => {
+  it.each([[100.99,101.74,true],[100.01,99.26,true],[100,100.751,false],[Number.MAX_VALUE,Number.MAX_VALUE,true]])("amount indexing retains tolerance boundaries %s → %s",(total,charge,expected)=>{
+    const r=run([order({total_amount:total})],[txn({amount_inr:charge})]);
+    expect(!!r.orders[0].txn_id).toBe(expected);
+  });
+  it("amount indexing retains original order for equally close charge candidates",()=>{
+    const r=run([order({total_amount:100})],[txn({id:"first",amount_inr:100.5}),txn({id:"second",amount_inr:99.5})]);
+    expect(r.orders[0]).toMatchObject({txn_id:"first",review_status:"pending"});
+  });
   it("a richer duplicate cannot take a manually assigned charge", () => {
     const manual = order({id:"manual",source:"razorpay",items:[],payment_evidence:"manual",card_paid_amount:891,voucher_paid_amount:0,txn_id:"t",review_status:"confirmed"});
     const r=run([manual,order({id:"richer",source:"swiggy",order_at:"2026-11-08T12:21:00Z"})]);

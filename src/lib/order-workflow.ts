@@ -81,6 +81,17 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
     used.add(match.txnId); stats.voucherFunding += batch.length;
   }
   const eligible = active.filter(o => !o.duplicate_of && o.review_status !== "rejected");
+  // Narrow ordinary matching by amount before the shared guard parses dates.
+  // Neighbouring rupee buckets cover the full ₹0.75 tolerance; restore input
+  // order so equal-distance candidates keep the same deterministic tie-break.
+  const txnPositions = new Map(input.txns.map((t, i) => [t, i]));
+  const byRupee = new Map<number, TxnLite[]>();
+  for (const t of input.txns) {
+    if (!Number.isFinite(t.amount_inr) || t.amount_inr <= 0) continue;
+    const key = Math.floor(t.amount_inr);
+    const bucket = byRupee.get(key) ?? [];
+    bucket.push(t); byRupee.set(key, bucket);
+  }
   const candidates = eligible.filter(o => (!o.txn_id || o.review_status === "pending") && !(o.kind === "order" && o.voucher_paid_amount != null && o.voucher_paid_amount >= (o.total_amount ?? Infinity)))
     .sort((a, b) => rank(b) - rank(a) || a.order_at.localeCompare(b.order_at) || a.id.localeCompare(b.id));
   for (const o of candidates) {
@@ -88,7 +99,11 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
     // Pending proposals may become automatic, but never change their proposed
     // charge behind the user's back, nor release somebody else's claim.
     if (o.txn_id && orders.filter(x => x.txn_id === o.txn_id).length === 1 && !vouchers.some(v => v.txn_id === o.txn_id)) available.delete(o.txn_id);
-    const match = matchOrderToTxn(o, input.txns, available);
+    const amount = o.kind === "refund" ? o.total_amount : o.card_paid_amount ?? o.total_amount;
+    const bucket = Math.floor(amount ?? NaN);
+    const pool = [...new Set([bucket - 1, bucket, bucket + 1])].flatMap(key => byRupee.get(key) ?? [])
+      .sort((a,b) => txnPositions.get(a)! - txnPositions.get(b)!);
+    const match = matchOrderToTxn(o, pool, available);
     if (!match || (o.txn_id && match.txnId !== o.txn_id)) continue;
     const charge = input.txns.find(t => t.id === match.txnId)!;
     const rival = eligible.some(other => other.id !== o.id && (!other.txn_id || other.txn_id === charge.id)
@@ -121,12 +136,13 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
   // Deduct evidence before testing splits. A candidate must be entirely covered
   // by real, already-issued balance; failed splits reserve neither money nor a
   // charge, leaving both available for the next genuine purchase.
+  let evidenceStates: Map<string, number> | undefined;
   for (const o of eligible.filter(o => !o.txn_id && o.kind === "order" && o.voucher_paid_amount == null && o.source !== "razorpay" && (o.items?.length ?? 0) > 0)
     .sort((a, b) => a.order_at.localeCompare(b.order_at) || a.id.localeCompare(b.id))) {
-    const states = new Map(reconcileWithInferred(purchases, evidence, []).vouchers.map(v => [v.voucherId, v.remaining]));
+    evidenceStates ??= new Map(reconcileWithInferred(purchases, evidence, []).vouchers.map(v => [v.voucherId, v.remaining]));
     const allowed = compatibleVoucherKeys(orderBrandKey(o));
     const balance = purchases.filter(v => allowed.includes(normalizeBrand(v.brand)) && Date.parse(v.purchasedAt) <= Date.parse(o.order_at))
-      .reduce((sum, v) => sum + (states.get(v.id) ?? 0), 0);
+      .reduce((sum, v) => sum + (evidenceStates!.get(v.id) ?? 0), 0);
     const gatewayClaims = eligible.filter(other => other.source === "razorpay" && other.txn_id && other.payment_evidence !== "manual");
     const splitUsed = new Set(used);
     for (const gateway of gatewayClaims) {
@@ -143,6 +159,7 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
     Object.assign(o, { txn_id: split.txnId, card_paid_amount: split.cardAmount, voucher_paid_amount: split.voucherAmount,
       voucher_brand_key: null, payment_evidence: "inferred_split", match_confidence: split.confidence, review_status: reviewStatusFor(split.confidence) });
     used.add(split.txnId); evidence.push(candidate); stats.splits++;
+    evidenceStates = undefined;
     for (const gateway of gatewayClaims.filter(g => g.txn_id === split.txnId)) {
       Object.assign(gateway, { txn_id: null, match_confidence: null, duplicate_of: o.id, review_status: "pending" });
     }
