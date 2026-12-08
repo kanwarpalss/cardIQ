@@ -50,7 +50,9 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
 
   // Resolve duplicate reports before choosing charges. Never independently
   // reimplement the merchant-first transfer rule used by historical repairs.
-  const dedupActions = (["order", "refund"] as const).flatMap(kind => planDedup(active.filter(o => o.kind === kind).map(o => ({ ...o, itemsCount: o.items?.length ?? 0, merchantKey: orderBrandKey(o) }))));
+  // Human payment decisions and rejections are outside automatic duplicate
+  // cleanup. Their existing charges remain reserved in `used` below.
+  const dedupActions = (["order", "refund"] as const).flatMap(kind => planDedup(active.filter(o => o.kind === kind && o.payment_evidence !== "manual" && o.review_status !== "rejected").map(o => ({ ...o, itemsCount: o.items?.length ?? 0, merchantKey: orderBrandKey(o) }))));
   const blockedTransfers = new Set<string>();
   for (const a of dedupActions) {
     if (a.kind === "transfer") {
@@ -108,7 +110,7 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
   const evidence: Evidence[] = eligible.filter(o => o.kind === "order" && Number(o.voucher_paid_amount) > 0)
     .map(o => ({ id: o.id, brand: orderBrandKey(o), voucherBrand: o.voucher_brand_key, amount: o.voucher_paid_amount!, orderedAt: o.order_at,
       priority: o.payment_evidence === "manual" ? 2 : o.payment_evidence === "email" ? 1 : 0,
-      ...(o.payment_evidence === "manual" && o.voucher_draws?.length && o.voucher_draws.every(d => d.evidence === "manual") ? { reservedDraws: o.voucher_draws } : {}),
+      ...(o.payment_evidence === "manual" && o.voucher_draws?.length ? { reservedDraws: o.voucher_draws } : {}),
       evidence: o.payment_evidence === "manual" ? "manual" : o.payment_evidence === "inferred_split" ? "inferred_split" : "email" }));
   // Rejecting a card link does not revoke a separately verified wallet payment.
   // Keep its stored allocations byte-for-byte and reserve their balance first.
@@ -125,7 +127,7 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
     const allowed = compatibleVoucherKeys(orderBrandKey(o));
     const balance = purchases.filter(v => allowed.includes(normalizeBrand(v.brand)) && Date.parse(v.purchasedAt) <= Date.parse(o.order_at))
       .reduce((sum, v) => sum + (states.get(v.id) ?? 0), 0);
-    const gatewayClaims = eligible.filter(other => other.source === "razorpay" && other.txn_id);
+    const gatewayClaims = eligible.filter(other => other.source === "razorpay" && other.txn_id && other.payment_evidence !== "manual");
     const splitUsed = new Set(used);
     for (const gateway of gatewayClaims) {
       if (!vouchers.some(v => v.txn_id === gateway.txn_id) && !orders.some(other => other.id !== gateway.id && other.txn_id === gateway.txn_id)) splitUsed.delete(gateway.txn_id!);

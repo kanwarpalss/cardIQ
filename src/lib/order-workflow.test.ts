@@ -9,6 +9,24 @@ const voucher = (p: Partial<WorkflowVoucher> = {}): WorkflowVoucher => ({ id: "v
 const run = (orders = [order()], txns = [txn()], vouchers: WorkflowVoucher[] = []) => planOrderWorkflow({ orders, txns, vouchers });
 
 describe("shared order association workflow", () => {
+  it("a richer duplicate cannot take a manually assigned charge", () => {
+    const manual = order({id:"manual",source:"razorpay",items:[],payment_evidence:"manual",card_paid_amount:891,voucher_paid_amount:0,txn_id:"t",review_status:"confirmed"});
+    const r=run([manual,order({id:"richer",source:"swiggy",order_at:"2026-11-08T12:21:00Z"})]);
+    expect(r.orders[0]).toEqual(manual);
+    expect(r.orders[1].txn_id).toBeNull();
+    expect(run(r.orders,[txn()],r.vouchers).orders).toEqual(r.orders);
+  });
+  it("legacy manual draws retain their chosen voucher even without per-draw tags", () => {
+    const r=run([order({payment_evidence:"manual",card_paid_amount:0,voucher_paid_amount:891,voucher_draws:[{voucherId:"chosen",amount:891}]})],[],[voucher({id:"older"}),voucher({id:"chosen",purchased_at:"2026-11-02T00:00:00Z"})]);
+    expect(r.orders[0].voucher_draws?.map(d=>({voucherId:d.voucherId,amount:d.amount}))).toEqual([{voucherId:"chosen",amount:891}]);
+    expect(run(r.orders,[],r.vouchers).orders).toEqual(r.orders);
+  });
+  it("an inferred split cannot demote a manually linked gateway receipt", () => {
+    const manual=order({id:"manual",source:"razorpay",items:[],total_amount:400,card_paid_amount:400,voucher_paid_amount:0,payment_evidence:"manual",txn_id:"t",review_status:"confirmed"});
+    const r=run([manual,order({id:"richer",total_amount:1000})],[txn({amount_inr:400})],[voucher()]);
+    expect(r.orders[0]).toEqual(manual);
+    expect(r.orders[1].txn_id).toBeNull();
+  });
   it("releases legacy links whose amount evidence contradicts the charge, retaining both records",()=>{
     const r=run([order({total_amount:99,txn_id:"t",review_status:"confirmed"})],[txn({amount_inr:2749})]);
     expect(r.orders[0]).toMatchObject({total_amount:99,txn_id:null,review_status:"unmatched"});

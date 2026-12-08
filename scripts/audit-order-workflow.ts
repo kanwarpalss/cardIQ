@@ -3,6 +3,7 @@
 import {config} from "dotenv";
 import {createClient} from "@supabase/supabase-js";
 import {readOrderWorkflow} from "../src/lib/order-workflow-store";
+import {planOrderWorkflow} from "../src/lib/order-workflow";
 import {isOrderTxnPairCompatible} from "../src/lib/order-match";
 import {isObsoleteAmazonDeliveryOrder} from "../src/lib/imports/order-upload";
 import {importedOrderCoverage} from "../src/lib/order-coverage";
@@ -18,6 +19,21 @@ async function main(){
   const userId=users[0].user_id;
   const snapshot=await readOrderWorkflow(client,userId);
   const {orders,vouchers,txns}=snapshot;
+  if(process.argv.includes("--plan")){
+    const planned=planOrderWorkflow(snapshot),byId=new Map(planned.orders.map(o=>[o.id,o]));
+    for(const o of orders){
+      const next=byId.get(o.id)!;
+      if(o.review_status==="rejected"&&!isDeepStrictEqual(o,next))throw new Error("The preview would alter a rejected decision.");
+      if(o.payment_evidence!=="manual")continue;
+      for(const key of ["total_amount","card_paid_amount","voucher_paid_amount","voucher_brand_key","payment_evidence","duplicate_of"] as const)
+        if(!isDeepStrictEqual(o[key],next[key]))throw new Error(`The preview would alter manual ${key}.`);
+      if(o.txn_id&&next.txn_id!==o.txn_id)throw new Error("The preview would move a manually assigned charge.");
+      for(const draw of o.voucher_draws??[]){
+        if(!next.voucher_draws?.some(d=>d.voucherId===draw.voucherId&&d.amount===draw.amount))throw new Error("The preview would move a manually allocated voucher.");
+      }
+    }
+    console.log("PASS: planned changes preserve rejected decisions and existing manual payments, charges and voucher allocations.");
+  }
   const {count:seenMessages,error:seenError}=await client.from("gmail_seen_messages").select("gmail_message_id",{count:"exact",head:true}).eq("user_id",userId);
   if(seenError)throw seenError;
   const active=orders.filter(o=>!o.duplicate_of&&!isObsoleteAmazonDeliveryOrder(o));
@@ -45,8 +61,10 @@ async function main(){
     for(const raw of before.databaseSnapshot.orders){
       const o=afterById.get(raw.id as string);
       if(!o)throw new Error("A pre-existing order disappeared.");
-      const fields=raw.review_status==="rejected"?Object.keys(raw):raw.payment_evidence==="manual"?["total_amount","card_paid_amount","voucher_paid_amount","voucher_brand_key","payment_evidence"]:[];
+      const fields=raw.review_status==="rejected"?Object.keys(raw):raw.payment_evidence==="manual"?["total_amount","card_paid_amount","voucher_paid_amount","voucher_brand_key","payment_evidence","duplicate_of",...(raw.txn_id?["txn_id"]:[])]:[];
       for(const key of fields)if(!isDeepStrictEqual(raw[key],(o as unknown as Record<string,unknown>)[key]))throw new Error(`A protected ${key} changed.`);
+      if(raw.payment_evidence==="manual")for(const draw of (raw.voucher_draws??[]) as {voucherId:string;amount:number}[])
+        if(!o.voucher_draws?.some(d=>d.voucherId===draw.voucherId&&d.amount===draw.amount))throw new Error("A manually allocated voucher changed.");
     }
     if(result.transactions!==before.counts.transactions||result.seenMessages!==before.counts.seenMessages)throw new Error("Transaction/mail counts changed; inspect a concurrent live sync before interpreting recovery deltas.");
     console.log("PASS: all existing orders remain; rejected/manual decisions and transaction/mail counts agree with the private baseline.");
