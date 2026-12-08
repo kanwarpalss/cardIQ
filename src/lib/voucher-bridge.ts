@@ -54,6 +54,10 @@ export type VoucherPaidOrder = {
   /** Exact voucher family when known. This is essential for multi-brand
    * instruments such as Luxe being spent at Birkenstock. */
   voucherBrand?: string | null;
+  /** Human payment evidence reserves balance before receipt/split evidence. */
+  priority?: number;
+  /** Existing human-verified voucher allocations stay attached to their IDs. */
+  reservedDraws?: { voucherId: string; amount: number }[];
   /** The voucher/wallet-funded amount in INR (NOT any card-paid split portion). */
   amount: number;
   /** ISO timestamp of the order. */
@@ -126,6 +130,8 @@ const BRAND_ALIASES: Record<string, string> = {
   // grocery-only, split this out — for now KP spends them as general Amazon.)
   "amazon fresh": "amazon", "amazonfresh": "amazon", "amazon shopping": "amazon", "amazon.in shopping": "amazon",
   "swiggy": "swiggy", "swiggy money": "swiggy", "swiggymoney": "swiggy", "swiggy.in": "swiggy",
+  "instamart": "swiggyinstamart", "swiggy instamart": "swiggyinstamart",
+  "swiggyinstamart": "swiggyinstamart", "swiggy instamart - money": "swiggyinstamart",
   "zomato": "zomato",
   "bigbasket": "bigbasket", "big basket": "bigbasket", "bigbasket wallet": "bigbasket", "bbnow": "bigbasket", "bb now": "bigbasket",
   "blinkit": "blinkit", "grofers": "blinkit",
@@ -139,6 +145,9 @@ const BRAND_ALIASES: Record<string, string> = {
 // always allowed; cross-brand funding is allowed only by this audited map.
 const MERCHANT_VOUCHER_ACCEPTANCE: Record<string, string[]> = {
   birkenstock: ["luxe"],
+  // Swiggy Money supports Instamart (Swiggy Builders, 2026-09-30).
+  // Instamart-only instruments are deliberately NOT accepted for food orders.
+  swiggyinstamart: ["swiggy"],
 };
 
 /** Collapse a merchant/voucher brand string to a canonical key. */
@@ -159,7 +168,11 @@ export function compatibleVoucherKeys(merchant: string): string[] {
 }
 
 function ms(iso: string): number {
-  return new Date(iso).getTime();
+  const parts = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(iso);
+  if (!parts) return NaN;
+  const date = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])));
+  if (date.getUTCFullYear() !== Number(parts[1]) || date.getUTCMonth() + 1 !== Number(parts[2]) || date.getUTCDate() !== Number(parts[3])) return NaN;
+  return Date.parse(iso);
 }
 
 /**
@@ -174,15 +187,20 @@ export function reconcileVouchers(
   orders: VoucherPaidOrder[],
   options: BridgeOptions = {}
 ): BridgeResult {
-  const { reconcileTolerance, graceHours } = { ...DEFAULTS, ...options };
+  const reconcileTolerance = Number.isFinite(options.reconcileTolerance) && options.reconcileTolerance! >= 0
+    ? options.reconcileTolerance! : DEFAULTS.reconcileTolerance;
+  const graceHours = Number.isFinite(options.graceHours) && options.graceHours! >= 0
+    ? options.graceHours! : DEFAULTS.graceHours;
   const graceMs = graceHours * 3_600_000;
 
   // Mutable per-voucher ledger, grouped by canonical brand.
   type Ledger = VoucherPurchase & { key: string; remaining: number; orderIds: string[] };
   const byBrand = new Map<string, Ledger[]>();
+  const voucherIds = new Set<string>();
   for (const v of vouchers) {
     // Guard against junk face values — a non-positive voucher can fund nothing.
-    if (!(v.faceValue > 0)) continue;
+    if (!Number.isFinite(v.faceValue) || !(v.faceValue > 0) || !Number.isFinite(ms(v.purchasedAt)) || voucherIds.has(v.id)) continue;
+    voucherIds.add(v.id);
     const key = normalizeBrand(v.brand);
     const led: Ledger = { ...v, key, remaining: v.faceValue, orderIds: [] };
     (byBrand.get(key) ?? byBrand.set(key, []).get(key)!).push(led);
@@ -194,14 +212,17 @@ export function reconcileVouchers(
 
   // Orders oldest-first so earlier spends drain earlier vouchers.
   const sortedOrders = [...orders].sort(
-    (a, b) => ms(a.orderedAt) - ms(b.orderedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+    (a, b) => (b.priority ?? 0) - (a.priority ?? 0) || ms(a.orderedAt) - ms(b.orderedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
   );
 
   const attributions: OrderAttribution[] = [];
+  const orderIds = new Set<string>();
   for (const o of sortedOrders) {
+    if (orderIds.has(o.id)) continue;
+    orderIds.add(o.id);
     const key = normalizeBrand(o.brand);
     const draws: Draw[] = [];
-    let need = o.amount > 0 ? o.amount : 0; // non-positive order → nothing to draw
+    let need = Number.isFinite(o.amount) && o.amount > 0 && Number.isFinite(ms(o.orderedAt)) ? o.amount : 0;
 
     if (need > 0) {
       const allowedKeys = o.voucherBrand
@@ -209,6 +230,7 @@ export function reconcileVouchers(
         : compatibleVoucherKeys(key);
       const pool = allowedKeys
         .flatMap((allowed) => byBrand.get(allowed) ?? [])
+        .filter(v => !o.reservedDraws || o.reservedDraws.some(d => d.voucherId === v.id))
         .sort((a, b) => ms(a.purchasedAt) - ms(b.purchasedAt) || a.id.localeCompare(b.id));
       for (const v of pool) {
         if (need <= 0) break;
@@ -216,7 +238,9 @@ export function reconcileVouchers(
         // (+ grace for email-timestamp skew), and only while it has balance.
         if (ms(v.purchasedAt) > ms(o.orderedAt) + graceMs) continue;
         if (v.remaining <= 0) continue;
-        const take = Math.min(v.remaining, need);
+        const reserved = o.reservedDraws?.find(d => d.voucherId === v.id)?.amount;
+        const take = Math.min(v.remaining, need, reserved == null ? Infinity : Math.max(0, reserved));
+        if (!(take > 0) || !Number.isFinite(take)) continue;
         v.remaining -= take;
         v.orderIds.push(o.id);
         need -= take;
@@ -277,6 +301,7 @@ export type InferredEligibleOrder = {
   reviewStatus: unknown;   // "rejected" → KP unlinked it; respect that
   txnId: unknown;          // truthy → paid by a card charge; NOT voucher-funded
   voucherPaidAmount: unknown; // non-null → already an evidence candidate
+  cardPaidAmount?: unknown; // an explicit direct-card payment is not a voucher guess
   source: string;          // "razorpay" → gateway echo, not a real merchant order
   total: number;
   itemCount: number;       // 0 → a bare confirmation, too thin to trust
@@ -296,8 +321,9 @@ export function isInferredFifoEligible(o: InferredEligibleOrder): boolean {
     o.reviewStatus !== "rejected" &&
     !o.txnId &&
     o.voucherPaidAmount == null &&
+    !(Number(o.cardPaidAmount) > 0) &&
     o.source !== "razorpay" &&
-    o.total > 0 &&
+    Number.isFinite(o.total) && o.total > 0 &&
     o.itemCount > 0
   );
 }
@@ -329,7 +355,10 @@ export function reconcileWithInferred(
     ...v,
     faceValue: remainingById.has(v.id) ? remainingById.get(v.id)! : v.faceValue,
   }));
-  const pass2 = reconcileVouchers(residual, inferredOrders, options);
+  const evidenceIds = new Set(evidenceOrders.map(o => o.id));
+  // Guesses cannot borrow vouchers issued after the purchase. Receipt evidence
+  // retains its timestamp grace; inference has no such evidence to justify it.
+  const pass2 = reconcileVouchers(residual, inferredOrders.filter(o => !evidenceIds.has(o.id)), { ...options, graceHours: 0 });
 
   // Merge voucher states: total drawn = evidence + inferred; remaining is pass 2's
   // (it worked off pass 1's leftover); orderIds concatenated in draw order.

@@ -16,16 +16,14 @@ for (const line of readFileSync(join(process.cwd(), ".env.local"), "utf8").split
 import { createClient } from "@supabase/supabase-js";
 import { parseGyftrVouchers } from "../src/lib/parsers/orders/gyftr";
 import { parseOrderEmail, type OrderSource } from "../src/lib/parsers/orders/registry";
-import { matchOrderToTxn, matchSplitOrderToTxn, reviewStatusFor, type TxnLite } from "../src/lib/order-match";
+import { type TxnLite } from "../src/lib/order-match";
 import { matchVoucherBatchToCharge } from "../src/lib/voucher-match";
-import { compatibleVoucherKeys, normalizeBrand, reconcileWithInferred, isInferredFifoEligible, type VoucherPurchase, type VoucherPaidOrder } from "../src/lib/voucher-bridge";
+import { normalizeBrand } from "../src/lib/voucher-bridge";
+import { planOrderWorkflow, WORKFLOW_ORDER_COLUMNS, type WorkflowOrder } from "../src/lib/order-workflow";
+import { reconcileOrderWorkflow } from "../src/lib/order-workflow-store";
 
 const APPLY = process.argv.includes("--apply");
 const PAGE = 1000;
-const MARKETPLACE = new Set(["swiggy", "zomato", "bigbasket", "amazon", "blinkit"]);
-const orderBrand = (o: { source: string; merchant_name: string | null }) =>
-  normalizeBrand(MARKETPLACE.has(o.source) ? o.source : (o.merchant_name ?? o.source));
-
 async function pages(s: any, table: string, columns: string): Promise<any[]> {
   const all: any[] = [];
   for (let from = 0; ; from += PAGE) {
@@ -43,9 +41,11 @@ async function main() {
   const [seen, txRows, initialOrders] = await Promise.all([
     pages(s, "gmail_seen_messages", "user_id, gmail_message_id, raw_subject, raw_body, raw_from, internal_date"),
     pages(s, "transactions", "id, user_id, amount_inr, txn_at, merchant, txn_type"),
-    pages(s, "orders", "id, user_id, gmail_message_id, source, kind, merchant_name, total_amount, order_at, items, txn_id, match_confidence, review_status, duplicate_of, voucher_draws, card_paid_amount, voucher_paid_amount, voucher_brand_key, payment_evidence"),
+    pages(s, "orders", `user_id,${WORKFLOW_ORDER_COLUMNS}`),
   ]);
-  const userId = initialOrders[0]?.user_id ?? seen[0]?.user_id;
+  const userIds = new Set(initialOrders.map(o => o.user_id));
+  if (userIds.size !== 1) throw new Error("Historical reparse requires exactly one account; no data was changed.");
+  const userId = initialOrders[0]?.user_id;
   if (!userId) throw new Error("No user data found.");
   const txns: TxnLite[] = txRows.filter((t) => t.user_id === userId).map((t) => ({ ...t, amount_inr: Number(t.amount_inr) }));
 
@@ -152,8 +152,8 @@ async function main() {
     o.card_paid_amount = parsed.card_paid_amount ?? null;
     o.voucher_paid_amount = parsed.voucher_paid_amount ?? null;
     o.voucher_brand_key = parsed.voucher_brand ? normalizeBrand(parsed.voucher_brand) : null;
-    o.payment_evidence = parsed.voucher_paid_amount != null ? "email" : null;
-    if (o.voucher_paid_amount != null) explicitSplits++;
+    o.payment_evidence = (parsed.voucher_paid_amount ?? 0) > 0 ? "email" : null;
+    if (Number(o.voucher_paid_amount) > 0) explicitSplits++;
     const patch = {
         total_amount: o.total_amount, card_paid_amount: o.card_paid_amount,
         voucher_paid_amount: o.voucher_paid_amount, voucher_brand_key: o.voucher_brand_key,
@@ -174,141 +174,20 @@ async function main() {
     }
   }
 
-  const vps: VoucherPurchase[] = voucherRows.map((v) => ({
-    id: v.id, brand: v.brand_key, faceValue: Number(v.face_value),
-    purchasedAt: v.purchased_at, cardTxnId: v.txn_id,
-  }));
-  const gatewayClaims = new Map<string, string>();
-  for (const o of orders) if (o.source === "razorpay" && o.txn_id) gatewayClaims.set(o.txn_id, o.id);
-  const cardUsed = new Set<string>([
-    ...vps.map((v) => v.cardTxnId).filter(Boolean) as string[],
-    ...orders.filter((o) => o.txn_id && o.source !== "razorpay").map((o) => o.txn_id as string),
-  ]);
-
-  type Candidate = VoucherPaidOrder & { evidence: "manual" | "email" | "inferred_split"; split?: ReturnType<typeof matchSplitOrderToTxn> };
-  const candidates: Candidate[] = orders
-    .filter((o) => o.kind === "order" && !o.duplicate_of && o.review_status !== "rejected" && Number(o.voucher_paid_amount) > 0)
-    .map((o) => ({ id: o.id, brand: orderBrand(o), voucherBrand: o.voucher_brand_key,
-      amount: Number(o.voucher_paid_amount), orderedAt: o.order_at,
-      // Human-confirmed wins over receipt-parsed wins over inferred. The draw
-      // carries this so the UI can show "confirmed by you" vs "from receipt".
-      evidence: o.payment_evidence === "manual" ? "manual"
-        : o.payment_evidence === "inferred_split" ? "inferred_split" : "email" }));
-
-  // Explicit splits can claim their exact direct-card portion first.
-  const cardUpdates = new Map<string, NonNullable<ReturnType<typeof matchSplitOrderToTxn>> | { txnId: string; confidence: "high" | "medium" | "low"; cardAmount: number; voucherAmount: number }>();
-  for (const o of orders.filter((x) => x.kind === "order" && !x.txn_id && Number(x.card_paid_amount) > 0)) {
-    const m = matchOrderToTxn({ source: o.source as OrderSource, kind: o.kind, total_amount: Number(o.total_amount),
-      card_paid_amount: Number(o.card_paid_amount), order_at: o.order_at, merchant_name: o.merchant_name }, txns, cardUsed);
-    if (!m) continue;
-    cardUsed.add(m.txnId);
-    cardUpdates.set(o.id, { ...m, cardAmount: Number(o.card_paid_amount), voucherAmount: Number(o.voucher_paid_amount ?? 0) });
-  }
-
-  // Infer only unique, affine, fully voucher-covered remainders.
-  for (const o of orders.filter((x) => x.kind === "order" && !x.duplicate_of && x.review_status !== "rejected" &&
-    x.voucher_paid_amount == null && x.total_amount != null && x.source !== "razorpay" && (x.items?.length ?? 0) > 0)
-    .sort((a, b) => String(a.order_at).localeCompare(String(b.order_at)) || String(a.id).localeCompare(String(b.id)))) {
-    const brand = orderBrand(o);
-    const allowed = compatibleVoucherKeys(brand);
-    const balance = (key: string) => vps.filter((v) => normalizeBrand(v.brand) === key &&
-      new Date(v.purchasedAt).getTime() <= new Date(o.order_at).getTime() + 86_400_000).reduce((sum, v) => sum + v.faceValue, 0);
-    const perOrderUsed = new Set(cardUsed);
-    if (o.txn_id) perOrderUsed.delete(o.txn_id);
-    const eligibleTxns = o.txn_id ? txns.filter((t) => t.id === o.txn_id) : txns;
-    const split = matchSplitOrderToTxn({ source: o.source as OrderSource, kind: o.kind,
-      total_amount: Number(o.total_amount), order_at: o.order_at, merchant_name: o.merchant_name },
-      eligibleTxns, allowed.reduce((sum, key) => sum + balance(key), 0), perOrderUsed);
-    if (!split) continue;
-    const voucherBrand = allowed.find((key) => balance(key) + 0.75 >= split.voucherAmount);
-    if (!voucherBrand) continue;
-    cardUsed.add(split.txnId);
-    cardUpdates.set(o.id, split);
-    candidates.push({ id: o.id, brand, voucherBrand, amount: split.voucherAmount,
-      orderedAt: o.order_at, evidence: "inferred_split", split });
-  }
-
-  // Inferred-FIFO layer (Invariant #7 v2): unmatched, same-brand orders the two
-  // evidence passes above did NOT claim, drawn down against leftover balance.
-  // Expressed purely as voucher_draws tagged `inferred_fifo` — no card charge,
-  // no payment_evidence write (draws carry the amount + funding txn).
-  const evidenceIds = new Set(candidates.map((c) => c.id));
-  const inferredCandidates: VoucherPaidOrder[] = orders
-    .filter((o) => !evidenceIds.has(o.id) && isInferredFifoEligible({
-      kind: o.kind, duplicateOf: o.duplicate_of, reviewStatus: o.review_status,
-      txnId: o.txn_id, voucherPaidAmount: o.voucher_paid_amount, source: o.source,
-      total: Number(o.total_amount), itemCount: o.items?.length ?? 0,
-    }))
-    .map((o) => ({ id: o.id, brand: orderBrand(o), amount: Number(o.total_amount), orderedAt: o.order_at }));
-  const inferredById = new Map(inferredCandidates.map((c) => [c.id, c]));
-
-  const bridge = reconcileWithInferred(vps, candidates, inferredCandidates);
-  const candidateById = new Map(candidates.map((c) => [c.id, c]));
-  const drawsByOrder = new Map<string, any[]>();
-  let inferredSplits = 0, inferredFifoOrders = 0;
-  for (const attr of bridge.orders) {
-    const c = candidateById.get(attr.orderId);
-    if (c) {
-      if (c.split && attr.status !== "attributed") { cardUpdates.delete(c.id); continue; }
-      if (!attr.draws.length) continue;
-      drawsByOrder.set(c.id, attr.draws.map((d) => ({ ...d, evidence: c.evidence })));
-      if (c.split) inferredSplits++;
-    } else if (inferredById.has(attr.orderId)) {
-      if (!attr.draws.length) continue;
-      drawsByOrder.set(attr.orderId, attr.draws.map((d) => ({ ...d, evidence: "inferred_fifo" })));
-      inferredFifoOrders++;
-    }
-  }
-
-  if (APPLY) {
-    for (const [orderId, m] of cardUpdates) {
-      const c = candidateById.get(orderId);
-      const { error } = await s.from("orders").update({
-        txn_id: m.txnId, match_confidence: m.confidence, review_status: reviewStatusFor(m.confidence),
-        matched_at: new Date().toISOString(), card_paid_amount: m.cardAmount,
-        ...(c?.split ? { voucher_paid_amount: m.voucherAmount, voucher_brand_key: c.voucherBrand, payment_evidence: "inferred_split" } : {}),
-      }).eq("id", orderId).eq("user_id", userId);
-      if (error) throw new Error(`card/split update ${orderId}: ${error.message}`);
-      const gatewayId = gatewayClaims.get(m.txnId);
-      if (gatewayId) {
-        const { error: releaseError } = await s.from("orders").update({
-          txn_id: null, match_confidence: null, duplicate_of: orderId, review_status: "pending",
-        }).eq("id", gatewayId).eq("user_id", userId);
-        if (releaseError) throw new Error(`gateway release ${gatewayId}: ${releaseError.message}`);
-      }
-    }
-    const { error: clearError } = await s.from("orders").update({ voucher_draws: [] }).eq("user_id", userId);
-    if (clearError) throw new Error(`clear old draws: ${clearError.message}`);
-    for (const [orderId, draws] of drawsByOrder) {
-      const { error } = await s.from("orders").update({ voucher_draws: draws }).eq("id", orderId).eq("user_id", userId);
-      if (error) throw new Error(`draw save ${orderId}: ${error.message}`);
-    }
-  }
-
-  console.log(JSON.stringify({
-    mode: APPLY ? "applied" : "dry-run",
-    gyftrEmails: parsedBatches.length,
-    vouchersParsed: parsedBatches.reduce((sum, b) => sum + b.vouchers.length, 0),
-    voucherBatchesMatched: matchedBatches,
-    vouchersMatched: matchedVouchers,
-    explicitVoucherOrders: explicitSplits,
-    inferredSplitOrders: inferredSplits,
-    inferredFifoOrders,
-    voucherAttributedOrders: drawsByOrder.size,
-    voucherAttributedAmount: Math.round([...drawsByOrder.values()].flat().reduce((sum, d) => sum + Number(d.amount), 0) * 100) / 100,
-    attributedOrders: bridge.orders.filter((a) => a.draws.length > 0).map((a) => {
-      const o = orders.find((row) => row.id === a.orderId);
-      const c = candidateById.get(a.orderId);
-      return {
-        merchant: o?.merchant_name ?? o?.source ?? "unknown",
-        date: String(o?.order_at ?? "").slice(0, 10),
-        voucherAmount: a.attributed,
-        status: a.status,
-        evidence: c?.evidence,
-        directCardAmount: cardUpdates.get(a.orderId)?.cardAmount ?? (o?.card_paid_amount == null ? null : Number(o.card_paid_amount)),
-      };
-    }),
+  // Association and voucher inference use exactly the production planner.
+  const result = APPLY ? await reconcileOrderWorkflow(s, userId) : planOrderWorkflow({
+    orders: orders.map(o => ({ ...o,
+      total_amount: o.total_amount == null ? null : Number(o.total_amount),
+      card_paid_amount: o.card_paid_amount == null ? null : Number(o.card_paid_amount),
+      voucher_paid_amount: o.voucher_paid_amount == null ? null : Number(o.voucher_paid_amount),
+    })) as WorkflowOrder[],
+    vouchers: voucherRows.map(v => ({ ...v, face_value: Number(v.face_value), match_confidence: null })),
+    txns,
+  });
+  console.log(JSON.stringify({ mode: APPLY ? "applied" : "dry-run", gyftrEmails: parsedBatches.length,
+    vouchersParsed: parsedBatches.reduce((sum, b) => sum + b.vouchers.length, 0), matchedBatches,
+    matchedVouchers, explicitSplits, ...result.stats,
+    note: "Historical parsing preview uses reconstructed voucher IDs; use sync-orders-offline for an exact persisted association preview.",
   }, null, 2));
 }
-
 main().catch((e) => { console.error(e); process.exit(1); });

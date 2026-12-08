@@ -46,6 +46,24 @@ const o = (id: string, brand: string, amount: number, orderedAt: string): Vouche
   ({ id, brand, amount, orderedAt });
 
 describe("reconcileWithInferred", () => {
+  it("inference cannot spend a voucher issued one millisecond after the purchase", () => {
+    const res = reconcileWithInferred([v("v", "amazon", 1000, "2026-11-10T12:00:00.001Z")], [], [o("o", "amazon", 100, "2026-11-10T12:00:00Z")]);
+    expect(res.orders[0].draws).toEqual([]);
+  });
+  it("invalid dates, invalid calendar dates and non-finite money never create draws", () => {
+    for (const date of ["bad", "2026-02-30T12:00:00Z"]) {
+      expect(reconcileWithInferred([v("v", "amazon", 1000, date)], [], [o("o", "amazon", 100, "2026-11-10")]).orders[0].draws).toEqual([]);
+      expect(reconcileWithInferred([v("v", "amazon", 1000, "2026-01-01")], [], [o("o", "amazon", 100, date)]).orders[0].draws).toEqual([]);
+    }
+    expect(isInferredFifoEligible({ ...base, total: Infinity })).toBe(false);
+  });
+  it("duplicate voucher and order IDs cannot spend the same balance twice", () => {
+    const purchase = v("v", "amazon", 1000, "2026-01-01");
+    const spend = o("o", "amazon", 600, "2026-02-01");
+    const r = reconcileWithInferred([purchase, purchase], [spend, spend], [spend]);
+    expect(r.vouchers).toHaveLength(1); expect(r.vouchers[0].drawn).toBe(600);
+    expect(r.orders).toHaveLength(1);
+  });
   it("evidence claims balance FIRST; inferred draws only the remainder", () => {
     const vouchers = [v("V", "amazon", 1000, "2026-01-01")];
     const evidence = [o("ev", "amazon", 400, "2026-01-10")];   // receipt-stated ₹400

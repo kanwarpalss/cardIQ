@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import { planOrderWorkflow, type WorkflowOrder, type WorkflowVoucher } from "./order-workflow";
+import type { TxnLite } from "./order-match";
+
+// Synthetic fixtures only; no account identifiers or private receipts.
+const order = (p: Partial<WorkflowOrder> = {}): WorkflowOrder => ({ id: "o", source: "generic", kind: "order", gmail_message_id: "mail:o", merchant_name: "Instamart", order_ref: "synthetic-1", total_amount: 891, card_paid_amount: null, voucher_paid_amount: null, voucher_brand_key: null, payment_evidence: null, order_at: "2026-11-08T12:20:00Z", items: [{ name: "Synthetic groceries" }], txn_id: null, review_status: "unmatched", match_confidence: null, duplicate_of: null, voucher_draws: [], ...p });
+const txn = (p: Partial<TxnLite> = {}): TxnLite => ({ id: "t", merchant: "Swiggy", amount_inr: 891, txn_type: "debit", txn_at: "2026-11-08T12:00:00Z", ...p });
+const voucher = (p: Partial<WorkflowVoucher> = {}): WorkflowVoucher => ({ id: "v", gmail_message_id: "mail:v", brand_key: "swiggy", face_value: 2000, purchased_at: "2026-11-01T00:00:00Z", txn_id: "funding", match_confidence: "high", ...p });
+const run = (orders = [order()], txns = [txn()], vouchers: WorkflowVoucher[] = []) => planOrderWorkflow({ orders, txns, vouchers });
+
+describe("shared order association workflow", () => {
+  it("releases legacy links whose amount evidence contradicts the charge, retaining both records",()=>{
+    const r=run([order({total_amount:99,txn_id:"t",review_status:"confirmed"})],[txn({amount_inr:2749})]);
+    expect(r.orders[0]).toMatchObject({total_amount:99,txn_id:null,review_status:"unmatched"});
+    expect(r.stats.invalidReleased).toBe(1);
+  });
+  it("preserves rejected manual allocations and reserves their voucher balance", () => {
+    const rejected=order({review_status:"rejected",payment_evidence:"manual",card_paid_amount:0,voucher_paid_amount:891,voucher_draws:[{voucherId:"v",amount:891,evidence:"manual"}]});
+    const r=run([rejected,order({id:"later",order_ref:"later",total_amount:500})],[],[voucher({face_value:1000})]);
+    expect(r.orders[0]).toEqual(rejected);
+    expect(r.orders[1].voucher_draws?.reduce((sum,d)=>sum+d.amount,0)).toBe(109);
+  });
+  it("does not rewrite a rejected legacy manual decision or match a full manual wallet payment", () => {
+    const rejected=order({review_status:"rejected",payment_evidence:"manual",voucher_paid_amount:891});
+    expect(run([rejected],[],[voucher()]).orders[0]).toEqual(rejected);
+    expect(run([order({payment_evidence:"manual",voucher_paid_amount:891})]).orders[0].txn_id).toBeNull();
+  });
+  it("a full-wallet receipt with a legacy null card portion cannot claim a direct charge", () => {
+    const r = run([order({voucher_paid_amount:891,payment_evidence:"email",txn_id:"t",review_status:"confirmed"})],[txn()],[voucher()]);
+    expect(r.orders[0]).toMatchObject({card_paid_amount:0,txn_id:null});
+    expect(r.orders[0].voucher_draws?.[0].amount).toBe(891);
+  });
+  it("distinct references within one minute remain separate purchases", () => {
+    const r = run([order({ id: "a", order_ref: "ORDER-A" }), order({ id: "b", order_ref: "ORDER-B", order_at: "2026-11-08T12:21:00Z" })]);
+    expect(r.orders.every(o => !o.duplicate_of)).toBe(true);
+    expect(r.orders.every(o => o.review_status !== "confirmed")).toBe(true);
+  });
+  it("two distinct orders competing for a smaller charge never get an inferred card split", () => {
+    const r = run([order({ id:"a",total_amount:1000,order_ref:"ORDER-A" }),order({id:"b",total_amount:1000,order_ref:"ORDER-B",order_at:"2026-11-08T12:30:00Z"})],[txn({amount_inr:400})],[voucher()]);
+    expect(r.orders.every(o => !o.txn_id)).toBe(true);
+  });
+  it("a gateway cannot release a charge also reserved by a voucher purchase", () => {
+    const r = run([order({ total_amount:1793,merchant_name:"Birkenstock" }),order({id:"gateway",source:"razorpay",txn_id:"t",total_amount:793,items:[],review_status:"confirmed"})], [txn({merchant:"GYFTR BIRKENSTOCK",amount_inr:793})],[voucher({txn_id:"t",brand_key:"luxe",face_value:1000})]);
+    expect(r.orders[0].txn_id).toBeNull();
+  });
+  it("preserves a human allocation to its particular voucher and reserves it before guesses", () => {
+    const r = run([order({ voucher_paid_amount:891,card_paid_amount:0,payment_evidence:"manual",voucher_draws:[{voucherId:"new",amount:891,evidence:"manual"}] })], [], [voucher({id:"old"}),voucher({id:"new",purchased_at:"2026-11-02T00:00:00Z"})]);
+    expect(r.orders[0].voucher_draws?.map(d => d.voucherId)).toEqual(["new"]);
+  });
+  it("a receipt stating full direct-card payment never becomes a guessed voucher payment", () => {
+    const r = run([order({card_paid_amount:891})], [], [voucher()]);
+    expect(r.orders[0].voucher_draws).toEqual([]);
+  });
+  it("confirms the Instamart/Swiggy billing family and does not also draw a voucher", () => {
+    const r = run([order()], [txn()], [voucher()]);
+    expect(r.orders[0]).toMatchObject({ txn_id: "t", review_status: "confirmed", voucher_draws: [] });
+  });
+  it("rechecks an existing obvious pending match instead of leaving it queued forever", () => {
+    const r = run([order({ txn_id: "t", review_status: "pending", match_confidence: "medium" })]);
+    expect(r.stats.promoted).toBe(1); expect(r.orders[0].review_status).toBe("confirmed");
+  });
+  it("preserves a human rejection and a confirmed match", () => {
+    const rejected = order({ review_status: "rejected" });
+    expect(run([rejected], [txn()], [voucher()]).orders[0]).toEqual(rejected);
+    const confirmed = order({ txn_id: "t", review_status: "confirmed", match_confidence: "medium" });
+    expect(run([confirmed]).orders[0]).toEqual(confirmed);
+  });
+  it("two different purchases competing for one charge never become automatic on repeat runs", () => {
+    const a = order({ id: "a", order_ref: "synthetic-A" });
+    const b = order({ id: "b", order_ref: "synthetic-B", order_at: "2026-11-08T13:00:00Z" });
+    const first = run([a, b]);
+    expect(first.orders.filter(o => o.txn_id)).toHaveLength(1);
+    expect(first.orders.some(o => o.review_status === "confirmed")).toBe(false);
+    const second = run(first.orders);
+    expect(second.orders).toEqual(first.orders);
+  });
+  it("does not promote against another same-amount charge just outside two hours", () => {
+    const r = run([order({ txn_id: "t", review_status: "pending" })], [txn(), txn({ id: "other", txn_at: "2026-11-08T14:21:00Z" })]);
+    expect(r.orders[0].review_status).toBe("pending");
+  });
+  it("never steals a voucher funding charge for an order", () => {
+    expect(run([order()], [txn()], [voucher({ txn_id: "t" })]).orders[0].txn_id).toBeNull();
+  });
+  it("reserves a new Gyftr funding batch before ordinary amount/time matching", () => {
+    const r = run([order()], [txn({ merchant: "GYFTR VIA SMARTBUY" })], [voucher({ face_value: 891, purchased_at: "2026-11-08T12:00:00Z", txn_id: null })]);
+    expect(r.vouchers[0].txn_id).toBe("t"); expect(r.orders[0].txn_id).toBeNull();
+  });
+  it("uses Swiggy Money for Instamart but never Instamart-only vouchers for restaurant orders", () => {
+    const a = run([order()], [], [voucher()]);
+    expect(a.orders[0].voucher_draws?.[0]).toMatchObject({ amount: 891, evidence: "inferred_fifo" });
+    expect(run([order({ source: "swiggy", merchant_name: "Synthetic restaurant" })], [], [voucher({ brand_key: "swiggyinstamart" })]).orders[0].voucher_draws).toEqual([]);
+  });
+  it.each(["amazon", "blinkit", "swiggy"] as const)("%s imports get likely voucher links but full card matches never do", source => {
+    const o = order({ source, gmail_message_id: source === "amazon" ? "amazon-csv:synthetic" : "import:synthetic", merchant_name: source });
+    expect(run([o], [], [voucher({ brand_key: source })]).orders[0].voucher_draws?.[0].evidence).toBe("inferred_fifo");
+    expect(run([o], [txn({ merchant: source })], [voucher({ brand_key: source })]).orders[0].voucher_draws).toEqual([]);
+  });
+  it("the richest merchant receipt receives the gateway's charge before review", () => {
+    const a = order({ id: "merchant", merchant_name: "Synthetic brand", order_at: "2026-11-08T12:02:00Z" });
+    const b = order({ id: "gateway", source: "razorpay", items: [], txn_id: "t", review_status: "confirmed", match_confidence: "high", order_at: "2026-11-08T12:00:00Z" });
+    const r = run([a, b]);
+    expect(r.orders[0].txn_id).toBe("t"); expect(r.orders[1]).toMatchObject({ txn_id: null, duplicate_of: "merchant" });
+  });
+  it("does not merge a purchase and refund even when amount and timestamps agree", () => {
+    const r = run([order(), order({ id: "refund", kind: "refund" })], [txn(), txn({ id: "credit", txn_type: "credit" })]);
+    expect(r.orders.map(o => o.txn_id)).toEqual(["t", "credit"]);
+    expect(r.orders.every(o => o.duplicate_of == null)).toBe(true);
+  });
+  it("retains a manual split, matching only its card portion", () => {
+    const r = run([order({ total_amount: 1000, card_paid_amount: 109, voucher_paid_amount: 891, voucher_brand_key: "swiggy", payment_evidence: "manual" })], [txn({ amount_inr: 109 })], [voucher()]);
+    expect(r.orders[0]).toMatchObject({ txn_id: "t", total_amount: 1000, payment_evidence: "manual" });
+    expect(r.orders[0].voucher_draws?.[0]).toMatchObject({ amount: 891, evidence: "manual" });
+  });
+  it("does not infer a split from balance that receipt evidence has already spent", () => {
+    const r = run([order({ id: "evidence", total_amount: 2000, voucher_paid_amount: 2000, payment_evidence: "email", order_at: "2026-11-09T00:00:00Z" }), order({ total_amount: 1000 })], [txn({ amount_inr: 100 })], [voucher()]);
+    expect(r.orders[1].txn_id).toBeNull();
+  });
+  it("does not infer a split from a future voucher or a fifty-paise shortage", () => {
+    for (const v of [voucher({ purchased_at: "2026-11-09T00:00:00Z" }), voucher({ face_value: 899.5 })]) {
+      expect(run([order({ total_amount: 1000 })], [txn({ amount_inr: 100 })], [v]).orders[0].txn_id).toBeNull();
+    }
+  });
+  it("is deterministic and idempotent across split and FIFO reconciliation", () => {
+    const input = [order({ total_amount: 1000 }), order({ id: "later", order_ref: "synthetic-later", total_amount: 400, order_at: "2026-11-09T12:00:00Z" })];
+    const r = run(input, [txn({ amount_inr: 100 })], [voucher()]);
+    expect(run(r.orders, [txn({ amount_inr: 100 })], r.vouchers).orders).toEqual(r.orders);
+    expect(run([...input].reverse(), [txn({ amount_inr: 100 })], [voucher()]).orders.sort((a,b) => a.id.localeCompare(b.id))).toEqual([...r.orders].sort((a,b) => a.id.localeCompare(b.id)));
+  });
+});

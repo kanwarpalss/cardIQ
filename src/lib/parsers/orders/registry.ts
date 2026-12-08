@@ -10,6 +10,7 @@
 import { type ParsedOrder } from "./types";
 import { applyMerchantItemOverride } from "./merchant-items";
 import { parseSwiggyOrder } from "./swiggy";
+import { parseInstamartOrder } from "./instamart";
 import { parseZomatoOrder } from "./zomato";
 import { parseBigbasketOrder } from "./bigbasket";
 import { parseAmazonOrder } from "./amazon";
@@ -28,6 +29,7 @@ export type { ParsedOrder, OrderItem, OrderSource } from "./types";
  */
 export const ORDER_QUERY_SENDERS = [
   "noreply@swiggy.in",
+  "noreply@instamart.in",
   "noreply@zomato.com",
   "alerts@bigbasket.com",
   "order-update@amazon.in",
@@ -101,7 +103,8 @@ const ORDER_SENDER_PARSERS: Array<{
   match: (sender: string) => boolean;
   parse: (subject: string, text: string, html: string) => ParsedOrder | null;
 }> = [
-  { match: (s) => fromDomain(s, "swiggy.in"),                    parse: parseSwiggyOrder },
+  { match: (s) => fromDomain(s, "instamart.in"),                 parse: parseInstamartOrder },
+  { match: (s) => fromDomain(s, "swiggy.in"),                    parse: (subject, text, html) => /instamart/i.test(subject) ? parseInstamartOrder(subject, text) : parseSwiggyOrder(subject, text, html) },
   { match: (s) => fromDomain(s, "zomato.com"),                   parse: parseZomatoOrder },
   { match: (s) => senderAddress(s) === "alerts@bigbasket.com",   parse: parseBigbasketOrder },
   { match: (s) => fromDomain(s, "amazon.in"),                    parse: parseAmazonOrder },

@@ -2,6 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useOrdersAll, refreshOrdersAll } from "@/lib/orders-cache";
+import { refreshTransactionsAll } from "@/lib/transactions-cache";
+import OrderCoverage from "./OrderCoverage";
+import { paymentPortions } from "@/lib/payment-portions";
 
 // Orders tab (V2 feature C) — the standalone ledger: EVERYTHING you've bought,
 // with item detail, cost and merchant, independent of how you paid. Card-matched
@@ -69,7 +72,7 @@ const SOURCE_LABELS: Record<string, string> = {
 const PAGE = 10;
 const EIGHT_YEARS_DAYS = 365 * 8;
 const fmt = (n: number | string | null | undefined) =>
-  n == null ? "—" : "₹" + Math.round(Number(n)).toLocaleString("en-IN");
+  n == null ? "—" : "₹" + Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const day = (s: string) => new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const voucherLabel = (key: string) => key.split(/[\s_-]+/).map((part) =>
   part ? part[0].toUpperCase() + part.slice(1) : part
@@ -162,6 +165,7 @@ function VerifyPayment({ order, onSaved }: { order: Order; onSaved: () => void }
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) { setErr(json?.message || json?.error || "Save failed"); return; }
+      if (json.warning) { setErr(json.warning); onSaved(); return; }
       setOpen(false);
       onSaved();
     } catch { setErr("Couldn't reach the server. Try again."); }
@@ -177,13 +181,15 @@ function VerifyPayment({ order, onSaved }: { order: Order; onSaved: () => void }
     );
   }
 
-  const sum = (num(voucher) || 0) + (num(card) || 0);
-  const off = total != null && Math.abs(sum - total) > 1;
+  let previewError: string | null = null;
+  let sum = 0;
+  try { const parts = paymentPortions(total, num(voucher), num(card)); sum = parts.voucher + parts.card; }
+  catch (e) { previewError = e instanceof Error ? e.message : "Check the amounts."; }
 
   return (
     <div className="rounded-lg border border-gold/25 bg-ink/60 p-3 space-y-2.5 max-w-md">
       <div className="text-2xs text-mist/60">
-        How was this <span className="text-mist/90 font-medium">{fmt(total)}</span> order paid? Enter what you know — vouchers draw down first.
+        How was this <span className="text-mist/90 font-medium">{fmt(total)}</span> order paid? Leave one portion blank to calculate the remainder.
       </div>
       <div className="flex items-center gap-2">
         <label className="text-2xs text-mist/55 w-24 shrink-0">Voucher ₹</label>
@@ -195,12 +201,12 @@ function VerifyPayment({ order, onSaved }: { order: Order; onSaved: () => void }
         <input value={card} onChange={(e) => setCard(e.target.value)} inputMode="decimal" placeholder="0"
           className="flex-1 bg-ink border border-rim rounded px-2 py-1 text-xs text-mist tabular-nums focus:border-gold/40 outline-none" />
       </div>
-      <div className={`text-2xs ${off ? "text-gold" : "text-mist/45"}`}>
-        Sum {fmt(sum)}{total != null ? ` of ${fmt(total)}` : ""}{off ? " · doesn’t match the order total (that’s OK if a discount/rounding applies)" : " ✓"}
+      <div className={`text-2xs ${previewError ? "text-gold" : "text-mist/45"}`}>
+        {previewError ?? `Sum ${fmt(sum)} of ${fmt(total)} ✓`}
       </div>
       {err && <div className="text-2xs text-ruby">{err}</div>}
       <div className="flex items-center gap-2 pt-0.5">
-        <button onClick={() => save(false)} disabled={saving}
+        <button onClick={() => save(false)} disabled={saving || !!previewError}
           className="text-2xs px-2.5 py-1 rounded-md bg-gold/15 text-gold border border-gold/30 hover:bg-gold/25 disabled:opacity-40 transition-all">
           {saving ? "Saving…" : "Save"}
         </button>
@@ -343,8 +349,8 @@ export default function OrdersTab() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json?.message || "Import failed");
       const removed = Number(json?.removedDeliveredEmails ?? 0);
-      setImportMsg(`Imported ${json.imported} ${uploadSource === "amazon" ? "Amazon" : "Blinkit"} order${json.imported === 1 ? "" : "s"}${removed ? ` and cleared ${removed} old Amazon delivery email${removed === 1 ? "" : "s"}` : ""}.`);
-      await refreshOrdersAll();
+      setImportMsg(`Imported ${json.imported} ${uploadSource === "amazon" ? "Amazon" : "Blinkit"} order${json.imported === 1 ? "" : "s"}${removed ? ` and cleared ${removed} old Amazon delivery email${removed === 1 ? "" : "s"}` : ""}. ${json.associationWarning ?? "Card and voucher matching complete."}`);
+      await Promise.all([refreshOrdersAll(), refreshTransactionsAll()]);
     } catch (e) {
       setImportMsg((e as Error).message || "Couldn't import that file. Try again.");
     } finally {
@@ -450,6 +456,8 @@ export default function OrdersTab() {
         </details>
       </header>
 
+      <OrderCoverage coverage={ordersData?.coverage ?? []} />
+
       {/* Summary tiles */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
@@ -542,7 +550,7 @@ export default function OrdersTab() {
                           {o.order_ref && <span>Order #{o.order_ref}</span>}
                           <PaymentDetail o={o} />
                         </div>
-                        {o.kind === "order" && !isDuplicate(o) && <VerifyPayment order={o} onSaved={refreshOrdersAll} />}
+                        {o.kind === "order" && !isDuplicate(o) && <VerifyPayment order={o} onSaved={() => { void Promise.allSettled([refreshOrdersAll(), refreshTransactionsAll()]); }} />}
                       </div>
                     </div>
                   )}

@@ -12,6 +12,15 @@ const o = (over: Partial<DedupOrder>): DedupOrder => ({
 });
 
 describe("findDuplicateOrders", () => {
+  it("invalid timestamps cannot bridge unrelated purchases into one cluster", () => {
+    const dup = findDuplicateOrders([o({id:"early",order_at:"2026-11-01T00:00:00Z"}),o({id:"bad",order_at:"bad"}),o({id:"late",order_at:"2026-11-11T00:00:00Z"})]);
+    expect(dup.size).toBe(0);
+  });
+  it("a gateway echo cannot transitively merge two different merchant order references", () => {
+    const dup = findDuplicateOrders([o({id:"a",merchantKey:"synthetic",order_ref:"ORDER-A"}),o({id:"echo",source:"razorpay"}),o({id:"b",merchantKey:"synthetic",order_ref:"ORDER-B"})]);
+    expect(dup.get("a") === "b" || dup.get("b") === "a").toBe(false);
+    expect(dup.size).toBeLessThan(2);
+  });
   it("flags a gateway confirmation as a duplicate of the merchant order (same ₹, same minute)", () => {
     // Real case: "Bath and Body Works" (merchant, has items) + "Apparel Group"
     // (Razorpay gateway, no items) — one ₹4181 purchase.

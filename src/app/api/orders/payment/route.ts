@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isMissingColumnError, isCheckViolation } from "@/lib/supabase/errors";
+import { reconcileOrderWorkflow } from "@/lib/order-workflow-store";
+import { paymentPortions } from "@/lib/payment-portions";
 
 // POST /api/orders/payment — record a HUMAN-CONFIRMED payment split for one order
 // (V2 feature C, the voucher-verification layer, 2026-07-26).
@@ -64,6 +66,14 @@ export async function POST(req: Request) {
   // Both portions empty → clear the manual mark and hand the order back to
   // auto-inference (evidence null, portions null). Otherwise stamp "manual".
   const clearing = (voucher ?? 0) <= 0 && (card ?? 0) <= 0;
+  let portions = { voucher: 0, card: 0 };
+  if (!clearing) {
+    const { data: existing, error: readError } = await supabase.from("orders").select("total_amount").eq("user_id", user.id).eq("id", id).maybeSingle();
+    if (readError) return NextResponse.json({ error: "Couldn't read the order. Please retry." }, { status: 500 });
+    if (!existing) return NextResponse.json({ error: "Order not found." }, { status: 404 });
+    try { portions = paymentPortions(total ?? (existing.total_amount == null ? null : Number(existing.total_amount)), voucher, card); }
+    catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Check the payment amounts." }, { status: 400 }); }
+  }
 
   const updates: Record<string, unknown> = clearing
     ? {
@@ -74,8 +84,8 @@ export async function POST(req: Request) {
       }
     : {
         payment_evidence: "manual",
-        voucher_paid_amount: (voucher ?? 0) > 0 ? voucher : null,
-        card_paid_amount: (card ?? 0) > 0 ? card : null,
+        voucher_paid_amount: portions.voucher,
+        card_paid_amount: portions.card,
         voucher_brand_key: (voucher ?? 0) > 0 ? voucherBrandKey : null,
       };
   if (total != null && total > 0) updates.total_amount = total;
@@ -109,5 +119,10 @@ export async function POST(req: Request) {
   }
   if (!data) return NextResponse.json({ error: "order not found" }, { status: 404 });
 
-  return NextResponse.json({ ok: true, order: data });
+  try {
+    await reconcileOrderWorkflow(supabase, user.id);
+    return NextResponse.json({ ok: true, order: data });
+  } catch {
+    return NextResponse.json({ ok: true, order: data, warning: "Payment details saved. Card and voucher links need another order sync to catch up." });
+  }
 }

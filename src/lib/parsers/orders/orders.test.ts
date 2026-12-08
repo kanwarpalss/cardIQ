@@ -13,7 +13,11 @@ import { parseSwiggyOrder } from "./swiggy";
 import { parseZomatoOrder } from "./zomato";
 import { parseBigbasketOrder } from "./bigbasket";
 import { parseAmazonOrder } from "./amazon";
-import { parseOrderEmail } from "./registry";
+import { ORDER_DISCOVERY_CLAUSES, parseOrderEmail } from "./registry";
+
+it("discovers the separate Instamart receipt sender even outside Purchases", () => {
+  expect(ORDER_DISCOVERY_CLAUSES).toContain("from:noreply@instamart.in");
+});
 
 // ── Swiggy ──────────────────────────────────────────────────────────────────
 

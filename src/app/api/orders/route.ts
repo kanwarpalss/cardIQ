@@ -3,6 +3,7 @@ import { isObsoleteAmazonDeliveryOrder } from "@/lib/imports/order-upload";
 import { createClient } from "@/lib/supabase/server";
 import { isMissingTableError, isMissingColumnError } from "@/lib/supabase/errors";
 import { fetchAllPaginated, type PageResult } from "@/lib/paginate";
+import { importedOrderCoverage } from "@/lib/order-coverage";
 
 // GET /api/orders — the standalone Orders ledger (V2 feature C).
 //
@@ -87,13 +88,14 @@ export async function GET() {
     ]),
   ];
   const txnById = new Map<string, Record<string, unknown>>();
-  for (let i = 0; i < txnIds.length; i += PAGE) {
-    const slice = txnIds.slice(i, i + PAGE);
-    const { data } = await supabase
+  for (let i = 0; i < txnIds.length; i += 100) {
+    const slice = txnIds.slice(i, i + 100);
+    const { data, error } = await supabase
       .from("transactions")
       .select("id, card_last4, amount_inr, txn_at, merchant")
       .eq("user_id", user.id)
       .in("id", slice);
+    if (error) return NextResponse.json({ error: "Couldn't load payment links. Please retry." }, { status: 500 });
     for (const t of data ?? []) txnById.set(t.id as string, t);
   }
   for (const o of all) {
@@ -108,5 +110,5 @@ export async function GET() {
       : 0;
   }
 
-  return NextResponse.json({ orders: all });
+  return NextResponse.json({ orders: all, coverage: importedOrderCoverage(all) });
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { parseOrderUpload, type OrderUploadSource } from "@/lib/imports/order-upload";
 import { createClient } from "@/lib/supabase/server";
+import { reconcileOrderWorkflow } from "@/lib/order-workflow-store";
 
 export const runtime = "nodejs";
 
@@ -85,5 +86,11 @@ export async function POST(request: Request) {
     if (error) return NextResponse.json({ error: "cleanup_failed", message: `Orders imported, but old Amazon delivery emails couldn't be cleared: ${error.message}` }, { status: 500 });
     removedDeliveredEmails = data?.length ?? 0;
   }
-  return NextResponse.json({ imported: rows.length, removedDeliveredEmails });
+  try {
+    const association = await reconcileOrderWorkflow(supabase, user.id);
+    return NextResponse.json({ imported: rows.length, removedDeliveredEmails, association: association.stats });
+  } catch (error) {
+    return NextResponse.json({ imported: rows.length, removedDeliveredEmails,
+      associationWarning: `Export saved. Payment matching needs a retry: ${error instanceof Error ? error.message : "Try the next order sync."}` });
+  }
 }

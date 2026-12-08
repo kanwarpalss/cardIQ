@@ -1,0 +1,63 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { planOrderWorkflow, WORKFLOW_ORDER_COLUMNS, WORKFLOW_VOUCHER_COLUMNS, type WorkflowOrder, type WorkflowVoucher } from "./order-workflow";
+import type { TxnLite } from "./order-match";
+
+/** Always read all pages, in stable order, and fail closed on any read error. */
+async function rows(client: SupabaseClient, userId: string, table: string, columns: string) {
+  const result: Record<string, unknown>[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await client.from(table).select(columns).eq("user_id", userId).order("id").range(from, from + 999);
+    if (error) throw new Error(`Couldn't read ${table}: ${error.message}`);
+    result.push(...(data as unknown as Record<string, unknown>[] ?? []));
+    if ((data?.length ?? 0) < 1000) return result;
+  }
+}
+const number = (v: unknown) => v == null ? null : Number(v);
+export async function readOrderWorkflow(client: SupabaseClient, userId: string) {
+  const [orderRows, voucherRows, txnRows] = await Promise.all([
+    rows(client, userId, "orders", WORKFLOW_ORDER_COLUMNS),
+    rows(client, userId, "vouchers", WORKFLOW_VOUCHER_COLUMNS),
+    rows(client, userId, "transactions", "id,amount_inr,txn_at,merchant,txn_type"),
+  ]);
+  return {
+    databaseSnapshot: { orders: orderRows, vouchers: voucherRows, transactions: txnRows },
+    orders: orderRows.map(o => ({ ...o, total_amount: number(o.total_amount), card_paid_amount: number(o.card_paid_amount), voucher_paid_amount: number(o.voucher_paid_amount) })) as WorkflowOrder[],
+    vouchers: voucherRows.map(v => ({ ...v, face_value: Number(v.face_value) })) as WorkflowVoucher[],
+    txns: txnRows.map(t => ({ ...t, amount_inr: Number(t.amount_inr) })) as TxnLite[],
+  };
+}
+const ORDER_WRITES = ["txn_id", "match_confidence", "review_status", "duplicate_of", "card_paid_amount", "voucher_paid_amount", "voucher_brand_key", "payment_evidence", "voucher_draws"] as const;
+const VOUCHER_WRITES = ["txn_id", "match_confidence"] as const;
+function changes(before: Record<string, unknown>, after: Record<string, unknown>, fields: readonly string[]) {
+  return Object.fromEntries(fields.filter(k => !isDeepStrictEqual(before[k] ?? null, after[k] ?? null)).map(k => [k, after[k]]));
+}
+export function prepareOrderWorkflow(snapshot: Awaited<ReturnType<typeof readOrderWorkflow>>) {
+  const plan = planOrderWorkflow(snapshot);
+  const orderBefore = new Map(snapshot.orders.map(o => [o.id, o]));
+  const voucherBefore = new Map(snapshot.vouchers.map(v => [v.id, v]));
+  const orderWrites = plan.orders.map(o => ({ id: o.id, before: orderBefore.get(o.id)!, patch: changes(orderBefore.get(o.id)!, o, ORDER_WRITES) })).filter(w => Object.keys(w.patch).length);
+  const voucherWrites = plan.vouchers.map(v => ({ id: v.id, before: voucherBefore.get(v.id)!, patch: changes(voucherBefore.get(v.id)!, v, VOUCHER_WRITES) })).filter(w => Object.keys(w.patch).length);
+  const fingerprint = createHash("sha256").update(JSON.stringify(snapshot)).digest("hex");
+  return { ...plan, orderWrites, voucherWrites, fingerprint };
+}
+
+/** The same reviewable plan drives live sync, export imports and offline repair.
+ * A database transaction locks and compares the full snapshot before writing.
+ * Any stale data or failure rolls back the complete association plan.
+ */
+export async function reconcileOrderWorkflow(client: SupabaseClient, userId: string, apply = true, expectedFingerprint?: string) {
+  const snapshot = await readOrderWorkflow(client, userId);
+  const plan = prepareOrderWorkflow(snapshot);
+  if (expectedFingerprint && plan.fingerprint !== expectedFingerprint) throw new Error("Order data changed since the preview. Run a fresh dry run before applying.");
+  if (!apply) return plan;
+  const { error } = await client.rpc("apply_order_workflow", {
+    p_user_id: userId,
+    p_snapshot: snapshot.databaseSnapshot,
+    p_order_changes: plan.orderWrites.map(({ id, patch }) => ({ id, patch })),
+    p_voucher_changes: plan.voucherWrites.map(({ id, patch }) => ({ id, patch })),
+  });
+  if (error) throw new Error(`Payment matching wasn't saved: ${error.message}. Refresh and retry.`);
+  return plan;
+}

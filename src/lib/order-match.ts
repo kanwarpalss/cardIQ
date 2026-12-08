@@ -96,6 +96,7 @@ const SOURCE_HINTS: Partial<Record<OrderSource, string[]>> = {
 const AFFINITY_STOPWORDS = new Set([
   "raz", "razorpay", "pay", "payu", "ccav", "ccavenue", "bill", "the", "and",
   "ltd", "pvt", "llp", "inc", "india", "online", "store", "shop", "order", "www", "com",
+  "private", "limited", "limi", "home", "services", "payment", "payments", "retail", "company",
 ]);
 
 function daysApart(a: string, b: string): number {
@@ -130,7 +131,7 @@ function associationAmount(order: AssociationOrder): number | null {
 const ISO_INSTANT =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(Z|([+-])(\d{2}):(\d{2}))$/;
 
-function instantMillis(value: string): number | null {
+export function instantMillis(value: string): number | null {
   const parts = ISO_INSTANT.exec(value);
   if (!parts) return null;
 
@@ -197,14 +198,35 @@ function brandTokens(name: string | null | undefined): string[] {
  *     unrelated "hourglass" descriptor → matched on amount+time alone).
  */
 export function hasOrderTxnAffinity(order: OrderLite, txn: TxnLite): boolean {
-  const merchant = (txn.merchant ?? "").toLowerCase();
+  const merchant = (txn.merchant ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   if (!merchant) return false;
 
-  const hints = SOURCE_HINTS[order.source] ?? [];
-  if (hints.some((hint) => merchant.includes(hint))) return true;
+  // Instamart's own receipts arrive from instamart.in, while bank alerts still
+  // say Swiggy/Bundl. This is a billing family, not a voucher acceptance rule.
+  const instamart = /^(swiggy\s*)?instamart$/i.test(order.merchant_name?.trim() ?? "");
+  const hints = instamart ? ["instamart", "swiggy", "bundl"] : SOURCE_HINTS[order.source] ?? [];
+  if (hints.some((hint) => (` ${merchant} `).includes(` ${hint} `))) return true;
 
   const merchantTokens = new Set(brandTokens(merchant));
-  return brandTokens(order.merchant_name).some((t) => merchantTokens.has(t));
+  const orderTokens = brandTokens(order.merchant_name);
+  // Require the complete meaningful brand, rather than one shared word such
+  // as “Home” in two unrelated shops. Gateway/legal suffixes carry no signal.
+  return orderTokens.length > 0 && orderTokens.every((t) => merchantTokens.has(t));
+}
+
+/** One typo or a spacing difference in a sufficiently distinctive brand. */
+export function hasSimilarMerchantName(order: OrderLite, txn: TxnLite): boolean {
+  const a = brandTokens(order.merchant_name).join("");
+  const b = brandTokens(txn.merchant).join("");
+  if (Math.min(a.length, b.length) < 7 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (a.length >= b.length) i++;
+    if (b.length >= a.length) j++;
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
 }
 
 /**
@@ -235,7 +257,7 @@ export function matchOrderToTxn(
     const nearest = affine.reduce((best, t) =>
       daysApart(order.order_at, t.txn_at) < daysApart(order.order_at, best.txn_at) ? t : best
     );
-    if (affine.length > 1) return { txnId: nearest.id, confidence: "low" };
+    if (sameAmount.length > 1) return { txnId: nearest.id, confidence: "low" };
     const gap = daysApart(order.order_at, nearest.txn_at);
     return { txnId: nearest.id, confidence: gap <= 2 ? "high" : "medium" };
   }
@@ -253,6 +275,9 @@ export function matchOrderToTxn(
   // Two+ candidates with no name signal → refuse (the uniqueness guard above).
   if (sameAmount.length !== 1) return null;
   const gap = daysApart(order.order_at, sameAmount[0].txn_at);
+  if (gap <= 2 / 24 && hasSimilarMerchantName(order, sameAmount[0])) {
+    return { txnId: sameAmount[0].id, confidence: "high" };
+  }
   if (gap <= WINDOW_TIGHT_DAYS) return { txnId: sameAmount[0].id, confidence: "high" };
   return { txnId: sameAmount[0].id, confidence: gap <= 2 ? "medium" : "low" };
 }
@@ -281,7 +306,7 @@ export function matchSplitOrderToTxn(
     const txnAmount = positiveFiniteAmount(t.amount_inr);
     if (gap == null || gap > 2 || txnAmount == null || txnAmount >= orderTotal - AMOUNT_TOLERANCE) return false;
     const remainder = orderTotal - txnAmount;
-    return remainder <= voucherBalance + AMOUNT_TOLERANCE;
+    return Math.round(remainder * 100) <= Math.round(voucherBalance * 100);
   });
   if (candidates.length !== 1) return null;
   const t = candidates[0];

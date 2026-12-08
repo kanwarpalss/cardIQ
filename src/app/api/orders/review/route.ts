@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isMissingTableError, isMissingColumnError } from "@/lib/supabase/errors";
 import { ordersWithValidReviewCharge, type ReviewQueueOrder } from "@/lib/review-queue";
+import { isObsoleteAmazonDeliveryOrder } from "@/lib/imports/order-upload";
 
 // The order-review queue (V2 feature C, migration 014).
 //
@@ -43,14 +44,17 @@ export async function GET(req: Request) {
 
   const orders: Array<Record<string, unknown>> = [];
   for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase
+    let query = supabase
       .from("orders")
-      .select("id, source, kind, order_ref, merchant_name, total_amount, card_paid_amount, order_at, items, match_confidence, review_status, txn_id, raw_subject")
+      .select("id, source, kind, gmail_message_id, order_ref, merchant_name, total_amount, card_paid_amount, voucher_paid_amount, payment_evidence, order_at, items, match_confidence, review_status, txn_id, raw_subject")
       .eq("user_id", user.id)
       .eq("review_status", status)
-      .not("txn_id", "is", null)
+      .is("duplicate_of", null)
       .order("order_at", { ascending: false })
+      .order("id")
       .range(from, from + PAGE - 1);
+    if (status !== "rejected") query = query.not("txn_id", "is", null);
+    const { data, error } = await query;
 
     if (error) {
       if (isMissingTableError(error)) {
@@ -65,6 +69,23 @@ export async function GET(req: Request) {
     orders.push(...data);
     if (data.length < PAGE) break;
   }
+
+  for (let i = orders.length - 1; i >= 0; i--) {
+    if (isObsoleteAmazonDeliveryOrder(orders[i])) orders.splice(i, 1);
+    else orders[i].items = Array.isArray(orders[i].items) ? (orders[i].items as unknown[]).filter(item => item && typeof item === "object" && typeof (item as Record<string,unknown>).name === "string") : [];
+  }
+  const coverage = [];
+  for (const source of ["amazon", "blinkit"]) {
+    const { data, error } = await supabase.from("orders").select("order_at")
+      .eq("user_id", user.id).eq("source", source).eq("kind", "order")
+      .like("gmail_message_id", source === "amazon" ? "amazon-csv:%" : "blinkit-json:%")
+      .order("order_at", { ascending: false }).limit(1);
+    if (error) return NextResponse.json({ error: "Couldn't check imported order coverage. Please retry." }, { status: 500 });
+    coverage.push({ source, latest: data?.[0]?.order_at ?? null });
+  }
+  // Rejection clears the charge by design. History must remain readable without
+  // inventing a transaction or passing an unpaired row through the pending gate.
+  if (status === "rejected") return NextResponse.json({ orders: orders.map(o => ({ ...o, txn: null })), coverage });
 
   // Attach the matched transaction to each review order.
   const txnIds = [...new Set(orders.map((o) => o.txn_id).filter(Boolean) as string[])];
@@ -125,7 +146,7 @@ export async function GET(req: Request) {
     o.txn = txn;
   }
 
-  return NextResponse.json({ orders: realPairs });
+  return NextResponse.json({ orders: realPairs, coverage, hiddenInvalid: orders.length - realPairs.length });
 }
 
 export async function POST(req: Request) {
@@ -142,6 +163,11 @@ export async function POST(req: Request) {
   }
 
   let approvedTxnId: string | null = null;
+  const { data: current, error: currentError } = await supabase.from("orders")
+    .select("txn_id,review_status").eq("user_id", user.id).eq("id", id).maybeSingle();
+  if (currentError) return NextResponse.json({ error: currentError.message }, { status: 500 });
+  if (!current) return NextResponse.json({ error: "Order no longer exists. Refresh the queue." }, { status: 404 });
+  if (current.review_status === "rejected") return NextResponse.json({ error: "This match has already been rejected. Refresh the queue." }, { status: 409 });
   if (action === "approve") {
     // Never bless a stale link merely because it still carries a txn_id. Re-run
     // the same amount/date/type/ownership guard used by GET and Spend.
@@ -209,6 +235,8 @@ export async function POST(req: Request) {
   // Approve is only meaningful for a currently-linked order; guard against
   // approving a row whose txn was cleared out from under it.
   let guard = supabase.from("orders").update(updates).eq("id", id).eq("user_id", user.id);
+  guard = guard.eq("review_status", current.review_status);
+  guard = current.txn_id ? guard.eq("txn_id", current.txn_id) : guard.is("txn_id", null);
   if (action === "approve") guard = guard.eq("txn_id", approvedTxnId!);
   const { data, error } = await guard
     .select("id, review_status")

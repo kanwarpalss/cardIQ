@@ -1,69 +1,28 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-
-// Review tab (V2 feature C) — the living validation inbox. The matcher proposes
-// order↔transaction links; high-confidence ones auto-confirm, but medium/low
-// wait HERE for KP's thumbs-up. Approve → the link becomes truth in Spend.
-// Reject → permanent unlink (the order lives on in the Orders ledger only).
-//
-// The queue grows with every sync, so this is a standing surface, not a
-// one-shot widget.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { refreshOrdersAll } from "@/lib/orders-cache";
+import { refreshTransactionsAll } from "@/lib/transactions-cache";
+import { reviewGap, reviewMerchant, reviewReason } from "@/lib/review-presentation";
+import type { OrderSource } from "@/lib/parsers/orders/types";
+import OrderCoverage, { type ImportCoverage } from "./OrderCoverage";
 
 type Item = { name: string; qty?: number | null; price?: number | null };
-type Txn = {
-  id: string; card_last4: string; amount_inr: number | string;
-  txn_at: string; merchant: string | null; category: string | null;
-};
+type Txn = { id: string; card_last4: string; amount_inr: number | string; txn_at: string; merchant: string | null; category: string | null };
 type ReviewOrder = {
-  id: string;
-  source: string;
-  kind: "order" | "refund";
-  order_ref: string | null;
-  merchant_name: string | null;
-  total_amount: number | string | null;
-  order_at: string;
-  items: Item[];
+  id: string; source: OrderSource; kind: "order" | "refund"; order_ref: string | null;
+  merchant_name: string | null; total_amount: number | string | null; order_at: string; items: Item[];
+  card_paid_amount?: number | string | null; voucher_paid_amount?: number | string | null;
+  payment_evidence?: string | null; raw_subject?: string | null;
   match_confidence: "high" | "medium" | "low" | null;
-  review_status: "unmatched" | "pending" | "confirmed" | "rejected";
-  txn: Txn | null;
+  review_status: "unmatched" | "pending" | "confirmed" | "rejected"; txn: Txn | null;
 };
-
 type Status = "pending" | "confirmed" | "rejected";
-
-const SOURCE_LABELS: Record<string, string> = {
-  swiggy: "Swiggy", zomato: "Zomato", bigbasket: "BigBasket", amazon: "Amazon",
-  blinkit: "Blinkit", shopify: "Shopify", generic: "Online", razorpay: "Razorpay",
-};
-
-const fmt = (n: number | string | null | undefined) =>
-  n == null ? "—" : "₹" + Math.round(Number(n)).toLocaleString("en-IN");
-const day = (s: string) => new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
-
-/** Human gap between the order email and the charge — the matcher's key signal. */
-function gapLabel(a: string, b: string): string {
-  const min = Math.abs(new Date(a).getTime() - new Date(b).getTime()) / 60000;
-  if (min < 90) return `${Math.round(min)} min apart`;
-  const days = min / 1440;
-  return `${days < 1.5 ? "same day" : `${days.toFixed(days < 10 ? 1 : 0)} days apart`}`;
-}
-
-function ConfidenceChip({ level }: { level: ReviewOrder["match_confidence"] }) {
-  if (!level) return null;
-  const map = {
-    high:   { label: "high confidence",   cls: "text-emerald border-emerald/30 bg-emerald/5" },
-    medium: { label: "medium confidence", cls: "text-gold border-gold/30 bg-gold/5" },
-    low:    { label: "low confidence",    cls: "text-mist/70 border-rim bg-raised" },
-  } as const;
-  const { label, cls } = map[level];
-  return <span className={`text-2xs px-1.5 py-0.5 rounded-md border whitespace-nowrap ${cls}`}>{label}</span>;
-}
-
-const STATUS_TABS: { key: Status; label: string }[] = [
-  { key: "pending",   label: "Needs review" },
-  { key: "confirmed", label: "Confirmed" },
-  { key: "rejected",  label: "Rejected" },
-];
+const LABELS: Record<string, string> = { swiggy: "Swiggy", zomato: "Zomato", bigbasket: "BigBasket", amazon: "Amazon", blinkit: "Blinkit", shopify: "Shopify", generic: "Online", razorpay: "Razorpay", apple: "Apple", smartbuy: "SmartBuy", ikea: "IKEA" };
+const fmt = (v: number | string | null | undefined) => v == null ? "—" : new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(v));
+const day = (v: string) => new Date(v).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+const time = (v: string) => new Date(v).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+const TABS: { key: Status; label: string }[] = [{ key: "pending", label: "Needs review" }, { key: "confirmed", label: "Confirmed" }, { key: "rejected", label: "Rejected" }];
 
 export default function ReviewTab({ onChanged }: { onChanged?: () => void }) {
   const [status, setStatus] = useState<Status>("pending");
@@ -73,205 +32,115 @@ export default function ReviewTab({ onChanged }: { onChanged?: () => void }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [source, setSource] = useState("all");
+  const [sort, setSort] = useState("newest");
+  const [coverage, setCoverage] = useState<ImportCoverage[]>([]);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [hiddenInvalid, setHiddenInvalid] = useState(0);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const request = useRef(0);
+  const actionLock = useRef(false);
 
-  const load = useCallback(async (s: Status) => {
-    setLoading(true);
-    setError(null);
+  const load = useCallback(async (s: Status, signal?: AbortSignal) => {
+    const version = ++request.current;
+    setLoading(true); setError(null);
     try {
-      const res = await fetch(`/api/orders/review?status=${s}`);
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(json?.error === "missing_review_status_column" ? "migration" : json?.error || "Failed to load");
-        setOrders([]);
-        return;
-      }
-      setOrders(json.orders ?? []);
-    } catch {
-      setError("Couldn't reach the server. Try again.");
-      setOrders([]);
+      const res = await fetch(`/api/orders/review?status=${s}`, { signal });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error === "missing_review_status_column" ? "The review queue needs its database setup. Run migration 014, then retry." : "Couldn't load matches. Please retry.");
+      if (version !== request.current || signal?.aborted) return;
+      setOrders(json.orders ?? []); setCoverage(json.coverage ?? []); setHiddenInvalid(json.hiddenInvalid ?? 0);
+    } catch (e) {
+      if (version === request.current && !signal?.aborted) setError(e instanceof Error ? e.message : "Couldn't reach the server. Please retry.");
     } finally {
-      setLoading(false);
+      if (version === request.current && !signal?.aborted) setLoading(false);
     }
   }, []);
-
-  useEffect(() => { load(status); }, [status, load]);
-  useEffect(() => { setSearch(""); }, [status]); // fresh search per queue
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(status, controller.signal);
+    return () => { controller.abort(); };
+  }, [status, load]);
 
   async function act(order: ReviewOrder, action: "approve" | "reject") {
-    setBusyId(order.id);
-    // Optimistic: drop the row from the current list (it changes status).
-    const prev = orders;
-    setOrders((os) => os.filter((o) => o.id !== order.id));
+    if (actionLock.current) return;
+    actionLock.current = true; setBusyId(order.id); setActionError(null); setNotice(null);
     try {
-      const res = await fetch("/api/orders/review", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: order.id, action }),
-      });
-      if (!res.ok) { setOrders(prev); return; } // roll back on failure
+      const res = await fetch("/api/orders/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: order.id, action }) });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(res.status === 409 || res.status === 404 ? "This match changed elsewhere. Refresh the queue before deciding." : "Couldn't save your decision. The match is still here; please retry.");
+      setOrders(os => os.filter(o => o.id !== order.id));
+      setNotice(action === "approve" ? "Match approved." : "Match rejected. The order stays in Orders and won't be proposed again.");
       onChanged?.();
-    } catch {
-      setOrders(prev);
-    } finally {
-      setBusyId(null);
-    }
+      await Promise.allSettled([refreshOrdersAll(), refreshTransactionsAll()]);
+      if (!json.ok) setNotice("Decision saved. Refresh to see the latest queue.");
+    } catch (e) { setActionError(e instanceof Error ? e.message : "Couldn't save. Please retry."); }
+    finally { setBusyId(null); actionLock.current = false; }
   }
-
+  const sources = useMemo(() => [...new Set(orders.map(o => o.source))].sort(), [orders]);
   const shown = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return orders;
-    return orders.filter((o) =>
-      `${o.merchant_name ?? ""} ${o.order_ref ?? ""} ${o.txn?.merchant ?? ""} ${o.items.map((i) => i.name).join(" ")}`
-        .toLowerCase().includes(q)
-    );
-  }, [orders, search]);
-  const counts = shown.length;
-  const pages = Math.max(1, Math.ceil(counts / 10));
+    const q = search.trim().toLowerCase().replace(/[,₹]/g, "");
+    return orders.filter(o => (source === "all" || o.source === source) && (!q ||
+      `${o.merchant_name ?? ""} ${o.source} ${o.order_ref ?? ""} ${o.total_amount ?? ""} ${o.txn?.card_last4 ?? ""} ${o.txn?.merchant ?? ""} ${o.items.map(i => i.name).join(" ")}`.toLowerCase().replace(/[,₹]/g, "").includes(q)))
+      .sort((a, b) => sort === "amount" ? Number(b.total_amount ?? 0) - Number(a.total_amount ?? 0) : (sort === "oldest" ? 1 : -1) * (Date.parse(a.order_at) - Date.parse(b.order_at)));
+  }, [orders, search, source, sort]);
+  const pages = Math.max(1, Math.ceil(shown.length / 10));
   const visiblePage = Math.min(page, pages);
-  useEffect(() => { setPage(1); }, [search, status]);
-  useEffect(() => { setPage(p => Math.min(p, pages)); }, [pages]);
+  useEffect(() => { setPage(1); }, [search, status, source, sort]);
+  function switchStatus(s: Status) { if (busyId) return; setStatus(s); setSearch(""); setSource("all"); setNotice(null); setActionError(null); }
 
-  return (
-    <div className="max-w-4xl mx-auto px-4 lg:px-8 py-6 space-y-5">
-      <header className="space-y-1">
-        <h1 className="font-serif text-2xl text-gold tracking-tight">Review matches</h1>
-        <p className="text-sm text-mist/60 leading-relaxed">
-          Compare suggested order–card matches, then approve or reject. Receipt items are one click away.
-        </p>
-      </header>
-
-      {/* Status filter */}
-      <div className="flex items-center gap-1.5">
-        {STATUS_TABS.map((t) => (
-          <button key={t.key} onClick={() => setStatus(t.key)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-              status === t.key
-                ? "bg-surface text-gold border border-gold/25"
-                : "text-mist/55 hover:text-mist hover:bg-surface/60 border border-transparent"
-            }`}>
-            {t.label}{status === t.key && !loading ? ` · ${counts}` : ""}
-          </button>
-        ))}
-      </div>
-
-      {!loading && !error && orders.length > 0 && (
-        <input aria-label="Search review matches" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search — merchant, order #, item…"
-          className="w-full sm:max-w-sm bg-ink border border-rim rounded-xl px-3 py-1.5 text-sm text-mist placeholder:text-mist/30 focus:border-gold/40 outline-none" />
-      )}
-
-      {error === "migration" ? (
-        <div className="rounded-2xl border border-amber/40 bg-amber/5 p-5 text-sm leading-relaxed">
-          <div className="font-semibold text-amber mb-1.5">One-time setup needed for the review queue</div>
-          <p className="text-mist/75">
-            Open your Supabase project → <span className="text-mist font-medium">SQL Editor</span>, run{" "}
-            <code className="text-amber/90 bg-ink px-1.5 py-0.5 rounded text-xs">supabase/migrations/014_order_review_status.sql</code>,
-            then run an order sync. This page works immediately after — no redeploy.
-          </p>
-        </div>
-      ) : error ? (
-        <div className="rounded-2xl border border-ruby/30 bg-ruby/5 p-4 text-sm text-ruby">{error}</div>
-      ) : loading ? (
-        <div className="flex items-center justify-center py-20 text-mist/55 text-sm">Loading…</div>
-      ) : orders.length === 0 ? (
-        <div className="rounded-2xl border border-rim bg-surface p-10 text-center">
-          <div className="text-3xl mb-2">{status === "pending" ? "🎉" : "—"}</div>
-          <div className="text-sm text-mist/70">
-            {status === "pending"
-              ? "Nothing to review. Every proposed match is either auto-confirmed or already decided."
-              : status === "confirmed"
-                ? "No confirmed matches yet. Approve some from “Needs review”, or run a sync."
-                : "No rejected matches."}
+  return <div className="max-w-5xl mx-auto px-4 lg:px-8 py-6 space-y-4">
+    <header className="flex justify-between items-start gap-3">
+      <div><p className="text-2xs uppercase tracking-widest text-emerald mb-1">A little clarity</p>
+        <h1 className="font-serif text-3xl text-gold tracking-tight">Review matches</h1>
+        <p className="text-sm text-mist/60 mt-1">Only the uncertain links need your eye. Clear matches take care of themselves.</p></div>
+      <button className="shrink-0 min-h-10 px-3 text-xs border border-rim rounded-xl text-mist/70 hover:border-gold/40 disabled:opacity-40" disabled={loading || !!busyId} onClick={() => void load(status)}>Refresh</button>
+    </header>
+    <OrderCoverage coverage={coverage} />
+    <div className="flex gap-1 rounded-xl bg-raised/60 p-1 border border-rim" role="group" aria-label="Review status">
+      {TABS.map(t => <button key={t.key} disabled={!!busyId} aria-pressed={status === t.key} onClick={() => switchStatus(t.key)} className={`flex-1 sm:flex-none min-h-10 px-2 sm:px-3 rounded-lg text-2xs sm:text-xs whitespace-nowrap font-medium transition-colors disabled:opacity-50 ${status === t.key ? "bg-surface shadow-sm text-gold" : "text-mist/55 hover:text-mist"}`}>{t.label}{status === t.key && !loading ? ` · ${orders.length}` : ""}</button>)}
+    </div>
+    <div aria-live="polite">{notice && <p className="text-xs text-emerald">{notice}</p>}</div>
+    {actionError && <div role="alert" className="rounded-xl border border-ruby/30 bg-ruby/5 p-3 text-sm text-ruby">{actionError}</div>}
+    {hiddenInvalid > 0 && !loading && <p className="text-xs text-amber">{hiddenInvalid} stale or conflicting link{hiddenInvalid === 1 ? " is" : "s are"} excluded from decisions. The orders remain in Orders.</p>}
+    {error ? <div role="alert" className="rounded-xl border border-ruby/30 p-4 text-sm text-ruby">{error} <button className="underline min-h-10 px-2" onClick={() => void load(status)}>Retry</button></div>
+      : loading ? <div className="py-16 text-center text-sm text-mist/55" role="status">Loading matches…</div>
+      : orders.length === 0 ? <div className="rounded-2xl border border-rim bg-surface p-8 text-center"><span className="text-emerald text-2xl" aria-hidden="true">✓</span><p className="mt-2 text-sm text-mist/70">{status === "pending" ? "You're all caught up. No uncertain card matches need a decision." : status === "confirmed" ? "No confirmed matches yet." : "No rejected matches."}</p><p className="text-xs text-mist/50 mt-2">Orders without a card match and likely voucher payments are in Orders.</p></div>
+      : <>
+        <div className="flex flex-wrap gap-2">
+          <input aria-label="Search review matches" value={search} onChange={e => setSearch(e.target.value)} placeholder="Merchant, amount, card or item…" className="flex-1 min-w-0 min-h-11 bg-surface border border-rim rounded-xl px-3 text-base sm:text-sm text-mist placeholder:text-mist/40 outline-none focus:border-gold/50" />
+          <button aria-expanded={filtersOpen} aria-controls="review-filters" onClick={() => setFiltersOpen(v => !v)} className="sm:hidden min-h-11 px-3 rounded-xl border border-rim bg-surface text-xs text-mist/70">Filter &amp; sort{source !== "all" || sort !== "newest" ? " · on" : ""}</button>
+          <div id="review-filters" className={`w-full sm:w-auto grid-cols-2 gap-2 ${filtersOpen ? "grid" : "hidden"} sm:flex`}>
+          <select aria-label="Review source" value={source} onChange={e => setSource(e.target.value)} className="min-w-0 min-h-11 bg-surface border border-rim rounded-xl px-2 text-xs text-mist/75"><option value="all">All sources</option>{sources.map(s => <option key={s} value={s}>{LABELS[s] ?? s}</option>)}</select>
+          <select aria-label="Sort review matches" value={sort} onChange={e => setSort(e.target.value)} className="min-w-0 min-h-11 bg-surface border border-rim rounded-xl px-2 text-xs text-mist/75"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="amount">Largest amounts</option></select>
           </div>
         </div>
-      ) : shown.length === 0 ? (
-        <div className="rounded-2xl border border-rim bg-surface p-10 text-center text-sm text-mist/60">
-          No matches for “{search.trim()}”.
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {shown.slice((visiblePage - 1) * 10, visiblePage * 10).map((o) => (
-            <div key={o.id} className="rounded-2xl border border-rim bg-surface shadow-card overflow-hidden">
-              {/* meta row */}
-              <div className="flex items-center gap-2 flex-wrap px-4 py-2.5 border-b border-wire bg-raised/40">
-                <span className="text-2xs uppercase tracking-widest text-gold/70">
-                  {SOURCE_LABELS[o.source] ?? o.source}{o.kind === "refund" ? " refund" : ""}
-                </span>
-                <ConfidenceChip level={o.match_confidence} />
-                {o.txn && <span className="text-2xs text-mist/50">{gapLabel(o.order_at, o.txn.txn_at)}</span>}
-                {o.order_ref && <span className="text-2xs text-mist/40 ml-auto tabular-nums">#{o.order_ref}</span>}
-              </div>
-
-              {/* order ⇄ txn compare */}
-              <div className="grid sm:grid-cols-2 gap-px bg-wire">
-                {/* Order side — what you bought */}
-                <div className="bg-surface p-4 space-y-2">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-2xs uppercase tracking-widest text-mist/45">Order email</span>
-                    <span className="text-sm font-semibold text-mist tabular-nums">{fmt(o.total_amount)}</span>
-                  </div>
-                  <div className="text-sm text-mist/85">{o.merchant_name || SOURCE_LABELS[o.source] || o.source}</div>
-                  <div className="text-2xs text-mist/45">{day(o.order_at)}</div>
-                  {o.items.length > 0 && (
-                    <details className="text-xs text-mist/60"><summary>{o.items.length} receipt items</summary>
-                    <ul className="pt-2 space-y-1">
-                      {o.items.map((it, i) => (
-                        <li key={i} className="text-xs text-mist/70 flex justify-between gap-3">
-                          <span className="min-w-0 break-words">{it.qty && it.qty > 1 ? `${it.qty}× ` : ""}{it.name}</span>
-                          {it.price != null && <span className="tabular-nums text-mist/45 shrink-0">{fmt(it.price)}</span>}
-                        </li>
-                      ))}
-                    </ul>
-                    </details>
-                  )}
-                </div>
-
-                {/* Txn side — what you paid */}
-                <div className="bg-surface p-4 space-y-2">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-2xs uppercase tracking-widest text-mist/45">Card charge</span>
-                    <span className="text-sm font-semibold text-mist tabular-nums">{o.txn ? fmt(o.txn.amount_inr) : "—"}</span>
-                  </div>
-                  {o.txn ? (
-                    <>
-                      <div className="text-sm text-mist/85">{o.txn.merchant || "(no merchant)"}</div>
-                      <div className="text-2xs text-mist/45">{day(o.txn.txn_at)} · card ••{o.txn.card_last4}</div>
-                      {o.txn.category && <div className="text-2xs text-mist/40">{o.txn.category}</div>}
-                    </>
-                  ) : (
-                    <div className="text-xs text-mist/40 italic">Transaction no longer linked.</div>
-                  )}
-                </div>
-              </div>
-
-              {/* actions */}
-              <div className="flex items-center gap-2 px-4 py-3 border-t border-wire">
-                {status !== "rejected" && (
-                  <button
-                    disabled={busyId === o.id}
-                    onClick={() => act(o, "reject")}
-                    className="px-3 py-1.5 rounded-lg text-xs font-medium border border-ruby/30 text-ruby/90 hover:bg-ruby/10 disabled:opacity-40 transition-all">
-                    ✗ Reject
-                  </button>
-                )}
-                {status !== "confirmed" && (
-                  <button
-                    disabled={busyId === o.id || !o.txn}
-                    onClick={() => act(o, "approve")}
-                    className="ml-auto px-4 py-1.5 rounded-lg text-xs font-semibold bg-emerald/15 border border-emerald/40 text-emerald hover:bg-emerald/25 disabled:opacity-40 transition-all">
-                    ✓ Approve
-                  </button>
-                )}
-              </div>
+        {shown.length !== orders.length && <p className="text-xs text-mist/55">{shown.length} of {orders.length} matches <button className="underline ml-2 min-h-9" onClick={() => { setSearch(""); setSource("all"); }}>Clear filters</button></p>}
+        {shown.length === 0 && <p className="py-8 text-center text-sm text-mist/60">No matches. Try another merchant, amount or source.</p>}
+        <div className="space-y-3">{shown.slice((visiblePage - 1) * 10, visiblePage * 10).map(o => {
+          const label = LABELS[o.source] ?? o.source;
+          const merchant = reviewMerchant(o.merchant_name, label);
+          const cardPortion = o.kind === "refund" ? o.total_amount : o.card_paid_amount ?? o.total_amount;
+          const split = o.kind === "order" && Number(o.voucher_paid_amount) > 0;
+          const reason = o.txn ? reviewReason({ ...o, total_amount: o.total_amount == null ? null : Number(o.total_amount), card_paid_amount: o.card_paid_amount == null ? null : Number(o.card_paid_amount) }, { ...o.txn, amount_inr: Number(o.txn.amount_inr), txn_type: o.kind === "refund" ? "credit" : "debit" }) : "Rejected link · automatic matching stays off for this order";
+          return <article key={o.id} aria-label={`${merchant} ${fmt(o.total_amount)}`} className="rounded-2xl border border-rim bg-surface shadow-card overflow-hidden">
+            <div className="px-4 pt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-mist/55"><span className="font-medium text-emerald">{label}{o.kind === "refund" ? " · Refund" : ""}</span><span>· {day(o.order_at)}</span>{o.txn && <span className="ml-auto">{reviewGap(o.order_at, o.txn.txn_at)}</span>}</div>
+            <div className="px-4 py-3 grid grid-cols-[minmax(0,1fr)_auto] gap-3 items-start">
+              <div className="min-w-0"><h2 className="text-sm font-semibold text-mist line-clamp-2 break-words">{merchant}</h2><p className="mt-1 text-xs text-mist/60 break-words">{o.txn ? <>{o.kind === "refund" ? "Credit" : "Charge"}: {o.txn.merchant || "Unknown merchant"} <span className="whitespace-nowrap">· ••{o.txn.card_last4}</span></> : "No card charge linked"}</p></div>
+              <div className="text-right tabular-nums"><p className="text-lg font-semibold text-mist">{fmt(cardPortion)}</p><p className="text-2xs text-mist/50">{split ? `Card portion · ${fmt(o.total_amount)} total` : o.kind === "refund" ? "Refund amount" : o.txn ? "Order & charge" : "Order amount"}</p></div>
             </div>
-          ))}
-          {pages > 1 && <nav className="list-pagination" aria-label="Review pages">
-            <span>{(visiblePage - 1) * 10 + 1}–{Math.min(visiblePage * 10, counts)} of {counts}</span>
-            <button type="button" aria-label="Previous review page" disabled={visiblePage <= 1} onClick={() => { setPage(p => p - 1); window.scrollTo({top:0,behavior:"instant"}); }}>←</button>
-            <span>{visiblePage}/{pages}</span>
-            <button type="button" aria-label="Next review page" disabled={visiblePage >= pages} onClick={() => { setPage(p => p + 1); window.scrollTo({top:0,behavior:"instant"}); }}>→</button>
-          </nav>}
-        </div>
-      )}
-    </div>
-  );
+            {split && <p className="px-4 pb-2 text-xs text-amber">{fmt(o.voucher_paid_amount)} voucher portion · {o.payment_evidence === "manual" ? "entered by you" : o.payment_evidence === "inferred_split" ? "likely split" : "from receipt"}</p>}
+            <div className="px-4 pb-3 flex flex-wrap gap-x-3 gap-y-1 items-center"><p className="text-2xs text-mist/60">{reason}</p>{o.txn && <span className="text-2xs text-emerald">{Math.abs(Number(cardPortion) - Number(o.txn.amount_inr)) < 0.005 ? "Amount agrees" : `Charge ${fmt(o.txn.amount_inr)} · within ₹0.75`}</span>}</div>
+            <div className="border-t border-wire px-4 py-2 grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 bg-raised/20"><details className="col-start-1 col-span-2 row-start-1 text-xs text-mist/65"><summary className={`cursor-pointer min-h-11 flex items-center ${status !== "rejected" ? "pr-40" : ""}`}>Details{o.items.length ? ` · ${o.items.length} item${o.items.length === 1 ? "" : "s"}` : ""}</summary>
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 pb-3"><dt>Order</dt><dd className="break-words">{o.merchant_name || label} · {time(o.order_at)}</dd><dt>Reference</dt><dd className="break-all">{o.order_ref || "Not provided"}</dd>{o.txn && <><dt>Card {o.kind === "refund" ? "credit" : "charge"}</dt><dd className="break-words">{fmt(o.txn.amount_inr)} · {o.txn.merchant} · ••{o.txn.card_last4} · {time(o.txn.txn_at)}</dd></>}{o.raw_subject && <><dt>Email</dt><dd className="break-words">{o.raw_subject}</dd></>}</dl>
+              {o.items.length > 0 && <ul className="border-t border-wire py-3 space-y-2">{o.items.map((it, i) => <li key={i} className="flex justify-between gap-4"><span className="min-w-0 break-words">{it.qty && it.qty > 1 ? `${it.qty}× ` : ""}{it.name}</span>{it.price != null && <span className="shrink-0 tabular-nums">{fmt(it.price)}</span>}</li>)}</ul>}
+            </details>
+            {status !== "rejected" && <div className="col-start-2 row-start-1 self-start flex gap-1 z-10"><button disabled={!!busyId} onClick={() => void act(o, "reject")} className="min-h-11 px-3 rounded-xl text-xs text-ruby hover:bg-ruby/5 disabled:opacity-40">Reject</button>{status === "pending" && <button disabled={!!busyId || !o.txn} onClick={() => void act(o, "approve")} className="min-h-11 px-4 rounded-xl text-xs font-semibold bg-emerald/10 border border-emerald/25 text-emerald hover:bg-emerald/20 disabled:opacity-40">{busyId === o.id ? "Saving…" : "Approve"}</button>}</div>}</div>
+          </article>;
+        })}</div>
+        {pages > 1 && <nav className="list-pagination" aria-label="Review pages"><span>{(visiblePage - 1) * 10 + 1}–{Math.min(visiblePage * 10, shown.length)} of {shown.length}</span><button aria-label="Previous review page" disabled={visiblePage <= 1} onClick={() => { setPage(visiblePage - 1); window.scrollTo({ top: 0, behavior: "instant" }); }}>←</button><span>{visiblePage}/{pages}</span><button aria-label="Next review page" disabled={visiblePage >= pages} onClick={() => { setPage(visiblePage + 1); window.scrollTo({ top: 0, behavior: "instant" }); }}>→</button></nav>}
+      </>}
+    <details className="text-xs text-mist/55 border-t border-wire pt-3"><summary className="cursor-pointer min-h-10">What gets matched automatically?</summary><p className="pb-3 leading-relaxed">A unique charge with the right amount and payment type can be confirmed automatically when its merchant and timing agree. Very similar names qualify within two hours; known billing families can allow delivery delays. Unrelated names only qualify within five minutes. Competing matches stay for review. Voucher predictions are labelled likely in Orders; they never replace a full card payment.</p></details>
+  </div>;
 }

@@ -51,6 +51,9 @@ const COLUMN_HEADER =
 // item wins, so an unambiguous qty-bearing pattern is preferred over the loose
 // qty-less one. `qtyless` patterns face an extra product-shape guard.
 const PATTERNS: Array<{ re: RegExp; pick: (m: RegExpMatchArray) => Row; qtyless?: boolean }> = [
+  // Stored Swiggy receipt bodies retain text but not their original HTML cells.
+  { re: /([^₹\n]{2,120}?)\s+x(\d+)\s*₹\s*([\d,]+(?:\.\d{1,2})?)/gi,
+    pick: m => ({ name: m[1], qty: parseInt(m[2], 10), price: parseInrAmount(m[3]) }) },
   // Shopify "attribute" theme (Nicobar): "<name> Color: X Size: Y Qty : 1
   // Delivery by <date> ₹760 ₹950 ₹760" — qty and price are separated by variant
   // attributes and a delivery date, so consume through them to the first price.
