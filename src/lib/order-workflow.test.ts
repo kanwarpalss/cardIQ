@@ -9,6 +9,20 @@ const voucher = (p: Partial<WorkflowVoucher> = {}): WorkflowVoucher => ({ id: "v
 const run = (orders = [order()], txns = [txn()], vouchers: WorkflowVoucher[] = []) => planOrderWorkflow({ orders, txns, vouchers });
 
 describe("shared order association workflow", () => {
+  it("refund indexing ignores a retained zero card portion",()=>{
+    expect(run([order({kind:"refund",total_amount:125,card_paid_amount:0})],[txn({amount_inr:125,txn_type:"credit"})]).orders[0].txn_id).toBe("t");
+  });
+  it("an explicit zero card portion does not index the full order total",()=>{
+    expect(run([order({card_paid_amount:0})]).orders[0].txn_id).toBeNull();
+  });
+  it("successive splits cannot reuse the first split balance",()=>{
+    const r=run([order({total_amount:1000}),order({id:"later",gmail_message_id:"mail:later",order_ref:"different",total_amount:1000,order_at:"2026-11-11T12:20:00Z"})],
+      [txn({amount_inr:100}),txn({id:"later-charge",amount_inr:100,txn_at:"2026-11-11T12:00:00Z"})],[voucher({face_value:1000})]);
+    expect(r.stats.splits).toBe(1);
+    expect(r.orders[0].card_paid_amount).toBe(100);
+    expect(r.orders[1].txn_id).toBeNull();
+    expect(r.orders.flatMap(o=>o.voucher_draws??[]).reduce((sum,d)=>sum+d.amount,0)).toBe(1000);
+  });
   it.each([[100.99,101.74,true],[100.01,99.26,true],[100,100.751,false],[Number.MAX_VALUE,Number.MAX_VALUE,true]])("amount indexing retains tolerance boundaries %s → %s",(total,charge,expected)=>{
     const r=run([order({total_amount:total})],[txn({amount_inr:charge})]);
     expect(!!r.orders[0].txn_id).toBe(expected);
