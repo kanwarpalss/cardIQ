@@ -56,7 +56,7 @@ async function main() {
       await lock.writeFile(`${process.pid}\n${now.toISOString()}\n`);
       if (apply && !state.started_at) {
         const folder = join(homedir(), ".cardiq-backups", "rewards");
-        const tables = ["loyalty_accounts", "reward_balances", "vouchers"];
+        const tables = ["loyalty_accounts", "reward_balances", "vouchers", "orders"];
         const rows = await Promise.all(tables.map((table) => allRows(sb, table, "*", user.user_id)));
         await mkdir(folder, { recursive: true, mode: 0o700 });
         await writeFile(join(folder, `${user.user_id}-${now.toISOString().replace(/:/g, "-")}.json`),

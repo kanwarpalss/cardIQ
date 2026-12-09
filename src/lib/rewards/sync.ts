@@ -7,12 +7,13 @@ import { matchProgram } from "../transfer-partners/math";
 import { normalizeBrand } from "../voucher-bridge";
 import { readRewardEmail, rewardBody, REWARD_PROGRAM_SENDERS, programName, fromDomain } from "./readers";
 import { readPurchasedVouchers, redactVoucherPins } from "./vouchers";
-import { buildRewardAlerts, newestReadings, planLoyaltyFields, readingIsUsable, selectBalanceReadings, summarizeForAlerts } from "./plan";
+import { buildRewardAlerts, newestReadings, planLoyaltyFields, readingIsUsable, selectBalanceReadings, summarizeForAlerts, sortRewardAlerts } from "./plan";
 import { refreshOfficialRules, officialCardRules } from "./rules";
 import { validDay, expiryDays } from "./dates";
 import type { RewardsState } from "./types";
 import { cachedRewardMail } from "./mail-cache";
 import { DISCOVERY_SENDERS, readRewardNotice } from "./notices";
+import { reconcileOrderWorkflow } from "../order-workflow-store";
 
 export const READER_VERSION = 1;
 export type RewardCard = { id: string; last4: string; product_key: string };
@@ -229,6 +230,17 @@ export async function syncRewards(opts: { sb: SupabaseClient; imap: ImapSource; 
   } catch (e) { state.errors.push(`Mailbox: ${(e as Error).message}`); }
   try { updated = await saveReadings(sb, uid, state, cards, loyalty, rewards, apply); }
   catch (e) { state.errors.push((e as Error).message); }
+  let alertOrders = orders;
+  if (apply) {
+    try {
+      const preview = await reconcileOrderWorkflow(sb, uid, false);
+      if (preview.orderWrites.length || preview.voucherWrites.length) {
+        log(`Voucher ledger preview: ${preview.orderWrites.length} orders; ${preview.voucherWrites.length} funding links`);
+        await reconcileOrderWorkflow(sb, uid, true, preview.fingerprint);
+      }
+      alertOrders = await allRows<DrawOrder>(sb, "orders", "id,merchant_name,source,order_at,voucher_draws", uid);
+    } catch (e) { state.errors.push(`Voucher ledger: ${(e as Error).message}`); }
+  }
 
   const keys = [...new Set([...loyalty.map((l) => matchProgram(l.program_name)), ...state.readings.map((r) => r.program)].filter((k): k is string => !!k))];
   for (const p of DISCOVERY_SENDERS) if (state.notices.some((n) => n.title.startsWith(p.name))) {
@@ -250,7 +262,7 @@ export async function syncRewards(opts: { sb: SupabaseClient; imap: ImapSource; 
     state.coverage.push({ name: `${CARD_REGISTRY[card.product_key]?.display_name ?? card.product_key} ••${card.last4}`,
       as_of: latest?.as_of ?? null, message: latest ? "Latest saved card-point snapshot; encrypted/locked statements require an unlocked source." : "No readable card-point balance source; balance remains unknown." });
   }
-  const forAlert = summarizeForAlerts(vouchers, orders.map((o) => ({ id: o.id, merchant: o.merchant_name || o.source,
+  const forAlert = summarizeForAlerts(vouchers, alertOrders.map((o) => ({ id: o.id, merchant: o.merchant_name || o.source,
     orderAt: o.order_at, draws: o.voucher_draws ?? [] })));
   state.alerts = buildRewardAlerts(state, loyalty, forAlert, now);
   for (const c of state.coverage.filter((c) => c.name.includes("••"))) {
@@ -266,6 +278,7 @@ export async function syncRewards(opts: { sb: SupabaseClient; imap: ImapSource; 
     if (days <= 60 && days >= -30) state.alerts.push({ id: `certificate:${v.id}`, severity: days <= 7 ? "urgent" : "warning",
       title: `${v.brand}: ${v.title ?? "certificate"}`, on: v.expires_on, detail: `Recorded certificate expiry ${v.expires_on}; redemption status is ${v.status}.` });
   }
+  state.alerts = sortRewardAlerts(state.alerts, now);
   state.finished_at = new Date().toISOString();
   if (scanComplete && !state.errors.length) state.last_success_at = state.finished_at;
   state.summary = `${read} emails checked; ${updated} balance/status updates; ${newVouchers} purchased vouchers added; ${state.alerts.length} alerts; ${state.pending} emails pending; ${state.errors.length} source/update problems`;

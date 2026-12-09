@@ -124,6 +124,12 @@ describe("expiry and manual balance safety", () => {
     expect(buildRewardAlerts(s, [], [v], NOW)).toHaveLength(1);
     expect(buildRewardAlerts(s, [], [{ ...v, confirmed_drawn: 5000, inferred_drawn: 0 }], NOW)).toHaveLength(0);
   });
+  it("puts an actionable upcoming deadline ahead of already-passed voucher deadlines", () => {
+    const base = { brand: "Example", face_value: 1000, gmail_message_id: "abc", confirmed_drawn: 0, inferred_drawn: 0 };
+    const alerts = buildRewardAlerts(emptyRewardsState(UID), [], [{ ...base, id: "past", valid_till: "2026-12-01" },
+      { ...base, id: "future", valid_till: "2026-12-10" }], NOW);
+    expect(alerts[0].on).toBe("2026-12-10"); expect(alerts.find((a) => a.on === "2026-12-01")?.severity).toBe("warning");
+  });
 });
 
 describe("failure-sensitive scheduler and official-rule checks", () => {

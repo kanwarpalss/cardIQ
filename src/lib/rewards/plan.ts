@@ -59,6 +59,12 @@ export function summarizeForAlerts(vouchers: Omit<VoucherForAlert, "confirmed_dr
     inferred_drawn: Math.max(0, (total.get(v.id)?.drawn ?? 0) - (confirmed.get(v.id)?.drawn ?? 0)) }));
 }
 const num = (n: number) => n.toLocaleString("en-IN");
+export function sortRewardAlerts(alerts: RewardAlert[], now: Date): RewardAlert[] {
+  return alerts.map((a) => a.on && (expiryDays(a.on, now) ?? 0) < 0 ? { ...a, severity: "warning" as const } : a)
+    .sort((a, b) => ({ urgent: 0, warning: 1, info: 2 })[a.severity] - ({ urgent: 0, warning: 1, info: 2 })[b.severity] ||
+      Number(!!a.on && (expiryDays(a.on, now) ?? 0) < 0) - Number(!!b.on && (expiryDays(b.on, now) ?? 0) < 0) ||
+      (a.on ?? "9999").localeCompare(b.on ?? "9999") || a.id.localeCompare(b.id));
+}
 
 export function buildRewardAlerts(state: RewardsState, loyalty: LoyaltyRow[], vouchers: VoucherForAlert[], now: Date): RewardAlert[] {
   const out: RewardAlert[] = [];
@@ -112,7 +118,7 @@ export function buildRewardAlerts(state: RewardsState, loyalty: LoyaltyRow[], vo
       id: `rule-change:${rule.key}:${rule.changed_at}`, severity: "warning", title: `${rule.name}: official rule text changed`,
       detail: "Expiry, activity or status wording changed. Review the dated official terms before relying on an older rule; personal expiry dates have not been guessed from this change.", url: rule.url });
   }
-  return out.sort((a, b) => ({ urgent: 0, warning: 1, info: 2 })[a.severity] - ({ urgent: 0, warning: 1, info: 2 })[b.severity] || (a.on ?? "9999").localeCompare(b.on ?? "9999") || a.id.localeCompare(b.id));
+  return sortRewardAlerts(out, now);
 }
 
 export function rewardsHealth(state: Pick<RewardsState, "started_at" | "finished_at" | "last_success_at" | "errors" | "pending">, now: Date): { ok: boolean; text: string } {
