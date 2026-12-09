@@ -1,7 +1,7 @@
 /** Daily rewards updater. Dry-run by default; hourly PM2 wakeups retry partial runs. */
-import { mkdir, open, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { tmpdir, homedir } from "node:os";
+import { homedir } from "node:os";
 import { decrypt } from "../src/lib/crypto";
 import { ImapSource } from "../src/lib/gmail/mail-source";
 import { dailyDue } from "../src/lib/rewards/dates";
@@ -9,6 +9,7 @@ import { ensureRewardsBucket, loadRewardsState, saveRewardsState } from "../src/
 import { loadRewardsEnv, rewardsAdminClient } from "../src/lib/rewards/runtime";
 import { seedStatementEvidence } from "../src/lib/rewards/statements";
 import { allRows, syncRewards } from "../src/lib/rewards/sync";
+import { runWithRewardsLock } from "../src/lib/rewards/process-lock";
 
 async function main() {
   const args = process.argv.slice(2);
@@ -27,6 +28,12 @@ async function main() {
     console.log("npm run rewards:sync -- [--apply] [--force] [--force-rules] [--limit 300] [--statement-links]\nDry-run by default. --statement-links reads existing unlocked text only. Never opens a statement PDF.");
     return;
   }
+  if (process.env.CARDIQ_REWARDS_LOCK_HELD !== "1") {
+    const code = await runWithRewardsLock(process.argv[1], args);
+    if (code === 75) console.log("Another rewards check owns the process lock");
+    else process.exitCode = code;
+    return;
+  }
   loadRewardsEnv();
   const sb = rewardsAdminClient();
   const { data: users, error } = await sb.from("user_settings").select("user_id,gmail_user,gmail_app_password_encrypted");
@@ -40,20 +47,8 @@ async function main() {
     if (!force && !seed && apply && !dailyDue(state.last_success_at, now, !!state.errors.length || state.pending > 0 || unfinished)) {
       console.log("Daily rewards check already completed today"); continue;
     }
-    const lockDir = join(tmpdir(), "cardiq-rewards-locks");
-    await mkdir(lockDir, { recursive: true, mode: 0o700 });
-    const lockPath = join(lockDir, `${user.user_id}.lock`);
-    let lock;
-    try { lock = await open(lockPath, "wx", 0o600); }
-    catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-      const age = now.getTime() - (await stat(lockPath)).mtimeMs;
-      if (age < 2 * 3600000) { console.log("Another rewards check owns the lock"); continue; }
-      await unlink(lockPath); lock = await open(lockPath, "wx", 0o600);
-    }
     let imap: ImapSource | undefined;
     try {
-      await lock.writeFile(`${process.pid}\n${now.toISOString()}\n`);
       if (apply && !state.started_at) {
         const folder = join(homedir(), ".cardiq-backups", "rewards");
         const tables = ["loyalty_accounts", "reward_balances", "vouchers", "orders"];
@@ -92,7 +87,7 @@ async function main() {
       if (apply) await saveRewardsState(sb, state);
       console.error(`[rewards] ${(e as Error).message}`); failed = true;
     } finally {
-      try { await imap?.close(); } finally { await lock.close(); await unlink(lockPath); }
+      await imap?.close();
     }
   }
   if (failed) process.exitCode = 1;
