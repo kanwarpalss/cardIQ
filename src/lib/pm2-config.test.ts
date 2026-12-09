@@ -15,10 +15,11 @@ describe("Mac mini PM2 configuration", () => {
     expect(ecosystem.apps.map((a) => a.name).sort()).toEqual(["cardiq", "cardiq-deals", "cardiq-rewards"]);
   });
 
-  it("wakes rewards hourly, applies real updates and leaves completed checks stopped", () => {
+  it("supervises hourly rewards without a cron restart that could interrupt a running scan", () => {
     const rewards = app("cardiq-rewards")!;
-    expect(rewards).toMatchObject({ script: "scripts/rewards-sync.ts", args: "--apply --limit 2000",
-      autorestart: false, cron_restart: "0 * * * *", instances: 1, env: { TZ: "Asia/Kolkata" } });
+    expect(rewards).toMatchObject({ script: "scripts/rewards-worker.ts", args: "--apply --limit 2000",
+      autorestart: true, instances: 1, env: { TZ: "Asia/Kolkata" } });
+    expect(rewards).not.toHaveProperty("cron_restart");
     expect(existsSync(join(String(rewards.cwd), String(rewards.script)))).toBe(true);
   });
 
