@@ -13,7 +13,7 @@ import { runWithRewardsLock } from "../src/lib/rewards/process-lock";
 
 async function main() {
   const args = process.argv.slice(2);
-  const apply = args.includes("--apply"), force = args.includes("--force"), seed = args.includes("--statement-links");
+  const apply = args.includes("--apply"), force = args.includes("--force"), forceRules = args.includes("--force-rules"), seed = args.includes("--statement-links");
   const flags = new Set(["--apply", "--force", "--statement-links", "--force-rules", "--help", "--limit", "--preview"]);
   let limit = 300;
   for (let i = 0; i < args.length; i++) {
@@ -25,7 +25,7 @@ async function main() {
     }
   }
   if (args.includes("--help")) {
-    console.log("npm run rewards:sync -- [--apply] [--force] [--force-rules] [--limit 300] [--statement-links]\nDry-run by default. --statement-links reads existing unlocked text only. Never opens a statement PDF.");
+    console.log("npm run rewards:sync -- [--apply] [--force] [--force-rules] [--limit 300] [--statement-links] [--preview]\nDry-run by default. --force-rules checks official sources even after today's daily scan. --statement-links reads existing unlocked text only. Never opens a statement PDF.");
     return;
   }
   if (process.env.CARDIQ_REWARDS_LOCK_HELD !== "1") {
@@ -44,7 +44,7 @@ async function main() {
     const state = await loadRewardsState(sb, user.user_id);
     const now = new Date();
     const unfinished = !!state.started_at && (!state.finished_at || state.started_at > state.finished_at);
-    if (!force && !seed && apply && !dailyDue(state.last_success_at, now, !!state.errors.length || state.pending > 0 || unfinished)) {
+    if (!force && !forceRules && !seed && apply && !dailyDue(state.last_success_at, now, !!state.errors.length || state.pending > 0 || unfinished)) {
       console.log("Daily rewards check already completed today"); continue;
     }
     let imap: ImapSource | undefined;
@@ -66,7 +66,7 @@ async function main() {
         : users.length === 1 ? process.env.GMAIL_APP_PASSWORD : undefined;
       if (!mailUser || !pass) throw new Error("Read-only Gmail connection is missing; save it in Cards → Settings");
       imap = new ImapSource(mailUser, pass);
-      await syncRewards({ sb, imap, state, apply, now, limit, forceRules: args.includes("--force-rules"),
+      await syncRewards({ sb, imap, state, apply, now, limit, forceRules,
         preview: args.includes("--preview") ? (row) => console.log(`PROPOSED_VOUCHER ${JSON.stringify(row)}`) : undefined,
         log: (s) => console.log(`[rewards] ${s}`) });
       if (args.includes("--preview")) {

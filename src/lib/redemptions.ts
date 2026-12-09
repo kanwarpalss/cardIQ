@@ -171,10 +171,10 @@ export function collectExpiring(
       id: makeId("miles", l.id),
       kind: "miles",
       label: l.program_name,
-      detail: l.tier,
+      detail: [l.tier, "expiry portion unconfirmed"].filter(Boolean).join(" · "),
       expires_on: l.points_expire_on,
       days: daysUntil(l.points_expire_on, now),
-      amount: balance,
+      amount: null,
       unit: l.program_type === "airline" ? "miles" : "points",
     });
   }
@@ -187,10 +187,10 @@ export function collectExpiring(
       id: makeId("points", r.id),
       kind: "points",
       label: r.cardLabel,
-      detail: r.program,
+      detail: `${r.program} · expiry portion unconfirmed`,
       expires_on: r.points_expire_on,
       days: daysUntil(r.points_expire_on, now),
-      amount: balance,
+      amount: null,
       unit: "points",
     });
   }

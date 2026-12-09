@@ -203,12 +203,18 @@ describe("collectExpiring — exclusions", () => {
     expect(items).toEqual([]);
   });
 
-  it("reads a string balance as a real number when non-zero", () => {
+  it("retains a non-zero balance reminder without claiming the whole balance expires", () => {
     const items = collectExpiring({
       ...empty,
       rewards: [reward({ balance: "12500" as unknown as number, points_expire_on: day(5) })],
     }, 30, TODAY);
-    expect(items[0].amount).toBe(12500);
+    expect(items).toHaveLength(1);
+    expect(items[0].amount).toBeNull();
+  });
+  it("a recorded miles expiry does not establish how much of the total balance expires", () => {
+    const items = collectExpiring({ ...empty, loyalty: [loyalty({ points_balance: 136093, points_expire_on: day(5) })] }, 30, TODAY);
+    expect(items[0].amount).toBeNull();
+    expect(items[0].detail).toContain("portion unconfirmed");
   });
 });
 

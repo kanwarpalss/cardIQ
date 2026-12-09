@@ -291,7 +291,7 @@ function MilesSection({ data, reload, setError }: {
               placeholder="Granted by card (optional)" className={inputCls} />
             <DateField label="Tier valid till" value={form.tier_expires_on}
               onChange={(v) => set("tier_expires_on", v)} />
-            <DateField label="Points expire" value={form.points_expire_on}
+            <DateField label="Recorded points expiry" value={form.points_expire_on}
               onChange={(v) => set("points_expire_on", v)} />
             <textarea value={form.notes} onChange={(e) => set("notes", e.target.value)} rows={2}
               placeholder="Notes — e.g. status match till Dec, need 2 more stays…"
@@ -361,10 +361,11 @@ function MilesSection({ data, reload, setError }: {
                               <div className={`text-2xs ${
                                 ptsExp.kind === "expired" ? "text-ruby"
                                 : ptsExp.kind === "soon" ? "text-amber" : "text-mist/45"}`}>
-                                {ptsExp.kind === "none" ? (l.program_type === "airline" ? "miles" : "points")
-                                  : ptsExp.kind === "expired" ? `expired ${fmtDate(l.points_expire_on!)}`
-                                  : ptsExp.kind === "soon" ? `expire in ${ptsExp.days}d`
-                                  : `valid till ${fmtDate(l.points_expire_on!)}`}
+                                {l.program_type === "airline" ? "miles" : "points"}
+                                {ptsExp.kind !== "none" && <>
+                                  <span className="block">Recorded expiry {fmtDate(l.points_expire_on!)}</span>
+                                  <span className="block">May cover only part of this balance</span>
+                                </>}
                               </div>
                             </>
                           )}
@@ -538,11 +539,8 @@ function PointsSection({ data, reload, setError, onNavigate }: {
                       <div className={`text-xs mt-0.5 font-medium ${
                         exp.kind === "expired" ? "text-ruby"
                         : exp.kind === "soon" ? "text-amber" : "text-mist/45"}`}>
-                        {exp.kind === "expired"
-                          ? `expired ${fmtDate(current.points_expire_on!)}`
-                          : exp.kind === "soon"
-                          ? `expires in ${exp.days}d — ${fmtDate(current.points_expire_on!)}`
-                          : `valid till ${fmtDate(current.points_expire_on!)}`}
+                        Recorded expiry {fmtDate(current.points_expire_on!)}
+                        <span className="block text-2xs font-normal">May cover only part of this balance</span>
                       </div>
                     )}
                   </>

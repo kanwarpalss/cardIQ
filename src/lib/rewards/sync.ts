@@ -252,8 +252,9 @@ export async function syncRewards(opts: { sb: SupabaseClient; imap: ImapSource; 
   for (const l of loyalty) {
     const key = matchProgram(l.program_name);
     const r = newestReadings(state.readings.filter((r) => r.program === key && r.balance != null))[0];
+    const batches = r?.batches?.filter((b) => b.amount > 0).map((b) => `${b.amount.toLocaleString("en-IN")} miles on ${b.on}`).join("; ");
     state.coverage.push({ name: l.program_name, as_of: r?.as_of ?? (l.points_balance == null ? null : l.updated_at.slice(0, 10)),
-      message: r ? `Programme email snapshot. ${r.expires_on ? "Explicit expiry recorded." : "Current expiry is not established by this balance alone."}`
+      message: r ? `Programme email snapshot. ${r.expires_on ? "Explicit expiry recorded." : "Current expiry is not established by this balance alone."}${batches ? ` Stated expiry batches: ${batches}; these are portions of the balance.` : ""}`
         : l.points_balance == null ? "Balance unknown; no supported balance-bearing email was found." : "Saved balance only; no supported balance-bearing email was found." });
     if (!state.rules.some((x) => x.key === key)) state.errors.push(`${l.program_name}: official rule source is not configured`);
   }
