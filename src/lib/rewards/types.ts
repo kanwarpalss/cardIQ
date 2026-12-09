@@ -6,6 +6,8 @@ export type RewardReading = {
   as_of: string;
   balance: number | null;
   tier?: string;
+  /** Independent tier evidence date; never used as the balance's freshness date. */
+  tier_as_of?: string;
   expires_on?: string;
   batches?: ExpiryBatch[];
   /** Explicit account identity, not a card guessed from its product. */

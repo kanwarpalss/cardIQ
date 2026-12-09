@@ -18,7 +18,8 @@ export function selectBalanceReadings(readings: RewardReading[]): RewardReading[
   }
   return [...groups.values()].map((group) => {
     const base = group.find((r) => r.balance != null) ?? group[0];
-    return { ...base, tier: group.find((r) => r.tier)?.tier };
+    const tier = group.find((r) => r.tier);
+    return { ...base, tier: tier?.tier, tier_as_of: tier?.as_of };
   });
 }
 
@@ -29,20 +30,20 @@ export function planLoyaltyFields(reading: RewardReading, rows: LoyaltyRow[]): {
   if (matches.length > 1) return { id: null, fields: {}, reason: "Multiple saved accounts match this programme; identity needs review" };
   const row = matches[0];
   // A date-only reading cannot establish that it is later than a same-day manual edit.
-  if (row?.source !== "parsed" && row?.updated_at.slice(0, 10) >= reading.as_of) {
-    return { id: row.id, fields: {}, reason: "Newer or same-day manual entry retained" };
-  }
-  if (row && row.updated_at.slice(0, 10) > reading.as_of) return { id: row.id, fields: {}, reason: "Newer saved balance retained" };
+  const accepts = (day: string) => !row || row.updated_at.slice(0, 10) < day || row.source === "parsed" && row.updated_at.slice(0, 10) === day;
+  const balanceAllowed = accepts(reading.as_of);
   const fields: Record<string, string | number | null> = {};
-  if (reading.balance != null && (!row || Number(row.points_balance) !== reading.balance || row.updated_at.slice(0, 10) < reading.as_of)) {
+  if (balanceAllowed && reading.balance != null && (!row || Number(row.points_balance) !== reading.balance || row.updated_at.slice(0, 10) < reading.as_of)) {
     fields.points_balance = reading.balance;
   }
-  if (reading.tier && reading.tier !== row?.tier) fields.tier = reading.tier;
-  if (reading.expires_on && reading.expires_on !== row?.points_expire_on) fields.points_expire_on = reading.expires_on;
-  if (Object.keys(fields).length) {
+  if (reading.tier && accepts(reading.tier_as_of ?? reading.as_of) && reading.tier !== row?.tier) fields.tier = reading.tier;
+  if (balanceAllowed && reading.expires_on && reading.expires_on !== row?.points_expire_on) fields.points_expire_on = reading.expires_on;
+  if (Object.hasOwn(fields, "points_balance") || !row && Object.keys(fields).length) {
+    if (!row && reading.balance == null) fields.points_balance = null;
     fields.source = "parsed";
     fields.updated_at = `${reading.as_of}T00:00:00Z`;
   }
+  if (!Object.keys(fields).length && !balanceAllowed) return { id: row!.id, fields, reason: "Newer or same-day saved entry retained" };
   return { id: row?.id ?? null, fields };
 }
 
@@ -100,9 +101,10 @@ export function buildRewardAlerts(state: RewardsState, loyalty: LoyaltyRow[], vo
     }
     if (row.tier_expires_on) addExpiry(`tier:${row.id}:${row.tier_expires_on}`, `${row.program_name}: ${row.tier ?? "tier"} renewal`,
       "Recorded tier deadline; redeemable points and tier status have separate rules.", row.tier_expires_on);
-    const age = ageHours(`${balance?.as_of ?? row.updated_at.slice(0, 10)}T00:00:00Z`, now);
-    if (age == null || age > 35 * 24) out.push({ id: `stale:${row.id}`, severity: "warning", title: `${row.program_name}: balance needs a fresher source`,
-      detail: `Latest balance evidence: ${balance?.as_of ?? row.updated_at.slice(0, 10)}. A successful daily check does not make this snapshot current.`, url: balance?.source.url });
+    const balanceDay = balance?.as_of ?? (row.points_balance == null ? null : row.updated_at.slice(0, 10));
+    const age = balanceDay ? ageHours(`${balanceDay}T00:00:00Z`, now) : null;
+    if (age == null || age > 35 * 24) out.push({ id: `stale:${row.id}`, severity: "warning", title: `${row.program_name}: ${balanceDay ? "balance needs a fresher source" : "balance unknown"}`,
+      detail: `Latest balance evidence: ${balanceDay ?? "unknown"}. A successful daily check does not make this snapshot current.`, url: balance?.source.url });
   }
   for (const v of vouchers) {
     if (!v.valid_till || v.confirmed_drawn >= v.face_value - 0.01) continue;

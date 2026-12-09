@@ -98,6 +98,22 @@ describe("expiry and manual balance safety", () => {
       { program: "air_india", balance: null, tier: "Red", as_of: "2026-12-08", source: { ...source, id: "tier", at: "2026-12-08T10:00:00Z" } }])[0];
     expect(r).toMatchObject({ balance: 10000, tier: "Red", as_of: "2026-11-01" });
   });
+  it("updates a newer tier without replacing or refreshing a later manual balance", () => {
+    const reading = selectBalanceReadings([{ program: "accor", balance: 100, as_of: "2026-11-01", source },
+      { program: "accor", balance: null, tier: "Gold", as_of: "2026-12-07", source }])[0];
+    const row = loyalty({ source: "manual", points_balance: 999, tier: "Silver", updated_at: "2026-12-01T00:00:00Z" });
+    expect(planLoyaltyFields(reading, [row]).fields).toEqual({ tier: "Gold" });
+  });
+  it("a tier-only announcement never refreshes the saved balance timestamp", () => {
+    const row = loyalty({ points_balance: 100, tier: "Silver", updated_at: "2026-11-01T00:00:00Z" });
+    const reading = { program: "accor", balance: null, tier: "Gold", as_of: "2026-12-07", source };
+    expect(planLoyaltyFields(reading, [row]).fields).toEqual({ tier: "Gold" });
+  });
+  it("a recent tier-only account still has an unknown balance warning", () => {
+    const row = loyalty({ points_balance: null, tier: "Gold", updated_at: "2026-12-07T00:00:00Z" });
+    const alerts = buildRewardAlerts(emptyRewardsState(UID), [row], [], NOW);
+    expect(alerts.some((a) => /balance unknown/.test(a.title))).toBe(true);
+  });
   it("a balance-only update cannot hide a previously saved imminent expiry", () => {
     const manual = loyalty({ source: "manual", updated_at: "2026-12-01T10:00:00Z", points_expire_on: "2026-12-10" });
     const balance = { ...old, as_of: "2026-12-08", balance: 200, expires_on: undefined };
