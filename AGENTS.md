@@ -84,26 +84,32 @@ python3 ~/"AI HQ/System/bin/resume"          # add --json if you parse it
 
 Exit 3 means nothing to resume. Otherwise it prints what the last agent was
 doing, what it had landed, what failed, and what not to redo. **Report that to
-KP and wait** — do not silently continue someone else's plan.
+KP.** A request to continue or hand off authorizes continuing after reconciling
+with git. Otherwise surface the context without taking over an unrelated task.
 
 **While you work**, leave a trail so the next agent can pick up from any
-instant. Claude Code does this automatically via hooks; **every other agent
-must do it by hand**:
+instant. Claude Code and Codex have shared lifecycle hooks, but **check that
+your journal is advancing**. Hooks must be loaded/trusted; if they are absent,
+write manually using a unique session id (agent + machine + chat/date):
 
 ```bash
 FR=~/"AI HQ/System/flight-recorder.py"
 python3 "$FR" --session "<your-session-id>" --cwd "$PWD" --prompt "<what KP asked>"
 python3 "$FR" --session "<your-session-id>" --note "Edit ok path/to/file.ts"
 python3 "$FR" --session "<your-session-id>" --note "Bash FAIL npm run build"
-python3 "$FR" --session "<your-session-id>" --intent "next=<the very next step>"
+python3 "$FR" --session "<your-session-id>" --goal "<goal>" --done "<landed>" --next "<next step>" --tests "<command/outcome or not run>" --blockers "<none or blocker>" --avoid "<do not redo>"
 python3 "$FR" --session "<your-session-id>" --close   # only on a clean finish
 ```
 
-Update `--intent` every ~15 meaningful actions, and always before a risky or
-long-running step. A journal with no `--close` is what marks the session as
-interrupted, so **never close a session you did not actually finish**.
+Checkpoint at the first plan, each meaningful milestone, before a risky or
+long-running step, at most ~40 actions, and immediately on a limit warning.
+Combine it with your next work call; do not send a message just for the note.
+**Never close unfinished work.** App exit is not task completion. On entry,
+`resume --list`, `--session <id>`, and `--exclude-session <id>` distinguish
+parallel chats. Keep separate worktrees separate; never overwrite a peer's WIP.
 
-**Durability:** the journal is ephemeral (14 days) and is for handoff only.
+**Durability:** open journals survive until explicitly completed; closed
+journals may age out after 14 days. Journals are for handoff only.
 Anything worth keeping goes in `SPEC.md` §9 at session end — git and SPEC.md
 are the permanent record, the journal is not.
 
