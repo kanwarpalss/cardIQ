@@ -18,8 +18,8 @@ export function selectBalanceReadings(readings: RewardReading[]): RewardReading[
   }
   return [...groups.values()].map((group) => {
     const base = group.find((r) => r.balance != null) ?? group[0];
-    const tier = group.find((r) => r.tier);
-    return { ...base, tier: tier?.tier, tier_as_of: tier?.as_of };
+    const tier = group.filter((r) => r.tier).sort((a, b) => (b.tier_as_of ?? b.as_of).localeCompare(a.tier_as_of ?? a.as_of) || b.source.at.localeCompare(a.source.at))[0];
+    return { ...base, tier: tier?.tier, tier_as_of: tier?.tier_as_of ?? tier?.as_of };
   });
 }
 

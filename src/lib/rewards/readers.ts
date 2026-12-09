@@ -70,7 +70,8 @@ export function readRewardEmail(from: string, text: string, source: RewardSource
     if (batches.has(b.on) && batches.get(b.on)!.amount !== b.amount) throw new Error("Conflicting expiry batches across email alternatives");
     batches.set(b.on, b);
   }
-  return { ...balance, tier: parts.find((r) => r.tier)?.tier, ...(expiries[0] ? { expires_on: expiries[0] } : {}),
+  const tier = parts.find((r) => r.tier);
+  return { ...balance, tier: tier?.tier, tier_as_of: tier?.tier_as_of ?? tier?.as_of, ...(expiries[0] ? { expires_on: expiries[0] } : {}),
     ...(batches.size ? { batches: [...batches.values()] } : {}) };
 }
 
@@ -101,6 +102,8 @@ function readRewardPart(from: string, text: string, source: RewardSource): Rewar
       const asOf = m ? validDay(m[1]) ? m[1] : parseDayMonthYear(m[1]) : null;
       if (balance == null || !asOf) return null;
       reading = { program, balance, as_of: asOf, source };
+      const tier = /Tier Status\s*:\s*(Solitaire PPS Club|PPS Club|KrisFlyer Elite Gold|KrisFlyer Elite Silver|KrisFlyer)\b/i.exec(t)?.[1];
+      if (tier) { reading.tier = tier; reading.tier_as_of = received; }
       const blocks = [...t.matchAll(/\b([\d,.]+)\s+in\s+([a-z]{3,9})\s+(\d{4})\b/gi)];
       const batches = blocks.map((m) => {
         const on = endOfMonth(m[2], m[3]), amount = wholePoints(m[1]);
@@ -133,7 +136,8 @@ function readRewardPart(from: string, text: string, source: RewardSource): Rewar
         const on = /(?:Reward points\s+will expire on)\s+(\d{1,2}\s+[a-z]+\s+\d{4})/i.exec(t)?.[1];
         const expiry = on && parseDayMonthYear(on);
         if (expiry) reading.expires_on = expiry;
-        const tier = /\b(Classic|Silver|Gold|Platinum|Diamond)\b/.exec(t)?.[1];
+        const footer = /My ALL account.{0,220}?\b[\d,.]+\s+Reward points\b/i.exec(t);
+        const tier = footer ? /\b(Classic|Silver|Gold|Platinum|Diamond)\b/.exec(t.slice(footer.index, footer.index + footer[0].length + 120))?.[1] : undefined;
         if (tier) reading.tier = tier;
       }
     }

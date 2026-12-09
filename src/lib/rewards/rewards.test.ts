@@ -54,6 +54,14 @@ describe("personal email evidence", () => {
     expect(readRewardEmail("mail@mail.all.com", body, source)).toMatchObject({ balance: 173002, tier: "Classic" });
     expect(readRewardEmail("mail@mail.all.com", "Earn 3,000 Reward points.", source)).toBeNull();
   });
+  it("does not mistake a promoted Accor tier for the personal account tier", () => {
+    const body = "Get Gold status with this offer. My ALL account Member Name 123456 173,002 Reward points Classic";
+    expect(readRewardEmail("mail@mail.all.com", body, source)?.tier).toBe("Classic");
+  });
+  it("reads the explicit KrisFlyer tier header independently of the balance date", () => {
+    const body = "Tier Status: KrisFlyer Elite Gold Membership No: 123456 ACCOUNT SUMMARY AS OF 01 Dec 2026 136093 CURRENT KRISFLYER MILES";
+    expect(readRewardEmail("mail@email.singaporeair.com", body, source)).toMatchObject({ tier: "KrisFlyer Elite Gold", tier_as_of: "2026-12-07", as_of: "2026-12-01" });
+  });
   it("keeps zero KrisFlyer expiry buckets and positive month-specific batches separate", () => {
     const body = "ACCOUNT SUMMARY AS OF 01 Nov 2026 55485 CURRENT KRISFLYER MILES EXPIRING KRISFLYER MILES 0 in Dec 2026 120 in Jan 2027 75 in Mar 2027";
     const r = readRewardEmail("mail@email.singaporeair.com", body, source)!;
@@ -108,6 +116,11 @@ describe("expiry and manual balance safety", () => {
     const row = loyalty({ points_balance: 100, tier: "Silver", updated_at: "2026-11-01T00:00:00Z" });
     const reading = { program: "accor", balance: null, tier: "Gold", as_of: "2026-12-07", source };
     expect(planLoyaltyFields(reading, [row]).fields).toEqual({ tier: "Gold" });
+  });
+  it("ranks tier evidence by its own date when a statement balance is older", () => {
+    const rows: RewardReading[] = [{ program: "krisflyer", balance: 100, as_of: "2026-12-01", tier: "Gold", tier_as_of: "2026-12-07", source },
+      { program: "krisflyer", balance: 200, as_of: "2026-12-06", tier: "Silver", source }];
+    expect(selectBalanceReadings(rows)[0]).toMatchObject({ balance: 200, as_of: "2026-12-06", tier: "Gold", tier_as_of: "2026-12-07" });
   });
   it("a recent tier-only account still has an unknown balance warning", () => {
     const row = loyalty({ points_balance: null, tier: "Gold", updated_at: "2026-12-07T00:00:00Z" });

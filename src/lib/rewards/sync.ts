@@ -15,7 +15,7 @@ import { cachedRewardMail } from "./mail-cache";
 import { DISCOVERY_SENDERS, readRewardNotice } from "./notices";
 import { reconcileOrderWorkflow } from "../order-workflow-store";
 
-export const READER_VERSION = 1;
+export const READER_VERSION = 2;
 export type RewardCard = { id: string; last4: string; product_key: string };
 export type RewardBalance = { id: string; card_id: string; balance: number; as_of: string; notes: string | null; source: string; created_at: string };
 type VoucherRow = { id: string; brand: string; code: string; face_value: number; valid_till: string | null; gmail_message_id: string };
