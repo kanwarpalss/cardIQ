@@ -203,6 +203,7 @@ function MilesSection({ data, reload, setError }: {
       points_expire_on: form.points_expire_on || null,
       linked_card: form.linked_card.trim() || null,
       notes: form.notes.trim() || null,
+      source: "manual",
       updated_at: new Date().toISOString(),
     };
     const { error: err } = form.id
@@ -858,7 +859,7 @@ function VouchersSection({ data, reload, setError }: {
                       <div className={`text-2xs ${
                         exp.kind === "expired" ? "text-ruby"
                         : exp.kind === "soon" ? "text-amber" : "text-mist/45"}`}>
-                        {exp.kind === "none" ? "no expiry"
+                        {exp.kind === "none" ? "expiry not recorded"
                           : exp.kind === "expired" ? `expired ${fmtDate(v.expires_on!)}`
                           : exp.kind === "soon" ? `expires in ${exp.days}d`
                           : `valid till ${fmtDate(v.expires_on!)}`}

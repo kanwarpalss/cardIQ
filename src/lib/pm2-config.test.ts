@@ -11,8 +11,15 @@ const ecosystem = require("../../ecosystem.config.cjs") as {
 const app = (name: string) => ecosystem.apps.find((a) => a.name === name);
 
 describe("Mac mini PM2 configuration", () => {
-  it("has exactly the web app and the daily deal finder", () => {
-    expect(ecosystem.apps.map((a) => a.name).sort()).toEqual(["cardiq", "cardiq-deals"]);
+  it("has the web app, deal finder and independently retryable rewards updater", () => {
+    expect(ecosystem.apps.map((a) => a.name).sort()).toEqual(["cardiq", "cardiq-deals", "cardiq-rewards"]);
+  });
+
+  it("wakes rewards hourly, applies real updates and leaves completed checks stopped", () => {
+    const rewards = app("cardiq-rewards")!;
+    expect(rewards).toMatchObject({ script: "scripts/rewards-sync.ts", args: "--apply --limit 2000",
+      autorestart: false, cron_restart: "0 * * * *", instances: 1, env: { TZ: "Asia/Kolkata" } });
+    expect(existsSync(join(String(rewards.cwd), String(rewards.script)))).toBe(true);
   });
 
   it("runs Next directly instead of leaving npm or a shell as its process owner", () => {

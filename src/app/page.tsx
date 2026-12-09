@@ -9,6 +9,7 @@ import { countExpiringSoon } from "@/lib/redemptions";
 import type { Sub as RedemptionSub } from "@/components/RedemptionsTab";
 import OverviewTab from "@/components/OverviewTab";
 import AutoSync from "@/components/AutoSync";
+import RewardsWatch from "@/components/RewardsWatch";
 import AppNavigation, { TABS, type Tab } from "@/components/AppNavigation";
 
 // Only one tab is ever mounted at a time (see the `tab === "X" &&` gates
@@ -97,6 +98,7 @@ export default function Home() {
       <AppNavigation tab={tab} onNavigate={navigate} onSignOut={signOut}
         reviewCount={reviewCount} expiringCount={expiringCount} />
       <main id="main-content" tabIndex={-1} className="workspace lg:ml-64 min-h-screen" data-section={tab}>
+        <RewardsWatch expanded={tab === "Redemptions"} />
         {tab === "Overview" && <OverviewTab onOpenSpend={openSpendForCard} onNavigate={navigate} />}
         {tab === "Spend"    && <SpendTab focusCard={spendFocus} />}
         {tab === "Orders"   && <OrdersTab />}

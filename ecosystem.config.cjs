@@ -1,5 +1,20 @@
 module.exports = {
   apps: [
+    // Hourly wakeups: one complete scan per IST day; failures/backlogs retry.
+    // Public programme rules refresh every six days, with hourly retry on error.
+    {
+      name: "cardiq-rewards",
+      cwd: __dirname,
+      script: "scripts/rewards-sync.ts",
+      args: "--apply --limit 2000",
+      interpreter: "/opt/homebrew/bin/node",
+      interpreter_args: "--import tsx",
+      exec_mode: "fork",
+      instances: 1,
+      autorestart: false,
+      cron_restart: "0 * * * *",
+      env: { NODE_ENV: "production", TZ: "Asia/Kolkata" },
+    },
     {
       name: "cardiq",
       cwd: __dirname,
