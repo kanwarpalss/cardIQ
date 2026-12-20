@@ -3,12 +3,13 @@
  *
  * Run this yourself in a terminal; it asks for the first 4 letters of the name on
  * the card (several allowed, comma-separated) and your date of birth, with
- * nothing shown on screen. It works out each
- * bank's password from those and saves only the extracted text. What you type and
- * the passwords themselves are never printed or written to disk.
+ * nothing shown on screen, and tries those on every bank's statements. It works
+ * out each bank's password from them and saves only the extracted text. What you
+ * type and the passwords themselves are never printed or written to disk.
  *
- * Statements it can't open are listed by card, and you can type a password for
- * them or press Return to skip. Finished files are skipped on a re-run.
+ * Only if something is still locked does it ask for more: another cardholder,
+ * then card digits (HSBC's last 6), then a password per card, where Return skips.
+ * Finished files are skipped on a re-run.
  *
  * Run:  npx tsx scripts/statements-unlock.ts --dir ~/.cardiq-statements [--last4 1111,2222]
  */
@@ -19,7 +20,7 @@ config({ path: ".env.local" });
 
 import { createClient } from "@supabase/supabase-js";
 import { getDocumentProxy } from "unpdf";
-import { isValidDob, passwordCandidatesForPeople, type Person } from "../src/lib/statements/passwords";
+import { unlockFlow } from "../src/lib/statements/unlock-flow";
 
 type Entry = { uid: number; gmail_id: string | null; family: string; subject: string | null; date: string | null; name: string; sha256: string; file: string };
 type Cell = { x: number; s: string };
@@ -121,42 +122,12 @@ async function main() {
 
   const manifest: Entry[] = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
   const outPath = (e: Entry) => join(outDir, `${e.uid}-${e.sha256.slice(0, 12)}.json`);
-  let pending = manifest.filter((e) => !existsSync(outPath(e)));
+  const pending = manifest.filter((e) => !existsSync(outPath(e)));
   console.log(`${manifest.length} statements, ${pending.length} still to open.`);
   if (!pending.length) return;
 
-  const people: Person[] = [];
-  for (;;) {
-    const n = people.length + 1;
-    const typed = await askHidden(
-      `Person ${n}: first 4 letters of the name on the card; separate several with commas${n > 1 ? ", or press Return when there's nobody else" : ""} (hidden): `,
-    );
-    const names = typed.split(",").map((s) => s.trim()).filter(Boolean);
-    if (!names.length && n > 1) break;
-    const dob = (await askHidden(`Person ${n}: date of birth as DDMMYYYY, e.g. 23121976 (hidden): `)).trim();
-    if (!names.length || !names.every((s) => /^[a-zA-Z]{4}$/.test(s)) || !isValidDob(dob)) {
-      console.log("Those don't look right (4 letters per name, and a real date as 8 digits). Nothing was opened; please run it again.");
-      process.exitCode = 1;
-      return;
-    }
-    people.push({ names, dob });
-  }
-  const digits = (await askHidden("Card digits you know, comma-separated: a card's last 4, or HSBC's last 6. Return to skip (hidden): "))
-    .split(",")
-    .map((s) => s.replace(/\s+/g, ""))
-    .filter(Boolean);
-  if (digits.some((d) => !/^(\d{4}|\d{6})$/.test(d))) {
-    console.log("Card digits should be groups of 4 or 6 numbers. Nothing was opened; please run it again.");
-    process.exitCode = 1;
-    return;
-  }
-  const last4s = [...new Set([...(await knownLast4s()), ...digits.filter((d) => d.length === 4)])];
-  const last6s = digits.filter((d) => d.length === 6);
-  console.log(`Trying ${people.length} ${people.length === 1 ? "person" : "people"}...`);
-
   const worked = new Map<string, string>();
   const failures: string[] = [];
-  let opened = 0;
 
   const tryOpen = async (e: Entry, passwords: string[]): Promise<boolean> => {
     const bytes = new Uint8Array(readFileSync(e.file));
@@ -178,40 +149,24 @@ async function main() {
         JSON.stringify({ uid: e.uid, gmail_id: e.gmail_id, family: e.family, subject: e.subject, date: e.date, name: e.name, sha256: e.sha256, pages }),
         { mode: 0o600 },
       );
-      opened++;
       return true;
     }
     return false;
   };
 
-  const stillLocked: Entry[] = [];
-  for (const e of pending) {
-    if (!(await tryOpen(e, passwordCandidatesForPeople(e.family, people, last4s, last6s)))) stillLocked.push(e);
-    if ((opened + stillLocked.length) % 25 === 0) console.log(`  ...checked ${opened + stillLocked.length} of ${pending.length}`);
-  }
-  console.log(`Opened ${opened} of ${pending.length} using what you typed.`);
-
-  pending = stillLocked;
-  const groups = new Map<string, Entry[]>();
-  for (const e of pending) groups.set(cardLabel(e), [...(groups.get(cardLabel(e)) ?? []), e]);
-
-  const skipped: string[] = [];
-  for (const [label, entries] of groups) {
-    let left = entries;
-    while (left.length) {
-      console.log(`\nStill locked: ${label} (${left.length} files)`);
-      if (label.startsWith("hsbc")) console.log("  HSBC's format: date of birth as DDMMYY, then the card's last 6 digits.");
-      const typed = await askHidden("Type its password, or press Return to skip (hidden): ");
-      if (!typed) {
-        skipped.push(`${label} (${left.length} files)`);
-        break;
-      }
-      const next: Entry[] = [];
-      for (const e of left) if (!(await tryOpen(e, [typed]))) next.push(e);
-      if (next.length === left.length) console.log("  That didn't open any of them.");
-      else console.log(`  Opened ${left.length - next.length}.`);
-      left = next;
-    }
+  // One name and date of birth are tried on every statement; anything more is asked
+  // for only while something is still locked (src/lib/statements/unlock-flow.ts).
+  const { skipped, invalid } = await unlockFlow<Entry>({
+    pending,
+    ask: askHidden,
+    tryOpen,
+    say: (line) => console.log(line),
+    label: cardLabel,
+    knownLast4s: await knownLast4s(),
+  });
+  if (invalid) {
+    process.exitCode = 1;
+    return;
   }
 
   console.log(`\nDone. Readable: ${manifest.filter((e) => existsSync(outPath(e))).length} of ${manifest.length}.`);
