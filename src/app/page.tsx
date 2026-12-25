@@ -49,22 +49,25 @@ export default function Home() {
   const supabase = createClient();
 
   useEffect(() => {
-    const isCardYear = () => new URL(window.location.href).searchParams.get("view") === "card-year";
-    function restoreCardYear() {
-      if (isCardYear()) { setTab("Cards"); setCardsSection("year-spend"); }
+    function restoreView() {
+      const view = new URL(window.location.href).searchParams.get("view");
+      setSpendFocus(null);
+      if (view === "card-year") { setTab("Cards"); setCardsSection("year-spend"); }
+      else if (view === "spend") setTab("Spend");
       else {
+        setTab(current => current === "Spend" ? "Overview" : current);
         setCardsSection(current => current === "year-spend" ? "wallet" : current);
       }
     }
-    restoreCardYear();
-    window.addEventListener("popstate", restoreCardYear);
-    return () => window.removeEventListener("popstate", restoreCardYear);
+    restoreView();
+    window.addEventListener("popstate", restoreView);
+    return () => window.removeEventListener("popstate", restoreView);
   }, []);
 
-  function setCardYearUrl(open: boolean) {
+  function setViewUrl(view: "card-year" | "spend" | null) {
     const url = new URL(window.location.href);
-    if (open === (url.searchParams.get("view") === "card-year")) return;
-    if (open) url.searchParams.set("view", "card-year");
+    if (url.searchParams.get("view") === view) return;
+    if (view) url.searchParams.set("view", view);
     else url.searchParams.delete("view");
     window.history.pushState(null, "", url);
   }
@@ -100,14 +103,15 @@ export default function Home() {
     if (t === "Redemptions" && sub) setRedemptionFocus({ sub: sub as RedemptionSub });
     if (t === "Cards") setCardsSection(sub === "year-spend" || sub === "settings" ? sub : "wallet");
     if (t === "Review") setReviewFocus(undefined);
-    setCardYearUrl(t === "Cards" && sub === "year-spend");
+    setSpendFocus(null);
+    setViewUrl(t === "Spend" ? "spend" : t === "Cards" && sub === "year-spend" ? "card-year" : null);
     setTab(t as Tab);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
 
   function openSpendForCard(last4: string) {
-    setSpendFocus({ last4 });
     navigate("Spend");
+    setSpendFocus({ last4 });
   }
 
   // Background Gmail sync — runs on open, on refocus, and periodically while
@@ -139,7 +143,7 @@ export default function Home() {
         {tab === "Dining"   && <DiningTab />}
         {tab === "Chat"     && <ChatTab />}
         {tab === "Cards"    && <CardsTab section={cardsSection} onSectionChange={section => {
-          setCardsSection(section); setCardYearUrl(section === "year-spend");
+          setCardsSection(section); setViewUrl(section === "year-spend" ? "card-year" : null);
         }} />}
       </main>
     </div>

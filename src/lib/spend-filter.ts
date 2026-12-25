@@ -1,4 +1,5 @@
 import { isInr } from "@/lib/currency";
+import { validDay } from "@/lib/rewards/dates";
 
 export type SpendFilterTxn = {
   id: string;
@@ -17,6 +18,7 @@ export type SpendFilterTxn = {
 export type SpendFilters = {
   from: string;
   to: string;
+  statementDates?: boolean;
   selectedCards: ReadonlySet<string>;
   txnType: "all" | "debit" | "credit";
   category: string | null;
@@ -108,8 +110,11 @@ export function filterSpendTransactions<T extends SpendFilterTxn>(
   transactions: T[],
   filters: SpendFilters
 ): T[] {
-  const from = localDay(filters.from);
-  const to = localDay(filters.to);
+  const boundary = filters.statementDates
+    ? (day: string) => validDay(day) ? new Date(`${day}T00:00:00+05:30`) : null
+    : localDay;
+  const from = boundary(filters.from);
+  const to = boundary(filters.to);
   const allTime = filters.from === "" && filters.to === "";
   if (!allTime && (!from || !to || from.getTime() > to.getTime())) return [];
   if (invalidBoundary(filters.amountMin) || invalidBoundary(filters.amountMax)) return [];
@@ -121,7 +126,8 @@ export function filterSpendTransactions<T extends SpendFilterTxn>(
 
   const fromTime = from?.getTime() ?? -Infinity;
   const toExclusive = to ? new Date(to) : null;
-  toExclusive?.setDate(toExclusive.getDate() + 1);
+  if (toExclusive && filters.statementDates) toExclusive.setUTCDate(toExclusive.getUTCDate() + 1);
+  else toExclusive?.setDate(toExclusive.getDate() + 1);
   const toTime = toExclusive?.getTime() ?? Infinity;
   const selected = filters.selectedCards.has("all") ? null : filters.selectedCards;
   const searchTerms = normalizeSearch(filters.search).split(" ").filter(Boolean);

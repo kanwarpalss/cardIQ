@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { fmtDate } from "@/lib/format";
+import { isStatementDay, type StatementPeriod } from "@/lib/statement-periods";
 import PeriodPicker from "./PeriodPicker";
 
 export type SpendCardOption = {
@@ -17,6 +19,7 @@ interface Props {
   from: string;
   to: string;
   onPeriodChange: (from: string, to: string) => void;
+  statement?: StatementControls;
   merchant: string | null;
   merchants: string[];
   onMerchantChange: (value: string | null) => void;
@@ -39,6 +42,16 @@ interface Props {
   resultCount: number;
   onReset: () => void;
 }
+
+type StatementControls = {
+  cardId: string;
+  day: number | null;
+  periods: StatementPeriod[];
+  active: StatementPeriod | undefined;
+  error: string | null;
+  onSelect: (value: string) => void;
+  onSave: (day: number | null) => boolean;
+};
 
 const controlClass =
   "w-full bg-ink border border-rim rounded-lg px-3 py-2 text-sm text-mist placeholder:text-mist/30 focus:border-gold/50 focus:ring-1 focus:ring-gold/15 outline-none transition-colors";
@@ -72,12 +85,70 @@ function FilterPill({ active, onClick, children }: {
   );
 }
 
+function StatementFilter({ day, periods, active, error, onSelect, onSave }: StatementControls) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+
+  return (
+    <div className="rounded-xl border border-wire bg-raised/60 px-3 py-2.5 space-y-2">
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+        {day ? (
+          <label className="min-w-0 max-w-full">
+            <FieldLabel>Statement month</FieldLabel>
+            <span className="relative block">
+              <select className={`${controlClass} min-h-11 appearance-none pr-9`} value={active?.value ?? ""} onChange={e => onSelect(e.target.value)}>
+                <option value="">Calendar dates</option>
+                {periods.map(period => <option key={period.value} value={period.value}>{period.label}</option>)}
+              </select>
+              <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-mist/80">⌄</span>
+            </span>
+          </label>
+        ) : <span className="text-sm font-medium self-center">Statement months</span>}
+        <button
+          type="button"
+          aria-expanded={editing}
+          className="min-h-11 rounded-lg px-2 text-sm font-medium text-teal hover:bg-surface"
+          onClick={() => { setDraft(day === null ? "" : String(day)); setEditing(!editing); }}
+        >
+          {editing ? "Cancel" : day ? "Edit statement day" : "Set statement day"}
+        </button>
+      </div>
+      {editing && (
+        <form className="flex flex-wrap items-end gap-2" onSubmit={e => {
+          e.preventDefault();
+          const value = Number(draft);
+          if (isStatementDay(value) && onSave(value)) setEditing(false);
+        }}>
+          <label className="w-28">
+            <FieldLabel>Closing day</FieldLabel>
+            <input required min="1" max="31" step="1" type="number" inputMode="numeric" className={controlClass}
+              value={draft} onChange={e => setDraft(e.target.value)} />
+          </label>
+          <button type="submit" className="min-h-10 rounded-lg bg-gold px-3 text-sm font-medium text-ink">Save</button>
+          {day && (
+            <button type="button" className="min-h-10 rounded-lg px-2 text-sm text-mist"
+              onClick={() => { if (onSave(null)) setEditing(false); }}>Remove</button>
+          )}
+          <p className="w-full text-xs text-mist/75">Enter the day your statement usually closes. Saved in this browser.</p>
+        </form>
+      )}
+      {active && (
+        <p className="text-xs text-mist/80" aria-live="polite">
+          {fmtDate(active.from)}{active.from !== active.to && ` to ${fmtDate(active.to)}`} · transaction dates in India
+        </p>
+      )}
+      {error && <p className="text-xs text-ruby" role="alert">{error}</p>}
+    </div>
+  );
+}
+
 export default function SpendFilterPanel({
   search,
   onSearchChange,
   from,
   to,
   onPeriodChange,
+  statement,
   merchant,
   merchants,
   onMerchantChange,
@@ -113,14 +184,16 @@ export default function SpendFilterPanel({
             <input type="search" value={search} onChange={event => onSearchChange(event.target.value)} placeholder="Merchant, card, note, item…" className={`${controlClass} pl-9`} />
           </div>
         </label>
-        <div className="filter-period"><span className="sr-only">Period</span><PeriodPicker from={from} to={to} onChange={onPeriodChange} /></div>
+        <div className="filter-period"><span className="sr-only">Period</span><PeriodPicker from={from} to={to}
+          onChange={onPeriodChange} inactive={!!statement?.active} /></div>
         <button type="button" className="filter-disclosure" aria-expanded={expanded} aria-controls="spend-refinements" onClick={() => setExpanded(value => !value)}>
           <span>Filters{activeFilters > 0 ? ` · ${activeFilters} active` : ""}</span><span aria-hidden="true">{expanded ? "−" : "+"}</span>
         </button>
         <button type="button" onClick={onReset} className="filter-reset text-xs text-mist/60 rounded-lg px-2">Reset all</button>
       </div>
+      {statement && <StatementFilter key={statement.cardId} {...statement} />}
       <p className="text-xs text-mist/60" role="status">{resultCount.toLocaleString("en-IN")} result{resultCount === 1 ? "" : "s"}</p>
-      {!expanded && activeFilters > 0 && <p className="text-xs text-mist/65" aria-label="Active spend filters">{[
+      {!expanded && activeFilters > 0 && <p className="text-xs text-mist/85" aria-label="Active spend filters">{[
         merchant && `Merchant: ${merchant}`, category && `Category: ${category}`, subcategory && `Subcategory: ${subcategory}`,
         amountMin && `Min ₹${amountMin}`, amountMax && `Max ₹${amountMax}`, txnType !== "all" && (txnType === "debit" ? "Spends only" : "Refunds only"),
         !selectedCards.has("all") && `Cards: ${cards.filter(c => selectedCards.has(c.last4)).map(c => `${c.label} ··${c.last4}`).join(", ") || "none selected"}`,

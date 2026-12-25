@@ -88,9 +88,10 @@ interface Props {
   from: string;
   to: string;
   onChange: (from: string, to: string) => void;
+  inactive?: boolean;
 }
 
-export default function PeriodPicker({ from, to, onChange }: Props) {
+export default function PeriodPicker({ from, to, onChange, inactive }: Props) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -114,11 +115,11 @@ export default function PeriodPicker({ from, to, onChange }: Props) {
     return () => document.removeEventListener("mousedown", handler);
   }, [open]);
 
-  const activeLabel = detectActivePreset(from, to);
+  const activeLabel = inactive ? null : detectActivePreset(from, to);
   // Show the preset name when one matches; otherwise show the raw range
   // — including for custom selections, so the user can see what's active
   // without opening the picker.
-  const buttonLabel = activeLabel ?? `${from} → ${to}`;
+  const buttonLabel = inactive ? "Calendar dates" : activeLabel ?? `${from} → ${to}`;
 
   function pickPreset(p: Preset) {
     const [f, t] = p.range();

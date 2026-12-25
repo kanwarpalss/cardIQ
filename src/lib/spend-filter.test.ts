@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { fmtTxnDate } from "./format";
+import { STATEMENT_TIME_ZONE } from "./statement-periods";
 import {
   buildSpendSearchContext,
   filterSpendTransactions,
@@ -33,6 +35,27 @@ const filters = {
 };
 
 describe("filterSpendTransactions", () => {
+  it("keeps statement totals and rendered dates within both India-midnight bounds for one card", () => {
+    const rows = filterSpendTransactions([
+      txn({ id: "previous", txn_at: "2026-01-15T18:29:59.999Z" }),
+      txn({ id: "first", txn_at: "2026-01-15T18:30:00.000Z", amount_inr: 500 }),
+      txn({ id: "last", txn_at: "2026-01-20T18:29:59.999Z", amount_inr: 45, txn_type: "credit" }),
+      txn({ id: "next", txn_at: "2026-01-20T18:30:00.000Z" }),
+      txn({ id: "other", txn_at: "2026-01-16T08:00:00Z", card_last4: "2222" }),
+    ], {
+      ...filters,
+      from: "2026-01-16",
+      to: "2026-01-20",
+      statementDates: true,
+      selectedCards: new Set(["1111"]),
+    });
+    expect(rows.map(row => [row.id, fmtTxnDate(row.txn_at, STATEMENT_TIME_ZONE)])).toEqual([
+      ["first", "16 Jan 26"],
+      ["last", "20 Jan 26"],
+    ]);
+    expect(summarizeSpendTransactions(rows).summary).toMatchObject({ net: 455, txn_count: 2 });
+  });
+
   it("includes local start midnight and the final millisecond, but not the next day", () => {
     const rows = filterSpendTransactions([
       txn({ id: "start", txn_at: "2026-04-01T00:00:00+05:30" }),

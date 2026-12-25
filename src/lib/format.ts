@@ -6,6 +6,9 @@ export const fmtNum = (n: number) => Math.round(n).toLocaleString("en-IN");
 export const ymd = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
+export const fmtTxnDate = (at: string, timeZone?: string) =>
+  new Date(at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "2-digit", timeZone });
+
 /**
  * Whole days from today (local midnight) to the given YYYY-MM-DD. Negative = past.
  * `now` is injectable so expiry logic can be tested against fixed dates instead

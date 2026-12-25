@@ -1,5 +1,7 @@
 "use client";
 
+import { fmtTxnDate } from "@/lib/format";
+
 // ForeignCurrencyPanel — non-INR transactions, grouped by currency code.
 //
 // Display strategy (per user feedback):
@@ -43,6 +45,7 @@ export type ForeignTxn = {
 
 interface Props {
   transactions: ForeignTxn[];
+  dateTimeZone?: string;
 }
 
 interface Bucket {
@@ -56,7 +59,7 @@ interface Bucket {
   txns: ForeignTxn[];
 }
 
-export default function ForeignCurrencyPanel({ transactions }: Props) {
+export default function ForeignCurrencyPanel({ transactions, dateTimeZone }: Props) {
   const [expandedCurrency, setExpandedCurrency] = useState<string | null>(null);
   const [refreshing,       setRefreshing]       = useState(false);
   const [refreshMsg,       setRefreshMsg]       = useState<string | null>(null);
@@ -226,7 +229,7 @@ export default function ForeignCurrencyPanel({ transactions }: Props) {
                     return (
                       <div key={t.id} className="fx-transaction px-4 py-2.5 grid grid-cols-[auto_1fr_auto_auto_auto] items-baseline gap-x-4 text-xs">
                         <span className="text-mist/60 tabular-nums">
-                          {new Date(t.txn_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "2-digit" })}
+                          {fmtTxnDate(t.txn_at, dateTimeZone)}
                         </span>
                         <div className="min-w-0 flex items-center gap-2">
                           <span className="fx-merchant text-mist/80 truncate">{t.merchant || "—"}</span>

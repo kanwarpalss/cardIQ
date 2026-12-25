@@ -6,6 +6,7 @@ import { formatCategory } from "@/lib/categories";
 import type { CategoryPair, CreateSuggestion, Taxonomy } from "@/lib/category-taxonomy";
 import { isInr } from "@/lib/currency";
 import { formatCurrency } from "@/lib/forex";
+import { fmtTxnDate } from "@/lib/format";
 import { groupVoucherSpendDetails, hasExpandableSpendDetails } from "@/lib/spend-details";
 import TransactionSpendDetails from "./TransactionSpendDetails";
 import CategorizeDialog from "./category/CategorizeDialog";
@@ -43,6 +44,7 @@ interface Props {
   /** Changes only when the shared Spend filters change; edits keep their page. */
   resultKey: string;
   transactions: Txn[];
+  dateTimeZone?: string;
   /** Whole history (not just this filter) — the "N more from merchant" review lists from it. */
   allTransactions?: Txn[];
   cards: CardRow[];
@@ -103,7 +105,7 @@ const createAsTyped = async (s: CreateSuggestion): Promise<CategoryPair> =>
   s.kind === "category" ? { category: s.category, subcategory: null } : { category: s.category, subcategory: s.subcategory };
 
 export default function TransactionsTable({
-  resultKey, transactions, allTransactions, cards, taxonomy, ordersByTxn, vouchersByTxn, existingNotes,
+  resultKey, transactions, dateTimeZone, allTransactions, cards, taxonomy, ordersByTxn, vouchersByTxn, existingNotes,
   onMerchantSave, onCategoryChange, onBulkCategory, onCreateCategory, onManageCategories, onNotesChange, onNotesBulk,
 }: Props) {
   // Filtering is owned by SpendTab so the table and every metric always use
@@ -315,7 +317,7 @@ export default function TransactionsTable({
 
                 {/* Date */}
                 <td role="cell" className="txn-date px-5 py-3 text-mist/60 text-xs whitespace-nowrap align-top">
-                  {new Date(t.txn_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "2-digit" })}
+                  {fmtTxnDate(t.txn_at, dateTimeZone)}
                 </td>
 
                 {/* Merchant — click to rename (applies to ALL transactions with same name) */}

@@ -16,6 +16,8 @@ import {
 } from "@/lib/category-taxonomy";
 import { sendTaxonomyOp, useCategoryTaxonomy } from "@/lib/category-taxonomy-cache";
 import { ymd } from "@/lib/format";
+import { istDay } from "@/lib/rewards/dates";
+import { isStatementDay, statementOptions, STATEMENT_TIME_ZONE } from "@/lib/statement-periods";
 import CategoryManager from "./category/CategoryManager";
 import {
   buildSpendSearchContext,
@@ -43,6 +45,9 @@ type CardRow = { id: string; last4: string; nickname: string | null; product_key
 type OrderApiRow = OrderRow & { txn_id: string | null };
 type VoucherApiRow = { id: string; brand: string; brand_key: string; face_value: number | string; txn_id: string | null };
 type AllData = { transactions: Txn[]; orders?: OrderApiRow[]; vouchers?: VoucherApiRow[]; cards: CardRow[]; last_sync: string | null };
+type StatementPreference = { cardId: string; day: number; period: string };
+const spendCardsKey = "cardiq:spend-cards:v1";
+const statementKey = (cardId: string) => `cardiq:statement-period:v1:${cardId}`;
 
 // ── Utils ────────────────────────────────────────────────────────────────────
 const fmt  = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
@@ -83,34 +88,108 @@ export default function SpendTab({ focusCard }: { focusCard?: { last4: string } 
   const [search, setSearch] = useState("");
   const [amountMin, setAmountMin] = useState("");
   const [amountMax, setAmountMax] = useState("");
+  const [statementPreference, setStatementPreference] = useState<StatementPreference | null>(null);
+  const [statementError, setStatementError] = useState<{ cardId: string; message: string } | null>(null);
 
   const { data: rawAllData, loading } = useTransactionsAll();
   const allData = rawAllData as AllData | null;
+  const statementCard = selectedCards.size === 1 && !selectedCards.has("all")
+    ? allData?.cards.find(card => selectedCards.has(card.last4))
+    : undefined;
+  const statementCardId = statementCard?.id;
+  const statementDay = statementPreference?.cardId === statementCardId ? statementPreference?.day : undefined;
   const [recat,    setRecat]    = useState<string | null>(null);
   const { data: categoryData } = useCategoryTaxonomy();
   const [managerOpen, setManagerOpen] = useState(false);
 
   useEffect(() => {
-    if (focusCard) setSelectedCards(new Set([focusCard.last4]));
+    if (focusCard) {
+      chooseCards(new Set([focusCard.last4]));
+      return;
+    }
+    try {
+      const saved: unknown = JSON.parse(sessionStorage.getItem(spendCardsKey) ?? "null");
+      if (Array.isArray(saved) && saved.length && saved.every(value => typeof value === "string" && /^\d{4}$/.test(value))) {
+        setSelectedCards(new Set(saved));
+      }
+    } catch (error) {
+      console.warn("Couldn't restore the Spend card selection.", error);
+    }
   }, [focusCard]);
 
+  useEffect(() => {
+    if (!statementCardId) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(statementKey(statementCardId)) ?? "null");
+      setStatementPreference(isStatementDay(saved?.day)
+        ? { cardId: statementCardId, day: saved.day, period: typeof saved.period === "string" ? saved.period : "" }
+        : null);
+    } catch (error) {
+      console.warn("Couldn't restore the statement preference.", error);
+      setStatementError({ cardId: statementCardId, message: "Couldn't read your saved statement day. Try setting it again." });
+    }
+  }, [statementCardId]);
+
+  const statementLast4 = statementCard?.last4;
+  const statementToday = istDay(new Date());
+  const statementPeriods = useMemo(() => {
+    if (statementDay === undefined || !statementLast4) return [];
+    let earliest = Infinity;
+    for (const txn of allData?.transactions ?? []) {
+      if (txn.card_last4 !== statementLast4 || !/([zZ]|[+-]\d{2}:\d{2})$/.test(txn.txn_at)) continue;
+      const time = Date.parse(txn.txn_at);
+      if (time < earliest) earliest = time;
+    }
+    return statementOptions(statementDay, statementToday, Number.isFinite(earliest) ? istDay(new Date(earliest)) : undefined);
+  }, [allData, statementDay, statementLast4, statementToday]);
+  const activeStatement = statementPeriods.find(period => period.value === statementPreference?.period);
+
   // ── Handlers ───────────────────────────────────────────────────────────────
+  function chooseCards(cards: Set<string>) {
+    setSelectedCards(cards);
+    try {
+      if (cards.has("all")) sessionStorage.removeItem(spendCardsKey);
+      else sessionStorage.setItem(spendCardsKey, JSON.stringify([...cards]));
+    } catch (error) {
+      console.warn("Couldn't remember the Spend card selection.", error);
+    }
+  }
+
   function toggleCard(last4: string) {
-    setSelectedCards((prev) => {
-      const next = new Set(prev);
-      if (last4 === "all") return new Set(["all"]);
-      next.delete("all");
-      if (next.has(last4)) { next.delete(last4); if (!next.size) return new Set(["all"]); }
-      else next.add(last4);
-      return next;
-    });
+    const next = new Set(selectedCards);
+    next.delete("all");
+    if (next.has(last4)) next.delete(last4);
+    else next.add(last4);
+    chooseCards(last4 === "all" || next.size === 0 ? new Set(["all"]) : next);
+  }
+
+  function saveStatementPreference(day: number | null, period = "current") {
+    if (!statementCardId) return false;
+    const key = statementKey(statementCardId);
+    const preference = day === null ? null : { cardId: statementCardId, day, period };
+    // Keep the view usable even when the browser blocks storage.
+    setStatementPreference(preference);
+    try {
+      if (preference) localStorage.setItem(key, JSON.stringify({ day, period }));
+      else localStorage.removeItem(key);
+      setStatementError(null);
+      return true;
+    } catch {
+      setStatementError({ cardId: statementCardId, message: "Couldn't save this preference in your browser." });
+      return false;
+    }
+  }
+
+  function selectCalendarDates(from: string, to: string) {
+    if (activeStatement && statementDay !== undefined) saveStatementPreference(statementDay, "");
+    setFromDate(from);
+    setToDate(to);
   }
 
   function resetFilters() {
     const range = defaultRange();
-    setFromDate(range.from);
-    setToDate(range.to);
-    setSelectedCards(new Set(["all"]));
+    selectCalendarDates(range.from, range.to);
+    chooseCards(new Set(["all"]));
     setTxnType("all");
     setCategoryFilter(null);
     setSubcategoryFilter(null);
@@ -320,11 +399,16 @@ export default function SpendTab({ focusCard }: { focusCard?: { last4: string } 
         ? "Minimum cannot exceed maximum."
         : null;
 
+  const filterFrom = activeStatement?.from ?? fromDate;
+  const filterTo = activeStatement?.to ?? toDate;
+  const statementDates = !!activeStatement;
+  const dateTimeZone = statementDates ? STATEMENT_TIME_ZONE : undefined;
   const filteredTxns = useMemo(() => {
     if (!allData) return [];
     return filterSpendTransactions(allData.transactions, {
-      from: fromDate,
-      to: toDate,
+      from: filterFrom,
+      to: filterTo,
+      statementDates,
       selectedCards,
       txnType,
       category: categoryFilter,
@@ -337,8 +421,9 @@ export default function SpendTab({ focusCard }: { focusCard?: { last4: string } 
     });
   }, [
     allData,
-    fromDate,
-    toDate,
+    filterFrom,
+    filterTo,
+    statementDates,
     selectedCards,
     txnType,
     categoryFilter,
@@ -350,8 +435,9 @@ export default function SpendTab({ focusCard }: { focusCard?: { last4: string } 
     searchContext,
   ]);
   const filterKey = [
-    fromDate,
-    toDate,
+    filterFrom,
+    filterTo,
+    activeStatement?.value ?? "",
     [...selectedCards].sort().join(","),
     txnType,
     categoryFilter ?? "",
@@ -395,7 +481,18 @@ export default function SpendTab({ focusCard }: { focusCard?: { last4: string } 
         onSearchChange={setSearch}
         from={fromDate}
         to={toDate}
-        onPeriodChange={(from, to) => { setFromDate(from); setToDate(to); }}
+        onPeriodChange={selectCalendarDates}
+        statement={statementCardId ? {
+          cardId: statementCardId,
+          day: statementDay ?? null,
+          periods: statementPeriods,
+          active: activeStatement,
+          error: statementError?.cardId === statementCardId ? statementError.message : null,
+          onSelect: value => {
+            if (statementDay !== undefined) saveStatementPreference(statementDay, value);
+          },
+          onSave: day => saveStatementPreference(day),
+        } : undefined}
         merchant={merchantFilter}
         merchants={allMerchants}
         onMerchantChange={setMerchantFilter}
@@ -480,6 +577,7 @@ export default function SpendTab({ focusCard }: { focusCard?: { last4: string } 
           {filteredTxns.length > 0 && (
             <TransactionsTable
               resultKey={filterKey}
+              dateTimeZone={dateTimeZone}
               transactions={filteredTxns}
               allTransactions={allData.transactions}
               cards={allData.cards}
@@ -498,7 +596,7 @@ export default function SpendTab({ focusCard }: { focusCard?: { last4: string } 
           )}
 
           {/* ── Foreign currency panel (renders only if foreign txns exist) ── */}
-          {foreignTxns.length > 0 && <details className="disclosure-panel"><summary>Foreign currency <span>{foreignTxns.length} transactions · compare rates</span></summary><div className="mt-3"><ForeignCurrencyPanel transactions={foreignTxns} /></div></details>}
+          {foreignTxns.length > 0 && <details className="disclosure-panel"><summary>Foreign currency <span>{foreignTxns.length} transactions · compare rates</span></summary><div className="mt-3"><ForeignCurrencyPanel transactions={foreignTxns} dateTimeZone={dateTimeZone} /></div></details>}
 
           {(aggregates.by_category.length > 0 || aggregates.by_merchant.length > 0) && (
             <details className="disclosure-panel"><summary>Filtered breakdown <span>Categories &amp; merchants</span></summary><div className="mt-3">
