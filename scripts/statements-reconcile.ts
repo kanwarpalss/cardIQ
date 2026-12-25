@@ -15,6 +15,8 @@
  * reprocess, backfill or wipe re-creates them.
  *
  * READ-ONLY by default; writes <dir>/reconcile-report.json.
+ * Use --spend-evidence-only [--apply] to attach billed amounts and days to
+ * already-reconciled alerts, without adding or removing transaction rows.
  * Run:  npx tsx scripts/statements-reconcile.ts --dir ~/.cardiq-statements [--remove-unbilled] [--apply]
  */
 import { readFileSync, writeFileSync } from "fs";
@@ -35,6 +37,8 @@ type Parsed = ParsedStatement & { uid: number; gmail_id: string; family: string;
 
 const APPLY = process.argv.includes("--apply");
 const REMOVE = process.argv.includes("--remove-unbilled");
+const SPEND_EVIDENCE_ONLY = process.argv.includes("--spend-evidence-only");
+if (REMOVE && SPEND_EVIDENCE_ONLY) throw new Error("Choose either spend evidence or unbilled cleanup for this run.");
 const dirIdx = process.argv.indexOf("--dir");
 if (dirIdx < 0) throw new Error("Pass --dir <folder>");
 const dir = process.argv[dirIdx + 1];
@@ -75,12 +79,13 @@ async function main() {
   for (let from = 0; ; from += 1000) {
     const { data, error } = await sb
       .from("transactions")
-      .select("id, card_last4, amount_inr, txn_type, txn_at, original_currency, original_amount, merchant, gmail_message_id")
+      .select("id, card_last4, amount_inr, txn_type, txn_at, original_currency, original_amount, merchant, gmail_message_id" +
+        (SPEND_EVIDENCE_ONLY ? ", statement_amount_inr, statement_txn_on" : ""))
       .eq("user_id", uid)
       .order("id")
       .range(from, from + 999);
     if (error) throw new Error(error.message);
-    rows.push(...(data ?? []));
+    rows.push(...((data as unknown as Record<string, unknown>[] | null) ?? []));
     if (!data || data.length < 1000) break;
   }
   // Who sent each alert: when a bank alert and a merchant receipt both fit one
@@ -155,6 +160,32 @@ async function main() {
   const matches = [...strict.matches, ...second.latePosted];
   const unmatchedTxns = second.unmatchedTxns;
   const missing = second.unmatchedLines as typeof lines;
+
+  if (SPEND_EVIDENCE_ONLY) {
+    // Amount-only approximate FX and speculative hold repricing cannot
+    // establish a billed amount for this particular alert.
+    const updates = matches.filter(({ txn, line, how }) => {
+      const row = rowById.get(txn.id)!;
+      return how !== "foreign_inr_approx" && !String(row.gmail_message_id).startsWith("stmt:") &&
+        row.statement_amount_inr == null && row.statement_txn_on == null &&
+        (how === "foreign" || txn.day === line.date ||
+          merchantsAgree(row.merchant as string | null, line.description));
+    });
+    console.log(`${used.length} balanced statements; ${updates.length} alert entries to annotate; ${missing.length} statement lines without a ledger entry.`);
+    if (!APPLY) return;
+    let saved = 0;
+    for (let i = 0; i < updates.length; i += 20) {
+      const results = await Promise.all(updates.slice(i, i + 20).map(({ txn, line }) => sb.from("transactions")
+        .update({ statement_amount_inr: line.amount, statement_txn_on: line.date })
+        .eq("id", txn.id).eq("user_id", uid).is("statement_amount_inr", null).is("statement_txn_on", null)
+        .select("id")));
+      saved += results.reduce((sum, result) => sum + (result.data?.length ?? 0), 0);
+      const failure = results.find(result => result.error);
+      if (failure?.error) throw new Error(`Stopped after saving ${saved} evidence entries: ${failure.error.message}`);
+    }
+    console.log(`Saved ${saved} statement evidence entries.`);
+    return;
+  }
 
   // cardIQ rows inside a statement's dates that the statement doesn't contain.
   // The last few days of a period are left out: a charge made then often posts on

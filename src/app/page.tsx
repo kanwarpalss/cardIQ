@@ -7,6 +7,8 @@ import { refreshTransactionsAll } from "@/lib/transactions-cache";
 import { loadRedemptions } from "@/lib/redemptions-data";
 import { countExpiringSoon } from "@/lib/redemptions";
 import type { Sub as RedemptionSub } from "@/components/RedemptionsTab";
+import type { CardsSection } from "@/components/CardsTab";
+import type { ReviewFocus } from "@/components/ReviewTab";
 import OverviewTab from "@/components/OverviewTab";
 import AutoSync from "@/components/AutoSync";
 import RewardsWatch from "@/components/RewardsWatch";
@@ -32,17 +34,40 @@ const CardsTab       = dynamic(() => import("@/components/CardsTab"), { loading:
 
 export default function Home() {
   const [tab, setTab] = useState<Tab>("Overview");
+  const [cardsSection, setCardsSection] = useState<CardsSection>("wallet");
   // New object identity per click so re-clicking the same card re-applies the filter.
   const [spendFocus, setSpendFocus] = useState<{ last4: string } | null>(null);
   // Same pattern for deep-linking into a Redemptions sub-section.
   const [redemptionFocus, setRedemptionFocus] = useState<{ sub: RedemptionSub } | null>(null);
   // Count of order matches awaiting review — drives the "Review" nav badge.
   const [reviewCount, setReviewCount] = useState(0);
+  const [reviewFocus, setReviewFocus] = useState<ReviewFocus>();
   // Holdings expiring within 30 days — drives the "Redemptions" nav badge.
   // Loaded here (not inside the tab) so the warning is visible WITHOUT opening
   // the section, which is the entire point of the feature.
   const [expiringCount, setExpiringCount] = useState(0);
   const supabase = createClient();
+
+  useEffect(() => {
+    const isCardYear = () => new URL(window.location.href).searchParams.get("view") === "card-year";
+    function restoreCardYear() {
+      if (isCardYear()) { setTab("Cards"); setCardsSection("year-spend"); }
+      else {
+        setCardsSection(current => current === "year-spend" ? "wallet" : current);
+      }
+    }
+    restoreCardYear();
+    window.addEventListener("popstate", restoreCardYear);
+    return () => window.removeEventListener("popstate", restoreCardYear);
+  }, []);
+
+  function setCardYearUrl(open: boolean) {
+    const url = new URL(window.location.href);
+    if (open === (url.searchParams.get("view") === "card-year")) return;
+    if (open) url.searchParams.set("view", "card-year");
+    else url.searchParams.delete("view");
+    window.history.pushState(null, "", url);
+  }
 
   const refreshReviewCount = useCallback(async () => {
     try {
@@ -73,6 +98,9 @@ export default function Home() {
   function navigate(t: string, sub?: string) {
     if (!(TABS as readonly string[]).includes(t)) return;
     if (t === "Redemptions" && sub) setRedemptionFocus({ sub: sub as RedemptionSub });
+    if (t === "Cards") setCardsSection(sub === "year-spend" || sub === "settings" ? sub : "wallet");
+    if (t === "Review") setReviewFocus(undefined);
+    setCardYearUrl(t === "Cards" && sub === "year-spend");
     setTab(t as Tab);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
@@ -98,19 +126,21 @@ export default function Home() {
       <AppNavigation tab={tab} onNavigate={navigate} onSignOut={signOut}
         reviewCount={reviewCount} expiringCount={expiringCount} />
       <main id="main-content" tabIndex={-1} className="workspace lg:ml-64 min-h-screen" data-section={tab}>
-        <RewardsWatch expanded={tab === "Redemptions"} />
+        <RewardsWatch expanded={tab === "Redemptions"} onOpen={() => navigate("Redemptions")} />
         {tab === "Overview" && <OverviewTab onOpenSpend={openSpendForCard} onNavigate={navigate} />}
         {tab === "Spend"    && <SpendTab focusCard={spendFocus} />}
-        {tab === "Orders"   && <OrdersTab />}
+        {tab === "Orders"   && <OrdersTab onReview={focus => { navigate("Review"); setReviewFocus(focus); }} />}
         {tab === "Vouchers" && <VouchersTab />}
-        {tab === "Review"   && <ReviewTab onChanged={refreshReviewCount} />}
+        {tab === "Review"   && <ReviewTab key={reviewFocus?.id} focus={reviewFocus} onChanged={refreshReviewCount} />}
         {tab === "Redemptions" && (
           <RedemptionsTab onNavigate={navigate} onExpiringChange={refreshExpiringCount}
             focusSub={redemptionFocus} />
         )}
         {tab === "Dining"   && <DiningTab />}
         {tab === "Chat"     && <ChatTab />}
-        {tab === "Cards"    && <CardsTab />}
+        {tab === "Cards"    && <CardsTab section={cardsSection} onSectionChange={section => {
+          setCardsSection(section); setCardYearUrl(section === "year-spend");
+        }} />}
       </main>
     </div>
   );

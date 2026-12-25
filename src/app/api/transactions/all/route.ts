@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isMissingColumnError } from "@/lib/supabase/errors";
-import { ordersWithValidReviewCharge, type ReviewQueueOrder } from "@/lib/review-queue";
+import { isConfirmedPurchase, ordersWithValidReviewCharge, type ReviewQueueOrder } from "@/lib/review-queue";
 import { fetchAllPaginated, type PageResult } from "@/lib/paginate";
 
 // Returns ALL transactions for the user (plus matched orders for the
@@ -56,17 +56,16 @@ export async function GET() {
   // auto-confirm, medium/low wait in the Review tab until KP approves them, so
   // a guessed link never masquerades as truth here.
   //   • Missing orders table (011 not run)  → no enrichment.
-  //   • Missing review_status (014 not run) → degrade to "any linked order"
-  //     (pre-014 behaviour), so Spend keeps working before the migration.
+  //   • Missing review_status (014 not run) → no purchase enrichment.
   const orders: Array<Record<string, unknown>> = [];
-  let orderCols = "id, source, kind, order_ref, merchant_name, total_amount, card_paid_amount, order_at, items, txn_id, match_confidence, review_status";
-  let confirmedOnly = true;
+  let orderCols = "id, source, kind, order_ref, merchant_name, total_amount, card_paid_amount, order_at, items, txn_id, match_confidence, review_status, duplicate_of";
   let hasCardPaidAmount = true;
   for (let oFrom = 0; ; oFrom += PAGE) {
     let q = supabase
       .from("orders")
       .select(orderCols)
       .eq("user_id", user.id)
+      .order("id")
       .range(oFrom, oFrom + PAGE - 1);
     // Load every link for validation first. Filtering to confirmed before the
     // one-charge/one-order check would miss a pending+confirmed double claim.
@@ -79,12 +78,12 @@ export async function GET() {
         oFrom -= PAGE;
         continue;
       }
-      if (isMissingColumnError(error, "review_status") && confirmedOnly) {
-        orderCols = `id, source, kind, order_ref, merchant_name, total_amount${hasCardPaidAmount ? ", card_paid_amount" : ""}, order_at, items, txn_id, match_confidence`;
-        confirmedOnly = false;
-        oFrom -= PAGE; // redo this page with the pre-014 query
+      if (orderCols.includes("duplicate_of") && isMissingColumnError(error, "duplicate_of")) {
+        orderCols = orderCols.replace(", duplicate_of", "");
+        oFrom -= PAGE;
         continue;
       }
+      orders.length = 0;
       break; // missing table (011) or transient — degrade to no enrichment
     }
     if (!data?.length) break;
@@ -134,9 +133,11 @@ export async function GET() {
     })),
     user.id
   );
-  const validOrders = confirmedOnly
-    ? validLinkedOrders.filter((order) => order.review_status === "confirmed")
-    : validLinkedOrders;
+  const validOrders = validLinkedOrders.filter(order => isConfirmedPurchase({
+    kind: order.kind,
+    review_status: order.review_status as string | null,
+    duplicate_of: order.duplicate_of as string | null,
+  }));
 
   return NextResponse.json({
     transactions: all,

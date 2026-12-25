@@ -1,3 +1,5 @@
+import { isConfirmedPurchase } from "./review-queue";
+
 export type VoucherSpendDetail = {
   brand: string;
   face_value: number;
@@ -37,4 +39,19 @@ export function hasExpandableSpendDetails(
   voucherGroups: readonly GroupedVoucherSpendDetail[]
 ): boolean {
   return Boolean(orderItems?.length) || voucherGroups.length > 0;
+}
+
+export function confirmedPurchasesByTxn<T extends Parameters<typeof isConfirmedPurchase>[0] & { txn_id: string | null }>(
+  orders: readonly T[],
+): Map<string, T> {
+  const purchases = new Map<string, T>();
+  const seen = new Set<string>();
+  for (const order of orders) {
+    const id = order.txn_id;
+    if (!id) continue;
+    if (seen.has(id)) purchases.delete(id);
+    else if (isConfirmedPurchase(order)) purchases.set(id, order);
+    seen.add(id);
+  }
+  return purchases;
 }

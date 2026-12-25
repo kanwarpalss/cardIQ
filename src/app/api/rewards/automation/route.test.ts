@@ -1,13 +1,18 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { emptyRewardsState } from "@/lib/rewards/types";
 
-const mocks = vi.hoisted(() => ({ user: null as null | { id: string }, load: vi.fn(), admin: vi.fn() }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: mocks.user }, error: null }) } }) }));
+const mocks = vi.hoisted(() => ({ user: null as null | { id: string }, load: vi.fn(), admin: vi.fn(), from: vi.fn() }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
+  auth: { getUser: async () => ({ data: { user: mocks.user }, error: null }) }, from: mocks.from,
+}) }));
 vi.mock("@/lib/rewards/runtime", () => ({ rewardsAdminClient: mocks.admin }));
 vi.mock("@/lib/rewards/storage", async (original) => ({ ...await original<typeof import("@/lib/rewards/storage")>(), loadRewardsState: mocks.load }));
 import { GET } from "./route";
 
-beforeEach(() => { vi.clearAllMocks(); mocks.user = null; mocks.admin.mockReturnValue("admin"); });
+beforeEach(() => {
+  vi.clearAllMocks(); mocks.user = null; mocks.admin.mockReturnValue("admin");
+  mocks.from.mockReturnValue({ select: () => ({ eq: () => ({ in: async () => ({ data: [], error: null }) }) }) });
+});
 it("unauthenticated requests cannot read the private audit", async () => {
   expect((await GET()).status).toBe(401); expect(mocks.admin).not.toHaveBeenCalled(); expect(mocks.load).not.toHaveBeenCalled();
 });

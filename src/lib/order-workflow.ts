@@ -13,6 +13,7 @@ export type WorkflowOrder = {
   voucher_brand_key: string | null; payment_evidence: "manual" | "email" | "inferred_split" | null;
   order_at: string; items: unknown[] | null; txn_id: string | null;
   review_status: string; match_confidence: MatchConfidence | null; duplicate_of: string | null;
+  match_reviewed_at?: string | null;
   voucher_draws: Array<Draw & { evidence?: string }> | null;
 };
 export type WorkflowVoucher = {
@@ -26,6 +27,8 @@ export const orderBrandKey = (o: { source: string; merchant_name: string | null 
   normalizeBrand(MARKETPLACE.has(o.source) ? o.source : o.merchant_name ?? o.source);
 const rank = (o: WorkflowOrder) => orderMatchRank({ source: o.source, itemsCount: o.items?.length ?? 0 });
 const round = (n: number) => Math.round(n * 100) / 100;
+const userReviewed = (o: WorkflowOrder) => o.review_status === "confirmed" &&
+  (Boolean(o.match_reviewed_at) || o.match_confidence === "medium" || o.match_confidence === "low");
 
 export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: WorkflowVoucher[]; txns: TxnLite[] }) {
   const orders = input.orders.map(o => ({ ...o }));
@@ -36,13 +39,13 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
     // Wallet-only receipts historically stored a null card portion, which the
     // matcher interpreted as the entire total. Explicit full-voucher evidence
     // means ZERO direct card payment, including for legacy receipt rows.
-    if (o.review_status !== "rejected" && o.payment_evidence !== "manual" && o.kind === "order" && o.voucher_paid_amount != null && o.voucher_paid_amount > 0 &&
+    if (o.review_status !== "rejected" && !userReviewed(o) && o.payment_evidence !== "manual" && o.kind === "order" && o.voucher_paid_amount != null && o.voucher_paid_amount > 0 &&
       o.total_amount != null && o.card_paid_amount == null && round(o.total_amount) === round(o.voucher_paid_amount)) {
       o.card_paid_amount = 0;
       if (o.txn_id) { o.txn_id = null; o.match_confidence = null; }
     }
     const charge=o.txn_id?input.txns.find(t=>t.id===o.txn_id):null;
-    if(o.txn_id&&o.review_status!=="rejected"&&o.payment_evidence!=="manual"&&(!charge||!isOrderTxnPairCompatible(o,charge))){
+    if(o.txn_id&&o.review_status!=="rejected"&&!userReviewed(o)&&o.payment_evidence!=="manual"&&(!charge||!isOrderTxnPairCompatible(o,charge))){
       Object.assign(o,{txn_id:null,match_confidence:null,review_status:"unmatched"});stats.invalidReleased++;
     }
   }
@@ -52,14 +55,18 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
   // reimplement the merchant-first transfer rule used by historical repairs.
   // Human payment decisions and rejections are outside automatic duplicate
   // cleanup. Their existing charges remain reserved in `used` below.
-  const dedupActions = (["order", "refund"] as const).flatMap(kind => planDedup(active.filter(o => o.kind === kind && o.payment_evidence !== "manual" && o.review_status !== "rejected").map(o => ({ ...o, itemsCount: o.items?.length ?? 0, merchantKey: orderBrandKey(o) }))));
+  const dedupActions = (["order", "refund"] as const).flatMap(kind => planDedup(active.filter(o =>
+    o.kind === kind && o.payment_evidence !== "manual" && o.review_status !== "rejected" && !userReviewed(o)
+  ).map(o => ({ ...o, itemsCount: o.items?.length ?? 0, merchantKey: orderBrandKey(o) }))));
   const blockedTransfers = new Set<string>();
   for (const a of dedupActions) {
     if (a.kind === "transfer") {
       const primary = byId.get(a.primaryId)!;
       const txn = input.txns.find(t => t.id === a.txnId);
       if (!txn || !isOrderTxnPairCompatible(primary, txn) || vouchers.some(v => v.txn_id === a.txnId)) { blockedTransfers.add(a.primaryId); continue; }
-      Object.assign(primary, { txn_id: a.txnId, match_confidence: a.matchConfidence, review_status: a.reviewStatus, duplicate_of: null });
+      // Re-evaluate using the receiving receipt's merchant and competing
+      // evidence in the ordinary matching pass below.
+      Object.assign(primary, { txn_id: a.txnId, match_confidence: "low", review_status: "pending", duplicate_of: null });
     } else if (a.kind === "unflag") byId.get(a.id)!.duplicate_of = null;
     else {
       if (blockedTransfers.has(a.primaryId)) continue;
@@ -112,6 +119,8 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
     if (o.txn_id) {
       if (confidence === "high") {
         o.review_status = "confirmed"; o.match_confidence = "high"; stats.promoted++;
+      } else if (o.match_confidence !== confidence) {
+        o.match_confidence = confidence;
       }
       continue;
     }
@@ -143,7 +152,8 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
     const allowed = compatibleVoucherKeys(orderBrandKey(o));
     const balance = purchases.filter(v => allowed.includes(normalizeBrand(v.brand)) && Date.parse(v.purchasedAt) <= Date.parse(o.order_at))
       .reduce((sum, v) => sum + (evidenceStates!.get(v.id) ?? 0), 0);
-    const gatewayClaims = eligible.filter(other => other.source === "razorpay" && other.txn_id && other.payment_evidence !== "manual");
+    const gatewayClaims = eligible.filter(other => other.source === "razorpay" && other.txn_id &&
+      other.payment_evidence !== "manual" && !userReviewed(other));
     const splitUsed = new Set(used);
     for (const gateway of gatewayClaims) {
       if (!vouchers.some(v => v.txn_id === gateway.txn_id) && !orders.some(other => other.id !== gateway.id && other.txn_id === gateway.txn_id)) splitUsed.delete(gateway.txn_id!);

@@ -26,6 +26,7 @@ import SpendBreakdowns   from "./SpendBreakdowns";
 import SpendFilterPanel  from "./SpendFilterPanel";
 import SyncPanel         from "./SyncPanel";
 import TransactionsTable, { type OrderRow, type CategoryPatch } from "./TransactionsTable";
+import { confirmedPurchasesByTxn } from "@/lib/spend-details";
 import ForeignCurrencyPanel from "./ForeignCurrencyPanel";
 
 // ── Types ───────────────────────────────────────────────────────
@@ -286,13 +287,7 @@ export default function SpendTab({ focusCard }: { focusCard?: { last4: string } 
   }, [categoryFilter, subcategorySuggestions]);
 
   // Matched order emails keyed by transaction id (expand-row enrichment).
-  const ordersByTxn = useMemo(() => {
-    const map = new Map<string, OrderRow>();
-    for (const o of allData?.orders ?? []) {
-      if (o.txn_id) map.set(o.txn_id, o);
-    }
-    return map;
-  }, [allData]);
+  const ordersByTxn = useMemo(() => confirmedPurchasesByTxn(allData?.orders ?? []), [allData]);
 
   // Vouchers a charge funded, keyed by that funding txn id — lets a GYFTR row
   // show the brand it bought ("Gyftr → Pure Home + Living"). One charge can buy

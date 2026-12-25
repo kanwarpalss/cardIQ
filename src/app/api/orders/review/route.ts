@@ -234,13 +234,15 @@ export async function POST(req: Request) {
 
   // Approve is only meaningful for a currently-linked order; guard against
   // approving a row whose txn was cleared out from under it.
-  let guard = supabase.from("orders").update(updates).eq("id", id).eq("user_id", user.id);
-  guard = guard.eq("review_status", current.review_status);
-  guard = current.txn_id ? guard.eq("txn_id", current.txn_id) : guard.is("txn_id", null);
-  if (action === "approve") guard = guard.eq("txn_id", approvedTxnId!);
-  const { data, error } = await guard
-    .select("id, review_status")
-    .maybeSingle();
+  function save(fields: typeof updates & { match_reviewed_at?: string }) {
+    let guard = supabase.from("orders").update(fields).eq("id", id).eq("user_id", user!.id)
+      .eq("review_status", current!.review_status);
+    guard = current!.txn_id ? guard.eq("txn_id", current!.txn_id) : guard.is("txn_id", null);
+    if (action === "approve") guard = guard.eq("txn_id", approvedTxnId!);
+    return guard.select("id, review_status").maybeSingle();
+  }
+  let { data, error } = await save({ ...updates, match_reviewed_at: new Date().toISOString() });
+  if (isMissingColumnError(error, "match_reviewed_at")) ({ data, error } = await save(updates));
 
   if (error) {
     if (isMissingColumnError(error, "review_status")) {

@@ -6,6 +6,9 @@ import { CARD_REGISTRY } from "@/lib/cards/registry";
 import { CardFace } from "./CardVisual";
 import { fmtDate } from "@/lib/format";
 import CardRetentionNote from "./CardRetentionNote";
+import CardYearSpend from "./CardYearSpend";
+
+export type CardsSection = "wallet" | "year-spend" | "benefits" | "settings";
 
 type CardRow = {
   id: string;
@@ -23,8 +26,11 @@ type GmailScopeStatus = {
   email?: string;
 };
 
-export default function CardsTab() {
-  const [section, setSection] = useState<"wallet" | "benefits" | "settings">("wallet");
+export default function CardsTab({ section: controlledSection, onSectionChange }: {
+  section?: CardsSection; onSectionChange?: (section: CardsSection) => void;
+} = {}) {
+  const [localSection, setSection] = useState<CardsSection>("wallet");
+  const section = controlledSection ?? localSection;
   const supabase = createClient();
   const [cards,      setCards]      = useState<CardRow[]>([]);
   const [productKey, setProductKey] = useState(Object.keys(CARD_REGISTRY)[0]);
@@ -148,9 +154,10 @@ export default function CardsTab() {
     <div className="max-w-5xl mx-auto px-6 py-8 space-y-4">
 
       <div><p className="eyebrow mb-2">YOUR COLLECTION</p><h1 className="font-serif text-3xl font-semibold">Cards with possibilities.</h1></div>
-      <div className="view-switch" role="group" aria-label="Cards view">
-        {([['wallet', 'My cards'], ['benefits', 'Benefits'], ['settings', 'Settings']] as const).map(([key,label]) => <button type="button" key={key} aria-pressed={section === key} onClick={() => setSection(key)}>{label}</button>)}
+      <div className="view-switch cards-view-switch" role="group" aria-label="Cards view">
+        {([['wallet', 'My cards'], ['year-spend', 'Card year spend'], ['benefits', 'Benefits'], ['settings', 'Settings']] as const).map(([key,label]) => <button type="button" key={key} aria-pressed={section === key} onClick={() => { setSection(key); onSectionChange?.(key); }}>{label}</button>)}
       </div>
+      {section === "year-spend" && <CardYearSpend />}
       <div hidden={section !== "wallet"} className="space-y-4">
       {/* ── My Cards ─────────────────────────────────────────────────── */}
       <section className="rounded-2xl border border-rim bg-surface p-6 shadow-card space-y-5">
@@ -234,7 +241,6 @@ export default function CardsTab() {
         </details>
       </section>
 
-      {cards.some(card => card.product_key === "hdfc_infinia") && <CardRetentionNote />}
       </div>
       <div hidden={section !== "benefits"}>
       {/* ── Bills by card ────────────────────────────────────────────── */}
@@ -267,6 +273,7 @@ export default function CardsTab() {
           ))}
         </div>
       </section>
+      {cards.some(card => card.product_key === "hdfc_infinia") && <CardRetentionNote />}
 
       </div>
       <div hidden={section !== "settings"} className="space-y-4">

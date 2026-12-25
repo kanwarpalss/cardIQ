@@ -1,7 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { groupVoucherSpendDetails, hasExpandableSpendDetails } from "./spend-details";
+import { confirmedPurchasesByTxn, groupVoucherSpendDetails, hasExpandableSpendDetails } from "./spend-details";
 
 describe("spend detail expansion", () => {
+  it("makes only uniquely confirmed purchase items searchable or expandable", () => {
+    const purchase = { id: "p", txn_id: "purchase", kind: "order", review_status: "confirmed", items: [{ name: "Shirt" }] };
+    const rows = [purchase,
+      { ...purchase, id: "refund", txn_id: "credit", kind: "refund" },
+      { ...purchase, id: "pending", txn_id: "proposal", review_status: "pending" },
+      { ...purchase, id: "legacy", txn_id: "legacy", review_status: null },
+      { ...purchase, id: "copy1", txn_id: "shared" },
+      { ...purchase, id: "copy2", txn_id: "shared" },
+    ];
+    expect([...confirmedPurchasesByTxn(rows)]).toEqual([["purchase", purchase]]);
+    expect([...confirmedPurchasesByTxn(rows.toReversed())]).toEqual([["purchase", purchase]]);
+  });
   it("offers the same expansion affordance for order items or vouchers", () => {
     expect(hasExpandableSpendDetails([{ name: "Shirt" }], [])).toBe(true);
     expect(hasExpandableSpendDetails([], groupVoucherSpendDetails([{ brand: "Luxe", face_value: 5_000 }]))).toBe(true);

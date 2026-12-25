@@ -139,7 +139,17 @@ describe("shared order association workflow", () => {
     const a = order({ id: "merchant", merchant_name: "Synthetic brand", order_at: "2026-11-08T12:02:00Z" });
     const b = order({ id: "gateway", source: "razorpay", items: [], txn_id: "t", review_status: "confirmed", match_confidence: "high", order_at: "2026-11-08T12:00:00Z" });
     const r = run([a, b]);
-    expect(r.orders[0].txn_id).toBe("t"); expect(r.orders[1]).toMatchObject({ txn_id: null, duplicate_of: "merchant" });
+    expect(r.orders[0]).toMatchObject({ txn_id: "t", review_status: "pending" });
+    expect(r.orders[1]).toMatchObject({ txn_id: null, duplicate_of: "merchant" });
+  });
+  it("a richer receipt cannot repurpose a charge the user approved", () => {
+    const approved = order({ id: "gateway", source: "razorpay", items: [], txn_id: "t",
+      review_status: "confirmed", match_confidence: "high", match_reviewed_at: "2026-11-09T00:00:00Z",
+      order_at: "2026-11-08T12:00:00Z" });
+    const richer = order({ id: "merchant", order_at: "2026-11-08T12:02:00Z" });
+    const result = run([approved, richer]).orders;
+    expect(result[0]).toEqual(approved);
+    expect(result[1].txn_id).toBeNull();
   });
   it("does not merge a purchase and refund even when amount and timestamps agree", () => {
     const r = run([order(), order({ id: "refund", kind: "refund" })], [txn(), txn({ id: "credit", txn_type: "credit" })]);

@@ -22,6 +22,15 @@ export type ReviewQueueTxn = {
   txn_type: "debit" | "credit";
 };
 
+/** The purchase detail and item search use the same eligibility rule. */
+export function isConfirmedPurchase(order: {
+  kind: string;
+  review_status?: string | null;
+  duplicate_of?: string | null;
+}) {
+  return order.kind === "order" && order.review_status === "confirmed" && !order.duplicate_of;
+}
+
 /** Keep only genuine, still-compatible order ↔ transaction pairs. */
 export function ordersWithValidReviewCharge<T extends ReviewQueueOrder>(
   orders: T[],

@@ -22,8 +22,7 @@
 //     delivery notices are fulfilment updates, not payment evidence.
 //
 // Confidence semantics (rendered in the UI):
-//   high   = exact amount + unique candidate, AND (affinity + ≤2 days)
-//            OR (no affinity but ≤5 min apart — same-purchase proximity)  → "✓"
+//   high   = exact amount + unique candidate + credible merchant and timing  → "✓"
 //   medium = exact amount + unique candidate + ≤5 days (weaker signal)     → "≈"
 //   low    = matched, but ambiguous / no affinity + loose timing           → "?"
 
@@ -72,11 +71,6 @@ export function reviewStatusFor(confidence: MatchConfidence): "confirmed" | "pen
 const AMOUNT_TOLERANCE = 0.75;
 const DAY_MS = 86_400_000;
 const WINDOW_DAYS_WITH_AMOUNT = 5;
-// "Same-purchase" proximity — an order email and its card charge fire within
-// minutes of each other. A unique exact-amount hit inside this window is one
-// event, so we auto-confirm it even without a brand-name match (mirrors the
-// same-amount-within-5-min rule the duplicate detector already trusts).
-const WINDOW_TIGHT_DAYS = 5 / (24 * 60); // 5 minutes
 
 // Strings that mark a txn merchant as "belonging to" a marketplace source.
 // Checked against the CURRENT merchant display name (which the user may have
@@ -98,6 +92,9 @@ const AFFINITY_STOPWORDS = new Set([
   "ltd", "pvt", "llp", "inc", "india", "online", "store", "shop", "order", "www", "com",
   "private", "limited", "limi", "home", "services", "payment", "payments", "retail", "company",
 ]);
+const BILLING_ALIASES: Record<string, readonly string[]> = {
+  "hourglass design": ["hourglass"],
+};
 
 function daysApart(a: string, b: string): number {
   return Math.abs(new Date(a).getTime() - new Date(b).getTime()) / DAY_MS;
@@ -194,8 +191,7 @@ function brandTokens(name: string | null | undefined): string[] {
  *   • marketplace sources → the bank descriptor contains a known source hint;
  *   • any source → the order's brand name shares a significant token with the
  *     txn merchant. This is what links "Raz*inmarwar" (bank) to the Inmarwar
- *     order email, and is intentionally absent for Postbox (bank shows an
- *     unrelated "hourglass" descriptor → matched on amount+time alone).
+ *     order email. Unrecognised descriptors can be proposed for review.
  */
 export function hasOrderTxnAffinity(order: OrderLite, txn: TxnLite): boolean {
   const merchant = (txn.merchant ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -209,6 +205,8 @@ export function hasOrderTxnAffinity(order: OrderLite, txn: TxnLite): boolean {
 
   const merchantTokens = new Set(brandTokens(merchant));
   const orderTokens = brandTokens(order.merchant_name);
+  const aliases = BILLING_ALIASES[orderTokens.join(" ")] ?? [];
+  if (aliases.some(alias => merchantTokens.has(alias))) return true;
   // Require the complete meaningful brand, rather than one shared word such
   // as “Home” in two unrelated shops. Gateway/legal suffixes carry no signal.
   return orderTokens.length > 0 && orderTokens.every((t) => merchantTokens.has(t));
@@ -244,14 +242,11 @@ export function matchOrderToTxn(
   if (matchAmount == null) return null;
 
   // ── Amount-bearing orders. ──
-  const sameAmount = txns.filter(
-    (t) =>
-      !usedTxnIds.has(t.id) &&
-      isOrderTxnPairCompatible(order, t)
-  );
-  if (sameAmount.length === 0) return null;
-
-  const affine = sameAmount.filter((t) => hasOrderTxnAffinity(order, t));
+  // Another receipt reserving a debit does not erase evidence that two
+  // indistinguishable debits exist.
+  const sameAmount = txns.filter((t) => isOrderTxnPairCompatible(order, t));
+  const available = sameAmount.filter((t) => !usedTxnIds.has(t.id));
+  const affine = available.filter((t) => hasOrderTxnAffinity(order, t));
 
   if (affine.length > 0) {
     const nearest = affine.reduce((best, t) =>
@@ -262,24 +257,15 @@ export function matchOrderToTxn(
     return { txnId: nearest.id, confidence: gap <= 2 ? "high" : "medium" };
   }
 
-  // No brand-name affinity (e.g. Postbox → bank descriptor "hourglass", or a
-  // D2C brand billing via Shopflo/PayU as "Dileep Esse"/"Payu"): fall back to
-  // amount + time alone. A UNIQUE exact-amount hit is a strong signal on its own
-  // — KP's data shows exact amounts match the right charge ~99% of the time, and
-  // an order email lands within a minute of the charge. So:
-  //   • within the same-purchase window (≤5 min) → 'high', auto-confirmed: the
-  //     charge and the confirmation email are effectively simultaneous, an
-  //     unrecognisable bank descriptor notwithstanding;
-  //   • same-/next-day (≤2 days) → 'medium' ("likely");
-  //   • wider gap → 'low' ("possible", for review).
-  // Two+ candidates with no name signal → refuse (the uniqueness guard above).
-  if (sameAmount.length !== 1) return null;
-  const gap = daysApart(order.order_at, sameAmount[0].txn_at);
-  if (gap <= 2 / 24 && hasSimilarMerchantName(order, sameAmount[0])) {
-    return { txnId: sameAmount[0].id, confidence: "high" };
+  // An unknown merchant plus a unique, timely amount is a useful proposal.
+  // Only a close spelling match for a distinctive brand can skip review.
+  if (sameAmount.length !== 1 || available.length !== 1) return null;
+  const [candidate] = available;
+  const gap = daysApart(order.order_at, candidate.txn_at);
+  if (gap <= 2 / 24 && hasSimilarMerchantName(order, candidate)) {
+    return { txnId: candidate.id, confidence: "high" };
   }
-  if (gap <= WINDOW_TIGHT_DAYS) return { txnId: sameAmount[0].id, confidence: "high" };
-  return { txnId: sameAmount[0].id, confidence: gap <= 2 ? "medium" : "low" };
+  return { txnId: candidate.id, confidence: gap <= 2 ? "medium" : "low" };
 }
 
 /**

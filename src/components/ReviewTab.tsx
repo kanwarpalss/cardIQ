@@ -18,17 +18,21 @@ type ReviewOrder = {
   review_status: "unmatched" | "pending" | "confirmed" | "rejected"; txn: Txn | null;
 };
 type Status = "pending" | "confirmed" | "rejected";
+type Kind = ReviewOrder["kind"];
+export type ReviewFocus = { id: string; kind: Kind; status: "pending" | "confirmed" };
 const LABELS: Record<string, string> = { swiggy: "Swiggy", zomato: "Zomato", bigbasket: "BigBasket", amazon: "Amazon", blinkit: "Blinkit", shopify: "Shopify", generic: "Online", razorpay: "Razorpay", apple: "Apple", smartbuy: "SmartBuy", ikea: "IKEA" };
 const fmt = (v: number | string | null | undefined) => v == null ? "—" : new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(v));
 const day = (v: string) => new Date(v).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const time = (v: string) => new Date(v).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 const TABS: { key: Status; label: string }[] = [{ key: "pending", label: "Needs review" }, { key: "confirmed", label: "Confirmed" }, { key: "rejected", label: "Rejected" }];
 
-export default function ReviewTab({ onChanged }: { onChanged?: () => void }) {
-  const [status, setStatus] = useState<Status>("pending");
+export default function ReviewTab({ onChanged, focus }: { onChanged?: () => void; focus?: ReviewFocus }) {
+  const [status, setStatus] = useState<Status>(focus?.status ?? "pending");
+  const [kind, setKind] = useState<Kind>(focus?.kind ?? "order");
   const [orders, setOrders] = useState<ReviewOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorDismissed, setErrorDismissed] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -39,12 +43,13 @@ export default function ReviewTab({ onChanged }: { onChanged?: () => void }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [hiddenInvalid, setHiddenInvalid] = useState(0);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [focusedId, setFocusedId] = useState(focus?.id ?? null);
   const request = useRef(0);
   const actionLock = useRef(false);
 
   const load = useCallback(async (s: Status, signal?: AbortSignal) => {
     const version = ++request.current;
-    setLoading(true); setError(null);
+    setLoading(true); setError(null); setErrorDismissed(false);
     try {
       const res = await fetch(`/api/orders/review?status=${s}`, { signal });
       const json = await res.json();
@@ -78,22 +83,22 @@ export default function ReviewTab({ onChanged }: { onChanged?: () => void }) {
     } catch (e) { setActionError(e instanceof Error ? e.message : "Couldn't save. Please retry."); }
     finally { setBusyId(null); actionLock.current = false; }
   }
-  const sources = useMemo(() => [...new Set(orders.map(o => o.source))].sort(), [orders]);
+  const kindOrders = useMemo(() => orders.filter(o => o.kind === kind), [orders, kind]);
+  const sources = useMemo(() => [...new Set(kindOrders.map(o => o.source))].sort(), [kindOrders]);
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase().replace(/[,₹]/g, "");
-    return orders.filter(o => (source === "all" || o.source === source) && (!q ||
+    return kindOrders.filter(o => (!focusedId || o.id === focusedId) && (source === "all" || o.source === source) && (!q ||
       `${o.merchant_name ?? ""} ${o.source} ${o.order_ref ?? ""} ${o.total_amount ?? ""} ${o.txn?.card_last4 ?? ""} ${o.txn?.merchant ?? ""} ${o.items.map(i => i.name).join(" ")}`.toLowerCase().replace(/[,₹]/g, "").includes(q)))
       .sort((a, b) => sort === "amount" ? Number(b.total_amount ?? 0) - Number(a.total_amount ?? 0) : (sort === "oldest" ? 1 : -1) * (Date.parse(a.order_at) - Date.parse(b.order_at)));
-  }, [orders, search, source, sort]);
+  }, [kindOrders, focusedId, search, source, sort]);
   const pages = Math.max(1, Math.ceil(shown.length / 10));
   const visiblePage = Math.min(page, pages);
-  useEffect(() => { setPage(1); }, [search, status, source, sort]);
-  function switchStatus(s: Status) { if (busyId) return; setStatus(s); setSearch(""); setSource("all"); setNotice(null); setActionError(null); }
+  useEffect(() => { setPage(1); }, [search, status, kind, source, sort]);
+  function switchStatus(s: Status) { if (busyId) return; setStatus(s); setSearch(""); setSource("all"); setFocusedId(null); setNotice(null); setActionError(null); }
 
   return <div className="max-w-5xl mx-auto px-4 lg:px-8 py-6 space-y-4">
     <header className="flex justify-between items-start gap-3">
-      <div><p className="text-2xs uppercase tracking-widest text-emerald mb-1">A little clarity</p>
-        <h1 className="font-serif text-3xl text-gold tracking-tight">Review matches</h1>
+      <div><h1 className="font-serif text-3xl text-gold tracking-tight">Review matches</h1>
         <p className="text-sm text-mist/60 mt-1">Only the uncertain links need your eye. Clear matches take care of themselves.</p></div>
       <button className="shrink-0 min-h-10 px-3 text-xs border border-rim rounded-xl text-mist/70 hover:border-gold/40 disabled:opacity-40" disabled={loading || !!busyId} onClick={() => void load(status)}>Refresh</button>
     </header>
@@ -101,12 +106,26 @@ export default function ReviewTab({ onChanged }: { onChanged?: () => void }) {
     <div className="flex gap-1 rounded-xl bg-raised/60 p-1 border border-rim" role="group" aria-label="Review status">
       {TABS.map(t => <button key={t.key} disabled={!!busyId} aria-pressed={status === t.key} onClick={() => switchStatus(t.key)} className={`flex-1 sm:flex-none min-h-10 px-2 sm:px-3 rounded-lg text-2xs sm:text-xs whitespace-nowrap font-medium transition-colors disabled:opacity-50 ${status === t.key ? "bg-surface shadow-sm text-gold" : "text-mist/55 hover:text-mist"}`}>{t.label}{status === t.key && !loading ? ` · ${orders.length}` : ""}</button>)}
     </div>
+    <div className="view-switch" role="group" aria-label="Type of match">
+      {([["order", "Purchases"], ["refund", "Refunds"]] as const).map(([value, label]) =>
+        <button key={value} type="button" disabled={!!busyId} aria-pressed={kind === value}
+          onClick={() => { setKind(value); setSource("all"); setSearch(""); setFocusedId(null); setActionError(null); }}>
+          {label}{!loading && !error ? ` · ${orders.filter(order => order.kind === value).length}` : ""}
+        </button>)}
+    </div>
     <div aria-live="polite">{notice && <p className="text-xs text-emerald">{notice}</p>}</div>
-    {actionError && <div role="alert" className="rounded-xl border border-ruby/30 bg-ruby/5 p-3 text-sm text-ruby">{actionError}</div>}
+    {actionError && <div role="alert" className="rounded-xl border border-ruby/30 bg-ruby/5 p-3 text-sm text-ruby">{actionError}
+      <button type="button" className="underline min-h-10 px-2" onClick={() => setActionError(null)}>Dismiss</button>
+    </div>}
     {hiddenInvalid > 0 && !loading && <p className="text-xs text-amber">{hiddenInvalid} stale or conflicting link{hiddenInvalid === 1 ? " is" : "s are"} excluded from decisions. The orders remain in Orders.</p>}
-    {error ? <div role="alert" className="rounded-xl border border-ruby/30 p-4 text-sm text-ruby">{error} <button className="underline min-h-10 px-2" onClick={() => void load(status)}>Retry</button></div>
+    {error ? (errorDismissed ? null : <div role="alert" className="rounded-xl border border-ruby/30 p-4 text-sm text-ruby">{error}
+      <button type="button" className="underline min-h-10 px-2" onClick={() => void load(status)}>Retry</button>
+      <button type="button" className="underline min-h-10 px-2" onClick={() => setErrorDismissed(true)}>Dismiss</button>
+    </div>)
       : loading ? <div className="py-16 text-center text-sm text-mist/55" role="status">Loading matches…</div>
-      : orders.length === 0 ? <div className="rounded-2xl border border-rim bg-surface p-8 text-center"><span className="text-emerald text-2xl" aria-hidden="true">✓</span><p className="mt-2 text-sm text-mist/70">{status === "pending" ? "You're all caught up. No uncertain card matches need a decision." : status === "confirmed" ? "No confirmed matches yet." : "No rejected matches."}</p><p className="text-xs text-mist/50 mt-2">Orders without a card match and likely voucher payments are in Orders.</p></div>
+      : kindOrders.length === 0 ? <p className="rounded-2xl border border-rim bg-surface p-8 text-center text-sm text-mist/70">
+        {status === "pending" ? `No ${kind === "order" ? "purchase" : "refund"} matches need a decision.` : status === "confirmed" ? "No confirmed matches yet." : "No rejected matches."}
+      </p>
       : <>
         <div className="flex flex-wrap gap-2">
           <input aria-label="Search review matches" value={search} onChange={e => setSearch(e.target.value)} placeholder="Merchant, amount, card or item…" className="flex-1 min-w-0 min-h-11 bg-surface border border-rim rounded-xl px-3 text-base sm:text-sm text-mist placeholder:text-mist/40 outline-none focus:border-gold/50" />
@@ -116,7 +135,7 @@ export default function ReviewTab({ onChanged }: { onChanged?: () => void }) {
           <select aria-label="Sort review matches" value={sort} onChange={e => setSort(e.target.value)} className="min-w-0 min-h-11 bg-surface border border-rim rounded-xl px-2 text-xs text-mist/75"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="amount">Largest amounts</option></select>
           </div>
         </div>
-        {shown.length !== orders.length && <p className="text-xs text-mist/55">{shown.length} of {orders.length} matches <button className="underline ml-2 min-h-9" onClick={() => { setSearch(""); setSource("all"); }}>Clear filters</button></p>}
+        {(focusedId || shown.length !== kindOrders.length) && <p className="text-xs text-mist/55">{shown.length} of {kindOrders.length} matches <button className="underline ml-2 min-h-9" onClick={() => { setSearch(""); setSource("all"); setFocusedId(null); }}>{focusedId ? "Show all matches" : "Clear filters"}</button></p>}
         {shown.length === 0 && <p className="py-8 text-center text-sm text-mist/60">No matches. Try another merchant, amount or source.</p>}
         <div className="space-y-3">{shown.slice((visiblePage - 1) * 10, visiblePage * 10).map(o => {
           const label = LABELS[o.source] ?? o.source;
@@ -141,6 +160,6 @@ export default function ReviewTab({ onChanged }: { onChanged?: () => void }) {
         })}</div>
         {pages > 1 && <nav className="list-pagination" aria-label="Review pages"><span>{(visiblePage - 1) * 10 + 1}–{Math.min(visiblePage * 10, shown.length)} of {shown.length}</span><button aria-label="Previous review page" disabled={visiblePage <= 1} onClick={() => { setPage(visiblePage - 1); window.scrollTo({ top: 0, behavior: "instant" }); }}>←</button><span>{visiblePage}/{pages}</span><button aria-label="Next review page" disabled={visiblePage >= pages} onClick={() => { setPage(visiblePage + 1); window.scrollTo({ top: 0, behavior: "instant" }); }}>→</button></nav>}
       </>}
-    <details className="text-xs text-mist/55 border-t border-wire pt-3"><summary className="cursor-pointer min-h-10">What gets matched automatically?</summary><p className="pb-3 leading-relaxed">A unique charge with the right amount and payment type can be confirmed automatically when its merchant and timing agree. Very similar names qualify within two hours; known billing families can allow delivery delays. Unrelated names only qualify within five minutes. Competing matches stay for review. Voucher predictions are labelled likely in Orders; they never replace a full card payment.</p></details>
+    <details className="text-xs text-mist/55 border-t border-wire pt-3"><summary className="cursor-pointer min-h-10">What gets matched automatically?</summary><p className="pb-3 leading-relaxed">A unique card transaction can be confirmed when the amount, merchant and timing agree. Very similar merchant names can qualify within two hours. Unrecognised names and competing charges need your decision. Refunds are reviewed separately from purchases.</p></details>
   </div>;
 }

@@ -83,15 +83,15 @@ function reviewOrders(count: number) {
 }
 const review=()=>{hooks.cursor=0;return ReviewTab({});};
 it.each([0,1,10,11,21])("bounds review queue rendering for %s matches", count => {
-  hooks.values[1]=reviewOrders(count);hooks.values[2]=false;
+  hooks.values[2]=reviewOrders(count);hooks.values[3]=false;
   const output=text(review());
   if(count>0) expect(output).toContain("Synthetic merchant 001");
   if(count>10) {expect(output).not.toContain("Synthetic merchant 011");expect(label(review(),"Next review page")).toBeDefined();}
   if(count<=10) expect(label(review(),"Next review page")).toBeUndefined();
 });
 it("review final-page shrinking never shows an empty page of surviving matches", () => {
-  hooks.values[1]=reviewOrders(21);hooks.values[2]=false;hooks.values[6]=3;
+  hooks.values[2]=reviewOrders(21);hooks.values[3]=false;hooks.values[8]=3;
   expect(text(review())).toContain("Synthetic merchant 021");
-  hooks.values[1]=reviewOrders(10);
+  hooks.values[2]=reviewOrders(10);
   expect(text(review())).toContain("Synthetic merchant 001");
 });

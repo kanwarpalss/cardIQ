@@ -208,10 +208,13 @@ export default function AutoSync({ onSynced }: { onSynced?: () => void }) {
       </div>
       <p className="text-xs opacity-90">{phase.text}</p>
       <div className="flex gap-2 mt-2">
-        <button onClick={() => doSync(undefined, true)}
+        {phase.reauth ? <a href="/auth/start"
+          className="inline-flex items-center px-3 py-1.5 rounded-lg border border-ruby/40 text-xs hover:bg-ruby/15 transition-all">
+          Reconnect Gmail
+        </a> : <button onClick={() => doSync(undefined, true)}
           className="px-3 py-1.5 rounded-lg border border-ruby/40 text-xs hover:bg-ruby/15 transition-all">
           Retry
-        </button>
+        </button>}
         <button onClick={() => setPhase({ kind: "idle" })}
           className="px-3 py-1.5 rounded-lg border border-rim text-xs text-mist/70 hover:bg-hover transition-all">
           Dismiss

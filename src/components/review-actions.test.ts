@@ -15,12 +15,12 @@ function nodes(value:unknown):Node[]{if(Array.isArray(value))return value.flatMa
 const render=()=>{hooks.cursor=0;hooks.refCursor=0;return ReviewTab({});};
 const button=(name:string)=>nodes(render()).find(n=>n.type==="button"&&n.props.children===name)!;
 const seed={id:"synthetic-order",source:"generic",kind:"order",merchant_name:"Synthetic merchant",order_ref:null,total_amount:100,order_at:"2026-11-01T12:00:00Z",items:[],review_status:"pending",match_confidence:"medium",txn:{id:"t",amount_inr:100,merchant:"Synthetic",txn_at:"2026-11-01T12:00:00Z",card_last4:"1234"}};
-beforeEach(()=>{hooks.values=[];hooks.refs=[];hooks.values[1]=[seed];hooks.values[2]=false;vi.clearAllMocks();});
+beforeEach(()=>{hooks.values=[];hooks.refs=[];hooks.values[2]=[seed];hooks.values[3]=false;vi.clearAllMocks();});
 it("a failed save leaves the match visible and shows a retryable error",async()=>{
   vi.stubGlobal("fetch",vi.fn(async()=>({ok:false,status:500,json:async()=>({})})));
   (button("Approve").props.onClick as ()=>void)();
-  await vi.waitFor(()=>expect(hooks.values[4]).toBeNull());
-  expect(hooks.values[1]).toEqual([seed]);expect(hooks.values[10]).toContain("Couldn't save");
+  await vi.waitFor(()=>expect(hooks.values[6]).toBeNull());
+  expect(hooks.values[2]).toEqual([seed]);expect(hooks.values[12]).toContain("Couldn't save");
   vi.unstubAllGlobals();
 });
 it("double clicks submit only once and success refreshes both ledgers",async()=>{
@@ -28,7 +28,7 @@ it("double clicks submit only once and success refreshes both ledgers",async()=>
   const fetch=vi.fn(()=>new Promise(resolve=>{finish=resolve;}));vi.stubGlobal("fetch",fetch);
   const click=button("Approve").props.onClick as ()=>void;click();click();expect(fetch).toHaveBeenCalledTimes(1);
   finish!({ok:true,json:async()=>({ok:true})});
-  await vi.waitFor(()=>expect(hooks.values[4]).toBeNull());
-  expect(hooks.values[1]).toEqual([]);expect(refresh.orders).toHaveBeenCalledTimes(1);expect(refresh.transactions).toHaveBeenCalledTimes(1);
+  await vi.waitFor(()=>expect(hooks.values[6]).toBeNull());
+  expect(hooks.values[2]).toEqual([]);expect(refresh.orders).toHaveBeenCalledTimes(1);expect(refresh.transactions).toHaveBeenCalledTimes(1);
   vi.unstubAllGlobals();
 });

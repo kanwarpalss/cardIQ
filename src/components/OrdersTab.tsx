@@ -263,7 +263,7 @@ function PaymentDetail({ o }: { o: Order }) {
   return <span>Not linked to a card charge{o.review_status === "pending" ? " (pending review)" : ""}</span>;
 }
 
-export default function OrdersTab() {
+export default function OrdersTab({ onReview }: { onReview?: (focus: import("./ReviewTab").ReviewFocus) => void } = {}) {
   const { data: ordersData, loading, error: fetchError } = useOrdersAll();
   const orders = useMemo(() => (ordersData?.orders as Order[]) ?? [], [ordersData]);
   const error =
@@ -549,6 +549,11 @@ export default function OrdersTab() {
                         <div className="flex flex-wrap gap-x-6 gap-y-1 text-2xs text-mist/50">
                           {o.order_ref && <span>Order #{o.order_ref}</span>}
                           <PaymentDetail o={o} />
+                          {onReview && o.txn && !isDuplicate(o) && (o.review_status === "pending" || o.review_status === "confirmed") &&
+                            <button type="button" className="min-h-10 text-xs text-gold underline" onClick={() =>
+                              onReview({ id: o.id, kind: o.kind, status: o.review_status === "pending" ? "pending" : "confirmed" })}>
+                              Review link
+                            </button>}
                         </div>
                         {o.kind === "order" && !isDuplicate(o) && <VerifyPayment order={o} onSaved={() => { void Promise.allSettled([refreshOrdersAll(), refreshTransactionsAll()]); }} />}
                       </div>

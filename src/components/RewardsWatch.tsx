@@ -1,10 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { RewardAlert, RewardsReport } from "@/lib/rewards/types";
+import type { NoticeDecision, RewardNotice } from "@/lib/rewards/alert-decisions";
 import { expiryDays } from "@/lib/rewards/dates";
 
-type WatchData = { report: RewardsReport; health: { ok: boolean; text: string } };
+type WatchData = {
+  report: RewardsReport;
+  health: { ok: boolean; text: string };
+  notices: RewardNotice[];
+  decisionsAvailable: boolean;
+};
+type SetDecision = (notice: RewardNotice, decision: NoticeDecision | null) => void;
+const link = "min-h-9 inline-flex items-center px-1 text-xs text-gold underline disabled:opacity-50";
+const deliveryKey = "cardiq-rewards:browser-muted";
 
 export function alertNotificationKey(alert: RewardAlert, now: Date): string {
   const d = alert.on ? expiryDays(alert.on, now) : null;
@@ -12,29 +21,42 @@ export function alertNotificationKey(alert: RewardAlert, now: Date): string {
   return `${alert.id}:${threshold}`;
 }
 
-export function RewardsWatchView({ data, expanded = false }: { data: WatchData; expanded?: boolean }) {
+export function RewardsWatchView({ data, expanded = false, onDecision, busy, saveError, onDismissError }: {
+  data: WatchData; expanded?: boolean; onDecision?: SetDecision; busy?: boolean;
+  saveError?: string | null; onDismissError?: () => void;
+}) {
   const { report, health } = data;
-  const urgent = report.alerts.filter((a) => a.severity === "urgent").length;
-  const visible = report.alerts.slice(0, 3);
+  const open = data.notices.filter(row => !row.decision);
+  const closed = data.notices.filter(row => row.decision);
+  const urgent = open.filter(row => row.alert.severity === "urgent").length;
+  const renderRow = (notice: RewardNotice) => <AlertRow key={notice.key} notice={notice} busy={busy}
+    onDecision={data.decisionsAvailable ? onDecision : undefined} />;
+  if (!expanded && open.length === 0 && !saveError) return null;
   return (
     <section aria-label="Automatic rewards updates" className="mx-4 sm:mx-6 mt-4 rounded-xl border border-amber/30 bg-surface px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <span className={health.ok ? "text-mist/65" : "text-amber"}>{health.text}</span>
-        <span className="text-xs text-mist/55">{urgent > 0 ? `${urgent} urgent · ` : ""}{report.alerts.length} alerts · daily updates</span>
+        <span className="text-mist/85 font-medium">Rewards alerts</span>
+        <span className="text-xs text-mist/65">{urgent > 0 ? `${urgent} urgent · ` : ""}{open.length} open</span>
       </div>
-      {report.alerts[0] && !expanded ? <p className="mt-1 break-words text-amber">{report.alerts[0].title}</p> : null}
+      {saveError && <p role="alert" className="mt-2 text-xs text-ruby">{saveError}
+        <button type="button" className={link} onClick={onDismissError}>Dismiss error</button>
+      </p>}
+      {open[0] && !expanded ? <div className="mt-2">{renderRow(open[0])}</div> : null}
       <details className="mt-2" open={expanded || undefined}>
-        <summary className="cursor-pointer text-xs text-gold">Rewards alerts and source coverage</summary>
-        <p className="mt-2 text-xs text-mist/55">Email balances are dated snapshots. Missing expiry and unconfirmed voucher usage remain unknown.</p>
+        <summary className="cursor-pointer text-xs text-gold">{expanded ? "Alerts and source coverage" : "More alerts and options"}</summary>
         <div className="mt-3 space-y-3">
-          {visible.map((a) => <AlertRow key={a.id} alert={a} />)}
-          {report.alerts.length > 3 ? <details><summary className="cursor-pointer text-xs text-gold">All {report.alerts.length} alerts</summary>
-            <div className="mt-3 space-y-3">{report.alerts.slice(3).map((a) => <AlertRow key={a.id} alert={a} />)}</div>
-          </details> : null}
+          {open.slice(expanded ? 0 : 1).map(renderRow)}
+          {open.length === 0 && <p className="text-xs text-mist/65">No alerts need your attention.</p>}
+          {!data.decisionsAvailable && <p className="text-xs text-amber">Saving alert decisions is temporarily unavailable.</p>}
+          {closed.length > 0 && <details className="text-xs text-mist/65">
+            <summary className="cursor-pointer">Closed alerts ({closed.length})</summary>
+            <div className="mt-3 space-y-3">{closed.map(renderRow)}</div>
+          </details>}
         </div>
         <details className="mt-3 text-xs text-mist/65"><summary className="cursor-pointer">Last checks and coverage</summary>
+          <p className={health.ok ? "mt-2" : "mt-2 text-amber"}>{health.text}</p>
           <p className="mt-2 break-words">{report.summary}</p>
-          {report.errors.map((e, i) => <p key={i} className="mt-1 break-words text-amber">{e}</p>)}
+          <p className="mt-2">Email balances are dated snapshots. Missing expiry and unconfirmed voucher usage remain unknown.</p>
           <div className="mt-3 space-y-2">{report.coverage.map((c, i) => <p key={`${c.name}:${i}`} className="break-words">
             <strong>{c.name}</strong> · as of {c.as_of ?? "unknown"}<br />{c.message}
           </p>)}</div>
@@ -50,58 +72,126 @@ export function RewardsWatchView({ data, expanded = false }: { data: WatchData; 
   );
 }
 
-function AlertRow({ alert }: { alert: RewardAlert }) {
+function AlertRow({ notice, onDecision, busy }: { notice: RewardNotice; onDecision?: SetDecision; busy?: boolean }) {
+  const { alert, decision } = notice;
   return <div className="border-l-2 border-amber/50 pl-3">
-    <p className="break-words text-mist/90"><span className="mr-2 text-xs uppercase text-amber">{alert.severity}</span>{alert.title}</p>
+    <p className="break-words text-mist/90"><span className="mr-2 text-xs capitalize text-amber">{decision ?? alert.severity}</span>{alert.title}</p>
     <p className="mt-0.5 break-words text-xs text-mist/60">{alert.detail}</p>
-    {alert.url ? <a className="text-xs text-gold underline" target="_blank" rel="noopener noreferrer" href={alert.url}>Source</a> : null}
+    <div className="flex flex-wrap items-center gap-x-3">
+      {alert.url && <a className={link} target="_blank" rel="noopener noreferrer" href={alert.url}>Open source</a>}
+      {onDecision && (decision
+        ? <button type="button" className={link} disabled={busy} onClick={() => onDecision(notice, null)}>Reopen</button>
+        : <>
+          <button type="button" className={link} disabled={busy} onClick={() => onDecision(notice, "resolved")}>Mark resolved</button>
+          <button type="button" className={link} disabled={busy} onClick={() => onDecision(notice, "dismissed")}>Dismiss</button>
+        </>)}
+    </div>
   </div>;
 }
 
-export default function RewardsWatch({ expanded = false }: { expanded?: boolean }) {
+export default function RewardsWatch({ expanded = false, onOpen }: { expanded?: boolean; onOpen?: () => void }) {
   const [data, setData] = useState<WatchData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [hiddenError, setHiddenError] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [muted, setMuted] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission | null>(null);
+  const generation = useRef(0);
+  const saving = useRef(false);
+  const browserNotices = useRef(new Map<string, Notification>());
+  const openRewards = useRef(onOpen);
+  useEffect(() => { openRewards.current = onOpen; }, [onOpen]);
+
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    if (saving.current || document.visibilityState === "hidden") return;
+    const version = ++generation.current;
+    try {
+      const res = await fetch("/api/rewards/automation", { cache: "no-store", signal });
+      if (res.status === 401) return;
+      if (!res.ok) throw new Error("Rewards updates could not be checked. Please retry.");
+      const next = await res.json() as WatchData;
+      if (!signal?.aborted && version === generation.current) {
+        setData(next); setError(null); setHiddenError(false);
+      }
+    } catch (e) {
+      if (!signal?.aborted && version === generation.current) setError((e as Error).message);
+    }
+  }, []);
+
   useEffect(() => {
-    let active = true;
     const abort = new AbortController();
     if ("Notification" in window) setPermission(Notification.permission);
-    const refresh = async () => {
-      if (document.visibilityState === "hidden") return;
-      try {
-        const res = await fetch("/api/rewards/automation", { cache: "no-store", signal: abort.signal });
-        if (res.status === 401) return;
-        if (!res.ok) throw new Error("Rewards updates could not be checked. Source freshness is unknown.");
-        const next = await res.json() as WatchData;
-        if (!active) return;
-        setData(next); setError(null);
-        if ("Notification" in window && Notification.permission === "granted") {
-          const now = new Date();
-          for (const a of next.report.alerts.filter((a) => a.severity === "urgent").slice(0, 3)) {
-            const key = `cardiq-rewards:${alertNotificationKey(a, now)}`;
-            try {
-              if (localStorage.getItem(key)) continue;
-              new Notification("cardIQ rewards alert", { body: a.title, tag: a.id });
-              localStorage.setItem(key, now.toISOString());
-            } catch { /* Optional browser delivery; persistent in-app alerts remain visible. */ }
-          }
-        }
-      } catch (e) { if (active && !abort.signal.aborted) setError((e as Error).message); }
-    };
-    const onVisible = () => { void refresh(); };
-    void refresh();
+    try { setMuted(localStorage.getItem(deliveryKey) === "1"); } catch { /* browser storage unavailable */ }
+    const onVisible = () => { void refresh(abort.signal); };
+    onVisible();
     const timer = window.setInterval(onVisible, 60000);
     window.addEventListener("focus", onVisible);
     document.addEventListener("visibilitychange", onVisible);
-    return () => { active = false; abort.abort(); window.clearInterval(timer);
+    return () => { abort.abort(); window.clearInterval(timer);
       window.removeEventListener("focus", onVisible); document.removeEventListener("visibilitychange", onVisible); };
-  }, []);
+  }, [refresh]);
+
+  useEffect(() => {
+    const open = (data?.notices ?? []).filter(row => !row.decision && row.alert.severity === "urgent").slice(0, 3);
+    const displayed = browserNotices.current;
+    for (const [key, notification] of displayed) {
+      if (muted || !open.some(row => row.key === key)) { notification.close(); displayed.delete(key); }
+    }
+    if (muted || permission !== "granted" || !data?.decisionsAvailable) return;
+    const now = new Date();
+    for (const row of open) {
+      const key = `cardiq-rewards:${row.key}:${alertNotificationKey(row.alert, now)}`;
+      try {
+        if (localStorage.getItem(key)) continue;
+        const note = new Notification("cardIQ rewards alert", { body: row.alert.title, tag: row.key });
+        note.onclick = () => { window.focus(); openRewards.current?.(); note.close(); };
+        displayed.get(row.key)?.close();
+        displayed.set(row.key, note);
+        localStorage.setItem(key, now.toISOString());
+      } catch { /* Optional browser delivery; the in-app alert remains available. */ }
+    }
+  }, [data, muted, permission]);
+
+  async function decide(notice: RewardNotice, decision: NoticeDecision | null) {
+    if (saving.current) return;
+    saving.current = true; generation.current++;
+    setBusy(true); setSaveError(null);
+    try {
+      const res = await fetch("/api/rewards/automation", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: notice.key, decision }),
+      });
+      if (!res.ok) throw new Error();
+      setData(previous => previous && ({
+        ...previous, notices: previous.notices.map(row => row.key === notice.key ? { ...row, decision } : row),
+      }));
+    } catch {
+      setSaveError("Couldn't save this alert action. Please retry.");
+    } finally { saving.current = false; setBusy(false); }
+  }
+
+  function toggleDelivery() {
+    const next = !muted;
+    setMuted(next);
+    try { localStorage.setItem(deliveryKey, next ? "1" : "0"); } catch { /* session preference still applies */ }
+  }
 
   return <>
-    {data ? <RewardsWatchView data={data} expanded={expanded} /> : null}
-    {error ? <p role="status" className="mx-4 sm:mx-6 mt-3 rounded-xl border border-amber/30 px-4 py-2 text-xs text-amber">{error}</p> : null}
-    {expanded && permission === "default" ? <button className="mx-4 sm:mx-6 mt-2 text-xs text-gold underline" onClick={async () => {
+    {data ? <RewardsWatchView data={data} expanded={expanded} onDecision={(notice, decision) => void decide(notice, decision)}
+      busy={busy} saveError={saveError} onDismissError={() => setSaveError(null)} /> : null}
+    {error && !hiddenError && <div role="alert" className="mx-4 sm:mx-6 mt-3 rounded-xl border border-amber/30 px-4 py-2 text-xs text-amber">
+      <p>{error}</p>
+      <div className="flex flex-wrap gap-3">
+        <button type="button" className={link} onClick={() => void refresh()}>Retry</button>
+        <button type="button" className={link} onClick={() => setHiddenError(true)}>Dismiss</button>
+      </div>
+    </div>}
+    {expanded && permission === "default" ? <button className={`mx-4 sm:mx-6 ${link}`} onClick={async () => {
       setPermission(await Notification.requestPermission());
     }}>Enable browser alerts while cardIQ is open</button> : null}
+    {expanded && permission === "granted" && <button type="button" className={`mx-4 sm:mx-6 ${link}`} onClick={toggleDelivery}>
+      {muted ? "Resume browser alerts" : "Pause browser alerts"}
+    </button>}
   </>;
 }

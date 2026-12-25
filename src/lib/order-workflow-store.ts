@@ -3,13 +3,19 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { planOrderWorkflow, WORKFLOW_ORDER_COLUMNS, WORKFLOW_VOUCHER_COLUMNS, type WorkflowOrder, type WorkflowVoucher } from "./order-workflow";
 import type { TxnLite } from "./order-match";
+import { isMissingColumnError } from "./supabase/errors";
 
 /** Always read all pages, in stable order, and fail closed on any read error. */
-async function rows(client: SupabaseClient, userId: string, table: string, columns: string) {
+async function rows(client: SupabaseClient, userId: string, table: string, columns: string): Promise<Record<string, unknown>[]> {
   const result: Record<string, unknown>[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await client.from(table).select(columns).eq("user_id", userId).order("id").range(from, from + 999);
-    if (error) throw new Error(`Couldn't read ${table}: ${error.message}`);
+    if (error) {
+      if (from === 0 && table === "orders" && columns.includes("match_reviewed_at") && isMissingColumnError(error, "match_reviewed_at")) {
+        return rows(client, userId, table, WORKFLOW_ORDER_COLUMNS);
+      }
+      throw new Error(`Couldn't read ${table}: ${error.message}`);
+    }
     result.push(...(data as unknown as Record<string, unknown>[] ?? []));
     if ((data?.length ?? 0) < 1000) return result;
   }
@@ -17,7 +23,7 @@ async function rows(client: SupabaseClient, userId: string, table: string, colum
 const number = (v: unknown) => v == null ? null : Number(v);
 export async function readOrderWorkflow(client: SupabaseClient, userId: string) {
   const [orderRows, voucherRows, txnRows] = await Promise.all([
-    rows(client, userId, "orders", WORKFLOW_ORDER_COLUMNS),
+    rows(client, userId, "orders", WORKFLOW_ORDER_COLUMNS + ",match_reviewed_at"),
     rows(client, userId, "vouchers", WORKFLOW_VOUCHER_COLUMNS),
     rows(client, userId, "transactions", "id,amount_inr,txn_at,merchant,txn_type"),
   ]);

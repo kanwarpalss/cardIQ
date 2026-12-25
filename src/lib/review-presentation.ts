@@ -8,8 +8,8 @@ export function reviewGap(a: string, b: string) {
   return h < 24 ? `${h}h${m ? ` ${m}m` : ""} apart` : `${Math.floor(h / 24)}d${h % 24 ? ` ${h % 24}h` : ""} apart`;
 }
 export function reviewReason(order: OrderLite & { match_confidence: string | null }, txn: TxnLite) {
-  if (order.match_confidence === "low") return "Weak or competing signals — compare the details";
   if (!hasOrderTxnAffinity(order, txn) && !hasSimilarMerchantName(order, txn)) return "Merchant names differ";
+  if (order.match_confidence === "low") return "Another receipt or card transaction may match";
   if (Math.abs(Date.parse(order.order_at) - Date.parse(txn.txn_at)) > 2 * 86400000) return "The receipt and charge are several days apart";
   return order.match_confidence === "high" ? "Amount, merchant and timing align" : "Check the proposed payment link";
 }

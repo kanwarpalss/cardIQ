@@ -22,9 +22,9 @@ afterEach(() => vi.useRealTimers());
 it.each([1_799_999,1_800_000,1_800_001])("never turns recorded spend %s into retention qualification or a reward estimate", amount => {
   fixture.transactions=[txn(amount)];
   const html=home();
-  expect(html).toContain('aria-label="Infinia retention condition"');
-  expect(plain(html)).toContain("₹18 lakh card spend / financial year");
-  expect(plain(html)).toContain("₹50 lakh relationship value");
+  expect(html).not.toContain('aria-label="Infinia retention condition"');
+  expect(plain(html)).toContain("Card year spend");
+  expect(plain(html)).not.toMatch(/₹18 lakh|₹50 lakh/);
   expect(plain(html)).not.toMatch(/base-rate estimate|milestones reached|\d+% of|₹[\d,]+ to go/);
   expect(html).not.toContain('role="progressbar"');
 });
@@ -44,7 +44,7 @@ it("shows gross purchases separately from refunds, and excludes future or malfor
 });
 it.each(["2026-03-31T18:29:59.999Z","2026-03-31T18:30:00.000Z"])("keeps the reference fixed to Apr–Mar regardless of saved anniversary or date %s", instant => {
   vi.setSystemTime(new Date(instant));
-  const text=plain(home());
+  const text=plain(renderToStaticMarkup(createElement(CardRetentionNote)));
   expect(text).toContain("1 April–31 March · primary + add-ons");
   expect(text).not.toMatch(/1 Jan|custom start|anniversary/);
 });
@@ -67,5 +67,5 @@ it("removes Cards' assumed milestone tracker and spending-year editor while reta
 it("keeps source and qualification limits inside a closed disclosure, outside interactive wallet buttons", () => {
   const html=renderToStaticMarkup(createElement(CardRetentionNote));
   expect(html).toContain("mitc-in-english.pdf#page=18");expect(html).not.toContain("<details open");
-  expect(plain(html)).toContain("does not claim that retention is met");
+  expect(plain(html)).toContain("HDFC determines qualifying spend");
 });

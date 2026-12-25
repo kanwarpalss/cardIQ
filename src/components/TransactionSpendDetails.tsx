@@ -1,5 +1,6 @@
 import type { GroupedVoucherSpendDetail } from "@/lib/spend-details";
 import type { OrderRow } from "./TransactionsTable";
+import { isConfirmedPurchase } from "@/lib/review-queue";
 
 interface Props {
   transactionId: string;
@@ -50,9 +51,10 @@ function ConfidenceChip({
 
 export default function TransactionSpendDetails({
   transactionId,
-  order,
+  order: linkedReceipt,
   voucherGroups,
 }: Props) {
+  const order = linkedReceipt && isConfirmedPurchase(linkedReceipt) ? linkedReceipt : undefined;
   const hasOrderItems = Boolean(order?.items?.length);
   return (
     <tr id={`spend-details-${transactionId}`} className="border-b border-wire bg-ink/40">
@@ -63,7 +65,7 @@ export default function TransactionSpendDetails({
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-2xs uppercase tracking-widest text-gold/70">
                   {SOURCE_LABELS[order.source] ?? order.source}
-                  {order.kind === "refund" ? " refund" : " order"}
+                  {" order"}
                 </span>
                 {order.merchant_name && (
                   <span className="text-xs text-mist/80">{order.merchant_name}</span>

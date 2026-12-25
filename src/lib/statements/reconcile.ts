@@ -3,6 +3,7 @@
 
 import { createHash } from "crypto";
 import type { StatementLine } from "./parse";
+export { REISSUED_CARDS } from "./reissued-cards";
 
 export type DbTxn = {
   id: string;
@@ -58,16 +59,6 @@ const HOW_RANK: Record<Match["how"], number> = { exact: 0, foreign: 0, foreign_i
  */
 export type AccountOf = (last4: string) => string;
 
-/**
- * Reissue chains that never share a statement, so they can't be inferred from one.
- * Citi prints no number; its alerts show 6589 until Jan 2020, 0817 during 2020,
- * then 6016 (240 statement lines pair with alerts under those numbers). HDFC
- * Infinia's alerts move 0204 → 8609 → 5906, with lines pairing across each change.
- */
-export const REISSUED_CARDS: readonly (readonly string[])[] = [
-  ["6589", "0817", "6016"],
-  ["0204", "8609", "5906"],
-];
 const sameNumber: AccountOf = (last4) => last4;
 
 export function matchLines(

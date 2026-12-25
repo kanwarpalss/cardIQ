@@ -11,7 +11,6 @@ import {
   type RewardBalanceRow, type LoyaltyRow,
 } from "@/lib/perks";
 import { CardFace } from "./CardVisual";
-import CardRetentionNote from "./CardRetentionNote";
 import MissingTableNotice from "./MissingTableNotice";
 import { loadDeals } from "@/lib/deals/load";
 import { rankLive, scoreWallet } from "@/lib/deals/status";
@@ -151,8 +150,8 @@ export default function OverviewTab({
       <section className="space-y-3">
         <div className="section-heading">
           <div><h2 className="font-serif text-lg font-semibold text-mist">Your wallet</h2><p className="text-xs text-mist/60 mt-1">Spent this month · select a card to explore</p></div>
-          <button onClick={() => onNavigate("Cards")}
-            className="text-xs text-mist/60 hover:text-gold transition-colors">Manage cards →</button>
+          <button onClick={() => onNavigate("Cards", cards.length ? "year-spend" : undefined)}
+            className="text-xs text-mist/60 hover:text-gold transition-colors">{cards.length ? "Card year spend →" : "Manage cards →"}</button>
         </div>
 
         {cards.length === 0 ? (
@@ -161,7 +160,6 @@ export default function OverviewTab({
             body="Add your first card to see its spending and saved rewards."
             cta="Add a card →" onClick={() => onNavigate("Cards")} />
         ) : (
-          <div className="home-wallet-layout">
             <div className="home-wallet" aria-label="Card spending this month">
               {cards.map(c => {
                 const spec = CARD_REGISTRY[c.product_key];
@@ -172,8 +170,6 @@ export default function OverviewTab({
                 </button>;
               })}
             </div>
-            {cards.some(c => c.product_key === "hdfc_infinia") && <CardRetentionNote />}
-          </div>
         )}
       </section>
 
