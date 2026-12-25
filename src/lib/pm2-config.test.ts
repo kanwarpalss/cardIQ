@@ -11,8 +11,8 @@ const ecosystem = require("../../ecosystem.config.cjs") as {
 const app = (name: string) => ecosystem.apps.find((a) => a.name === name);
 
 describe("Mac mini PM2 configuration", () => {
-  it("has the web app, deal finder and independently retryable rewards updater", () => {
-    expect(ecosystem.apps.map((a) => a.name).sort()).toEqual(["cardiq", "cardiq-deals", "cardiq-rewards"]);
+  it("has the web app, deal finder, charge watch and independently retryable rewards updater", () => {
+    expect(ecosystem.apps.map((a) => a.name).sort()).toEqual(["cardiq", "cardiq-deals", "cardiq-rewards", "cardiq-watch"]);
   });
 
   it("supervises hourly rewards without a cron restart that could interrupt a running scan", () => {
@@ -36,6 +36,14 @@ describe("Mac mini PM2 configuration", () => {
     });
 
     expect(String(app("cardiq")!.script)).not.toMatch(/(?:^|\/)npm$/);
+  });
+
+  it("runs the charge watch daily and saves its report", () => {
+    const watch = app("cardiq-watch")!;
+    expect(watch).toMatchObject({ script: "scripts/charge-watch.ts", autorestart: false, cron_restart: "30 7 * * *" });
+    // Without --write nobody would ever see a finding, or a failure.
+    expect(String(watch.args).split(/\s+/)).toContain("--write");
+    expect(existsSync(join(String(watch.cwd), String(watch.script)))).toBe(true);
   });
 
   it("runs the deal finder once a day for real, without relaunching it after it exits", () => {

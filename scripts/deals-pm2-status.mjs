@@ -16,7 +16,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export const APPS = ["cardiq-deals", "cardiq", "cardiq-rewards"];
+export const APPS = ["cardiq-deals", "cardiq", "cardiq-rewards", "cardiq-watch"];
 
 /** "10 Nov 2026 08:30 IST" for an epoch-ms value. */
 export function fmtIstMs(ms) {

@@ -51,5 +51,20 @@ module.exports = {
         NODE_ENV: "production",
       },
     },
+    // Missing-charge watch (scripts/charge-watch.ts). Same shape as the deal
+    // finder: runs once a day at 07:30, writes its report, exits.
+    {
+      name: "cardiq-watch",
+      cwd: __dirname,
+      script: "scripts/charge-watch.ts",
+      args: "--write",
+      interpreter: "/opt/homebrew/bin/node",
+      interpreter_args: "--import tsx",
+      exec_mode: "fork",
+      instances: 1,
+      autorestart: false,
+      cron_restart: "30 7 * * *",
+      env: { NODE_ENV: "production" },
+    },
   ],
 };

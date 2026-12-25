@@ -21,4 +21,9 @@ describe("format watch catches gaps independently of parsing", () => {
   it("excludes an ordinary HDFC newsletter using the extracted local part", () => {
     expect(findUnrecognizedFormatCandidates([{ ...base, raw_from: "HDFC <information@hdfcbank.bank.in>", raw_subject: "A privilege update", raw_body: "Your credit card ending 3034" }], known, banks)).toHaveLength(0);
   });
+  it("ignores the card-added-to-a-phone notice, but not a real charge that mentions Apple Pay", () => {
+    const notice = { ...base, raw_subject: "Your Axis Bank Credit Card is ready for Apple Pay", raw_body: "Credit Card ending in 3034 is ready for Apple Pay" };
+    expect(findUnrecognizedFormatCandidates([notice], known, banks)).toHaveLength(0);
+    expect(findUnrecognizedFormatCandidates([{ ...base, raw_subject: "Payment made with Apple Pay", raw_body: "Credit Card ending in 3034 used for Rs. 500" }], known, banks)).toHaveLength(1);
+  });
 });

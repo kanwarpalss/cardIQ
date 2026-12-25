@@ -50,17 +50,20 @@ export async function runMailboxWatch(
   source: MailSource,
   knownLast4s: Set<string>,
   bankDomains: readonly string[],
+  windowDays: number = MAILBOX_WINDOW_DAYS,
 ): Promise<MailboxWatchResult> {
+  // The cap is per normal window, so a longer look back is allowed more mail.
+  const maxFetch = MAX_MAILBOX_FETCH * Math.max(1, Math.ceil(windowDays / MAILBOX_WINDOW_DAYS));
   const problems: string[] = [];
   const rows: SeenRow[] = [];
   try {
-    const ids = await source.search(buildUnlistedSenderQuery(bankDomains, MAILBOX_WINDOW_DAYS));
-    if (ids.length > MAX_MAILBOX_FETCH) {
-      problems.push(`${ids.length} messages matched; checked only the newest ${MAX_MAILBOX_FETCH}`);
+    const ids = await source.search(buildUnlistedSenderQuery(bankDomains, windowDays));
+    if (ids.length > maxFetch) {
+      problems.push(`${ids.length} messages matched; checked only the newest ${maxFetch}`);
     }
     let failed = 0;
     // The window is short, so reading the end of the list is enough to get the newest.
-    for (const id of ids.slice(-MAX_MAILBOX_FETCH)) {
+    for (const id of ids.slice(-maxFetch)) {
       try {
         const m = await source.fetchMessage(id);
         rows.push({

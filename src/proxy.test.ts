@@ -64,28 +64,12 @@ describe("proxy canonical host guard", () => {
     );
   });
 
-  it("keeps the format-watch cron route public — it has no session cookie to check", async () => {
-    // Called by a weekly cloud routine, not a logged-in browser; the route
-    // enforces its own FORMAT_WATCH_SECRET check instead.
-    const request = new NextRequest(
-      "http://localhost:3901/api/gmail/format-watch",
-      { headers: { host: "mac-mini.tail8f99cb.ts.net:3901" } }
-    );
-
-    const response = await proxy(request);
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get("location")).toBeNull();
-    expect(response.headers.get("x-middleware-next")).toBe("1");
-  });
-
-  it("does not exempt a path merely prefixed by the format-watch route", async () => {
-    // Guards against a future startsWith() refactor accidentally widening
-    // the exemption to something like /api/gmail/format-watch-admin.
+  it("gives the retired format-watch address no way past sign-in, even with its old header", async () => {
+    // Its shared secret sat in plain text in a cloud task until Dec 2026.
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://supabase.co";
     const request = new NextRequest(
-      "http://localhost:3901/api/gmail/format-watch-anything-else",
-      { headers: { host: "mac-mini.tail8f99cb.ts.net:3901" } }
+      "http://localhost:3901/api/gmail/format-watch",
+      { headers: { host: "mac-mini.tail8f99cb.ts.net:3901", "x-format-watch-secret": "anything" } }
     );
 
     const response = await proxy(request);
