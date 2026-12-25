@@ -124,3 +124,30 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:hq-screens — generated block, do not hand-edit.
+     Source: AI HQ/Screens.md
+     Propagate: python3 ~/"AI HQ/System/bin/sync-project-rules" -->
+
+## Screens — read before touching anything KP looks at
+
+Page, app window, dashboard, chart or report: these eleven rules apply. Each one
+is a correction KP had to repeat in 2026. This project's own rules win if they differ.
+
+1. **Leave me in control.** Filter, sort and search sit together on every list. Date choices include 1D and a custom range. What KP can see, he can add, edit and delete.
+2. **Lead with what matters, fold the rest.** The key number first and on the left, its change on the right, big movers visible without a click.
+3. **Never bland.** A real theme, tinted cards, colour that means something, a little play.
+4. **Say each thing once.** No total, label or heading repeated on the same screen.
+5. **Same kind of thing, same look.** One style per control across the whole app. Reuse the existing one before making another.
+6. **Hover for the value, click for the story.** Every chart point, bar and row.
+7. **Numbers and labels tell the truth.** Rupees in L and Cr with Indian commas, dollars in K, no needless decimals. Label, unit and period match the data beneath them.
+8. **The phone is a real screen.** At 390 px wide nothing is cut off, nothing scrolls sideways, and buttons are easy to tap.
+9. **Readable at a glance.** Nothing important in grey or in tiny type.
+10. **Errors are one plain line with a button that fixes it,** and they clear once it is fixed.
+11. **Remember where I was.** Tab, filters, dates and scroll survive a reload and the back button.
+
+**Before you call a screen done:** run `python3 ~/"AI HQ/System/bin/screen-check" <url>`,
+fix what it finds, and look at the phone and laptop pictures it saves. Rules 2, 3, 4, 6
+and 10 need your eyes; the script cannot judge them.
+
+<!-- END:hq-screens -->
