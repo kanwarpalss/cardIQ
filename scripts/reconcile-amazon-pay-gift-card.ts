@@ -7,7 +7,7 @@
  *
  * Dry run:
  *   npx tsx scripts/reconcile-amazon-pay-gift-card.ts \
- *     --message-id <gmail-id> --gift-value 5000 --order-ref 525889 \
+ *     --message-id <gmail-id> --gift-value 5000 --order-ref 520007 \
  *     --card-txn-id <transaction-id>
  * Add --apply only after the printed evidence is right.
  */

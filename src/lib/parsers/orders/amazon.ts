@@ -4,9 +4,9 @@
 // order-confirmation emails with amounts. What exists:
 //   • order-update@amazon.in     — "Delivered: “Emwel Dog Food Mat,...”"
 //     (item name in the subject, truncated; NO amount anywhere)
-//   • payments-messages@amazon.in — "Refund on order 404-8063799-7205955"
-//     body: "…your refund for ₹69.42 has been processed for your Order
-//     # 404-8063799-7205955…"
+//   • payments-messages@amazon.in — "Refund on order 404-1234567-7654321"
+//     body: "…your refund for ₹73.58 has been processed for your Order
+//     # 404-1234567-7654321…"
 //
 // Amazon's official Order History CSV is now the source of truth for purchases.
 // Refund emails remain useful evidence; every other Amazon email is ignored.

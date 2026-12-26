@@ -47,7 +47,7 @@ export function isIkeaSender(from: string): boolean {
 // formats A and C.
 const ART_NO = String.raw`\d{3}\.\d{3}\.\d{2}`;
 
-/** Every money token in a string, e.g. "2,990.00" or "-11,041.50". */
+/** Every money token in a string, e.g. "3,090.00" or "-11,466.50". */
 function moneyTokens(s: string): number[] {
   return (s.match(/-?[\d,]+\.\d{2}/g) ?? []).map((m) => parseInrAmount(m));
 }
@@ -65,7 +65,7 @@ function toQty(raw: string): number | undefined {
 /**
  * Tidy an IKEA description into a display name:
  *  - drop trailing discount annotations ("IKEA Family Savings: -200.00",
- *    "NBO Furniture 15%: -1,948.50") that the extractor glues onto the name,
+ *    "NBO Furniture 15%: -2,023.50") that the extractor glues onto the name,
  *  - drop the trailing " AP" pickup-location marker present on every modern row,
  *  - collapse whitespace / decode stray entities.
  */
@@ -74,7 +74,7 @@ function cleanName(raw: string): string {
   // Trailing discount annotation. Anchor on the label keyword right before the
   // colon (Savings / Discount / "<n>%") so a long product description — which
   // never ends in those words — is never swallowed. Two seen forms:
-  //   "IKEA Family Savings: -94.00"   "NBO Furniture 15%: -1,948.50"
+  //   "IKEA Family Savings: -94.00"   "NBO Furniture 15%: -2,023.50"
   s = s.replace(/\s+(?:[A-Za-z]+ ){0,3}(?:Savings|Discount)\s*:\s*-[\d,]+\.\d{2}\s*$/i, "");
   s = s.replace(/\s+[A-Za-z][A-Za-z ]*\d+%\s*:\s*-[\d,]+\.\d{2}\s*$/i, "");
   // Trailing " AP" pickup marker (+ optional 2-letter country code: "AP JP").
@@ -137,7 +137,7 @@ function parseFormatB(text: string): OrderItem[] {
 function parseFormatC(text: string): OrderItem[] {
   const items: OrderItem[] = [];
   // * <qty> <description> <ArtNo> <svc-letter> <price> <total> — prices here
-  // carry no decimals ("11,042").
+  // carry no decimals ("11,467").
   const rowRe = new RegExp(
     `\\*\\s+(\\d+)\\s+(.+?)\\s+${ART_NO}\\s+[A-Z]\\s+([\\d,]+)\\s+([\\d,]+)\\b`,
     "g"

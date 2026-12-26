@@ -1,5 +1,5 @@
 import { validDay, istDay } from "./rewards/dates";
-import { REISSUED_CARDS } from "./statements/reissued-cards";
+import { reissuedCards } from "./private-details";
 
 export type SpendCard = {
   id: string;
@@ -80,7 +80,7 @@ export function spendAccounts(cards: SpendCard[]) {
   const claimed = new Set<string>();
   return cards.flatMap(card => {
     if (claimed.has(card.last4)) return [];
-    const chain = REISSUED_CARDS.find((last4s, index) =>
+    const chain = reissuedCards().find((last4s, index) =>
       (index === 1 ? card.product_key === "hdfc_infinia" : /^citi(?:_|$)/i.test(card.product_key)) &&
       last4s.some(last4 => last4 === card.last4));
     // A registered number belonging to a different product takes precedence.

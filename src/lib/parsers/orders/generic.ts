@@ -26,8 +26,8 @@ const ORDER_REF_RE =
 //
 // Every single-word label MUST be boundary-anchored: an unanchored /paid/
 // matches the "paid" buried inside "PREPAID-DISCOUNT" and then captures the
-// discount line's -₹10 instead of the real total (Pure Home #PHL135542, a
-// ₹7,432 order mis-read as ₹10 — 2026-07-25 fix). \bpaid\b still catches
+// discount line's -₹10 instead of the real total (Pure Home #PHL130008, a
+// ₹7,682 order mis-read as ₹10 — 2026-07-25 fix). \bpaid\b still catches
 // "you paid" / "Paid ₹…" but never a substring of a larger word.
 const TOTAL_LABELS = [
   /amount\s+paid/i,
@@ -118,7 +118,7 @@ function itemsFromSubject(subject: string): OrderItem[] {
 
 function extractTotal(text: string): number | undefined {
   // Payment-rail phrasing where the amount PRECEDES the keyword:
-  // "Rs. 470 paid to Cosmo via PayEazy", "₹310 has been made". The label loop
+  // "Rs. 520 paid to Cosmo via PayEazy", "₹330 has been made". The label loop
   // below only finds "<label> … <amount>", so catch this pattern first.
   const prePaid =
     /(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)\s+(?:paid\b|was\s+paid|has\s+been\s+(?:paid|made))/i.exec(text);

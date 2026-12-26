@@ -3,7 +3,7 @@
 //
 // Checked against the October 2026 statements:
 //   Axis Magnus  — "eDGE REWARD POINTS | BALANCE AS ON DATE | CUSTOMER ID",
-//                  then a row "765241 | 15-10-2026 | <customer id> | …"
+//                  then a row "748316 | 15-10-2026 | <customer id> | …"
 //   HDFC Infinia — "Opening Balance | Feature + Bonus Reward | Disbursed |
 //                  Adjusted/Lapsed", a row of those four figures, then the
 //                  closing balance on its own row. Opening + earned −

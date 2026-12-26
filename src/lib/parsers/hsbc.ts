@@ -2,21 +2,21 @@
 //
 // Debit format:
 //   Sender:  "hsbc@mail.hsbc.co.in"
-//   Subject: "You have used your HSBC Credit Card ending with 3337 for a
+//   Subject: "You have used your HSBC Credit Card ending with 7604 for a
 //             purchase transaction"
-//   Body:    "your Credit card no ending with 3337,has been used for INR
-//             1029.60 for payment to ETERNAL LIMITED on 01 May 2026 at 21:22."
+//   Body:    "your Credit card no ending with 7604,has been used for INR
+//             1086.40 for payment to ETERNAL LIMITED on 01 May 2026 at 21:22."
 //
-// Debit format since 2026-09 (real alerts from 4502, any currency):
+// Debit format since 2026-09 (real alerts from 7503, any currency):
 //   Sender:  "hsbc@hsbc.bank.in"
 //   Subject: "Credit Card Transaction Alert"
-//   Body:    "your HSBC Credit Card xx4502 was used for a transaction of INR
-//             2590.65 at MYGATE on 31/10/26. Available limit: INR 66297.00
-//             Amount due: INR 33703.00"
+//   Body:    "your HSBC Credit Card xx7503 was used for a transaction of INR
+//             2718.25 at MYGATE on 31/10/26. Available limit: INR 67415.00
+//             Amount due: INR 52585.00"
 //
 // Refund/reversal (inferred — to be confirmed with real samples):
 //   "INR X.XX has been credited/reversed/refunded to your Credit card no
-//    ending with 3337 on DD Mon YYYY at HH:MM."
+//    ending with 7604 on DD Mon YYYY at HH:MM."
 
 import type { ParsedTxn } from "./axis";
 import { detectCurrency, isInr } from "../currency";

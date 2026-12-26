@@ -15,10 +15,11 @@ import { config } from "dotenv";
 config({ path: ".env.local" });
 
 import { createClient } from "@supabase/supabase-js";
-import { merchantsAgree, REISSUED_CARDS } from "../src/lib/statements/reconcile";
+import { reissuedCards } from "../src/lib/private-details";
+import { merchantsAgree } from "../src/lib/statements/reconcile";
 
 const APPLY = process.argv.includes("--apply");
-const accountOf = (last4: string) => REISSUED_CARDS.find((a) => a.includes(last4))?.[0] ?? last4;
+const accountOf = (last4: string) => reissuedCards().find((a) => a.includes(last4))?.[0] ?? last4;
 const istDay = (iso: string) => new Date(Date.parse(iso) + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 const days = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000;
 

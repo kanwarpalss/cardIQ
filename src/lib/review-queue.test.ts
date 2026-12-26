@@ -5,14 +5,14 @@ const order = (over: Partial<ReviewQueueOrder> = {}): ReviewQueueOrder => ({
   id: "order-1",
   txn_id: "txn-1",
   kind: "order",
-  total_amount: 365,
+  total_amount: 397,
   order_at: "2026-07-06T05:20:00Z",
   ...over,
 });
 const txn = (over: Partial<ReviewQueueTxn> = {}): ReviewQueueTxn => ({
   id: "txn-1",
   user_id: "user-1",
-  amount_inr: 365,
+  amount_inr: 397,
   txn_at: "2026-07-06T05:30:00Z",
   txn_type: "debit",
   ...over,
@@ -46,9 +46,9 @@ describe("ordersWithValidReviewCharge", () => {
   });
 
   it("uses a positive direct-card portion for split-payment reviews", () => {
-    const split = order({ total_amount: 5_793, card_paid_amount: 793 });
-    expect(ordersWithValidReviewCharge([split], [txn({ amount_inr: 793 })], "user-1")).toEqual([split]);
-    expect(ordersWithValidReviewCharge([split], [txn({ amount_inr: 5_793 })], "user-1")).toEqual([]);
+    const split = order({ total_amount: 5_846, card_paid_amount: 846 });
+    expect(ordersWithValidReviewCharge([split], [txn({ amount_inr: 846 })], "user-1")).toEqual([split]);
+    expect(ordersWithValidReviewCharge([split], [txn({ amount_inr: 5_846 })], "user-1")).toEqual([]);
   });
 
   it("rejects malformed runtime values rather than coercing them into a pair", () => {
@@ -59,7 +59,7 @@ describe("ordersWithValidReviewCharge", () => {
     )).toEqual([]);
     expect(ordersWithValidReviewCharge(
       [order()],
-      [txn({ amount_inr: "365" as unknown as number })],
+      [txn({ amount_inr: "397" as unknown as number })],
       "user-1"
     )).toEqual([]);
   });

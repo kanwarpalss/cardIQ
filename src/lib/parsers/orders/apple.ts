@@ -4,13 +4,13 @@
 // real emails:
 //
 //  INVOICE ("Your invoice from Apple." / "Tax Invoice"):
-//    "… Apple Account: kanwarpalss@gmail.com Apple One Family (Monthly)
-//     SAC: 998439 Renews 8 August 2026 ₹ 365.00 … Store Credit ₹ 365.00"
+//    "… Apple Account: kp@example.com Apple One Family (Monthly)
+//     SAC: 998439 Renews 8 August 2026 ₹ 397.00 … Store Credit ₹ 397.00"
 //    → item = the subscription name; charge = the ₹ beside it.
 //
 //  RECEIPT ("Your receipt from Apple."):
-//    "… DOCUMENT NO. 820158479139 Apple Services ₹ 100 Add Funds to Apple
-//     Account Kanwar's iPhone Pro ₹ 100 TOTAL ₹ 100"
+//    "… DOCUMENT NO. 820000000004 Apple Services ₹ 100 Add Funds to Apple
+//     Account Arjun's iPhone Pro ₹ 100 TOTAL ₹ 100"
 //    (the whole block is then repeated — parse the FIRST copy only.)
 //    → item = the app/service + description; charge = TOTAL.
 

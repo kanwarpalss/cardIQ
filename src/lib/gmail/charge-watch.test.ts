@@ -6,7 +6,7 @@ import type { MailSource } from "./mail-source";
 
 const now = new Date("2026-12-25T06:00:00Z");
 const candidate = (over: Partial<WatchCandidate>): WatchCandidate => ({
-  key: "mail:a", kind: "unparsed", date: "2026-12-20", sender: "x@hdfcbank.bank.in", subject: "Confirm", matched_last4: "5906", snippet: "", ...over,
+  key: "mail:a", kind: "unparsed", date: "2026-12-20", sender: "x@hdfcbank.bank.in", subject: "Confirm", matched_last4: "7402", snippet: "", ...over,
 });
 const result = (candidates: WatchCandidate[], windowDays = 21): WatchResult => ({ scanned: 10, mailboxChecked: 3, windowDays, lastSync: null, candidates });
 
@@ -23,10 +23,10 @@ describe("a watch that was down looks back over the whole gap", () => {
   it("searches the asked window and raises the fetch cap with it", async () => {
     const ids = Array.from({ length: 88 }, (_, i) => String(i));
     const source = { search: vi.fn(async () => ids), close: vi.fn(async () => {}), fetchMessage: vi.fn(async (id: string) => ({ id, from: "a@b", subject: "", textBody: "", internalDate: 1, dateHeader: null, htmlBody: "", snippet: "", attachments: [] })) } as unknown as MailSource;
-    const wide = await runMailboxWatch(source, new Set(["5906"]), ["hdfcbank.bank.in"], 62);
+    const wide = await runMailboxWatch(source, new Set(["7402"]), ["hdfcbank.bank.in"], 62);
     expect(vi.mocked(source.search).mock.calls[0][0]).toContain("newer_than:62d");
     expect(wide).toMatchObject({ checked: 88, error: null });
-    const normal = await runMailboxWatch(source, new Set(["5906"]), ["hdfcbank.bank.in"]);
+    const normal = await runMailboxWatch(source, new Set(["7402"]), ["hdfcbank.bank.in"]);
     expect(normal.checked).toBe(MAX_MAILBOX_FETCH);
     expect(normal.error).toContain("88 messages matched");
   });
@@ -54,7 +54,7 @@ describe("what reaches KP", () => {
   it("lists recent findings in plain words and drops the old, reviewed mail", () => {
     const r = buildReport(result([candidate({}), candidate({ key: "mail:old", date: "2026-06-01" }), candidate({ key: "mail:undated", date: null })]), null, now);
     expect(r.items.map((i) => i.key)).toEqual(["mail:a", "mail:undated"]);
-    expect(r.items[0].text).toContain("card 5906 never became a charge");
+    expect(r.items[0].text).toContain("card 7402 never became a charge");
     expect(r).toMatchObject({ ok: true, last_good: now.toISOString() });
   });
   it("keeps every other kind whatever its date", () => {

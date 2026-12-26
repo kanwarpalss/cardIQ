@@ -238,7 +238,7 @@ export default function TransferSearch({ data, wallet, initial = EMPTY_SELECTION
           ))}
           <input ref={input} value={query} role="combobox" aria-expanded={showList} aria-controls="transfer-suggestions"
             aria-autocomplete="list" aria-label="Search a card or partner"
-            placeholder={anything ? "Add a card or partner…" : "Infinia, Marriott, Avios, 4455…"}
+            placeholder={anything ? "Add a card or partner…" : "Infinia, Marriott, Avios, 1234…"}
             className="flex-1 min-w-[9rem] bg-transparent text-sm text-mist placeholder:text-mist/35 outline-none py-1"
             onChange={(e) => { setQuery(e.target.value); setOpen(true); setActive(0); }}
             onFocus={() => setOpen(true)}

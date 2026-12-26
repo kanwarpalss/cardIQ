@@ -10,36 +10,36 @@
 //
 //   V3 (May 2026+, "InstaAlerts"):
 //     Subject: "A payment was made using your Credit Card"
-//     Body:    "Rs. 9939.79 has been debited from your HDFC Bank Credit Card
-//               ending 5906 towards ASSPL on 08 May, 2026 at 08:27:30."
+//     Body:    "Rs. 8746.35 has been debited from your HDFC Bank Credit Card
+//               ending 7402 towards ASSPL on 08 May, 2026 at 08:27:30."
 //
 //   V2 (2024-2026):
-//     Subject: "Rs.350.00 debited via Credit Card **5906"
-//     Body:    "Rs.350.00 is debited from your HDFC Bank Credit Card ending
-//               5906 towards RAZ*GoRally on 05 Feb, 2026 at 21:37:40."
+//     Subject: "Rs.380.00 debited via Credit Card **7402"
+//     Body:    "Rs.380.00 is debited from your HDFC Bank Credit Card ending
+//               7402 towards RAZ*GoRally on 05 Feb, 2026 at 21:37:40."
 //
 //   V1 (legacy, pre-2024):
 //     Subject: "Alert : Update on your HDFC Bank Credit Card"
-//     Body:    "Thank you for using your HDFC Bank Credit Card ending 5906
-//               for Rs 4022.40 at PAYPAL *STANSTEDEXP on 27-08-2023 17:10:44."
+//     Body:    "Thank you for using your HDFC Bank Credit Card ending 7402
+//               for Rs 4317.60 at PAYPAL *STANSTEDEXP on 27-08-2023 17:10:44."
 //
 // Refunds:
 //
 //   V1 refund:
-//     Body: "a refund for Rs 2115.95, from Bolt is credited to your HDFC
-//            Bank Credit Card ending 5906 on 27-08-2023 21:54:29."
+//     Body: "a refund for Rs 2284.15, from Bolt is credited to your HDFC
+//            Bank Credit Card ending 7402 on 27-08-2023 21:54:29."
 //
 //   V2 reversal:
 //     Subject: "Transaction reversal initiated"
-//     Body:    "Transaction reversal of Rs.70.89 has been initiated to your
-//               HDFC Bank Credit Card ending 5906. From Merchant:A Grab"
+//     Body:    "Transaction reversal of Rs.76.43 has been initiated to your
+//               HDFC Bank Credit Card ending 7402. From Merchant:A Grab"
 
 import type { ParsedTxn } from "./axis";
 import { detectCurrency, isInr } from "../currency";
 
 // ─── Regexes ─────────────────────────────────────────────────────────────────
 // V2/V3 unified debit body. Allows:
-//   • "Rs.350.00" OR "Rs. 9939.79"  (optional space after dot)
+//   • "Rs.380.00" OR "Rs. 8746.35"  (optional space after dot)
 //   • "is debited" OR "has been debited"
 const BODY_DEBIT_NEW_RE =
   /Rs\.?\s*([\d,]+(?:\.\d{1,2})?)\s+(?:is|has\s+been)\s+debited\s+from\s+your\s+HDFC\s+Bank\s+Credit\s+Card\s+ending\s+(\d{4})\s+towards\s+(.+?)\s+on\s+(\d{1,2}\s+\w+,?\s+\d{4})\s+at\s+(\d{2}:\d{2}:\d{2})/i;
@@ -64,7 +64,7 @@ const BODY_REVERSAL_RE =
 // V2 subject — used for last4 fallback when the body regex fails.
 const SUBJ_V2_DEBIT_RE = /Rs\.?\s*([\d,]+(?:\.\d{1,2})?)\s+debited\s+via\s+Credit\s+Card\s+\*+(\d{4})/i;
 
-// V1 debit bodies say either "ending 5906" or "Card XX5906", in no fixed position.
+// V1 debit bodies say either "ending 7402" or "Card XX7402", in no fixed position.
 const ENDING_LAST4_RE = /(?:ending\s+|\bXX)(\d{4})\b/i;
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────

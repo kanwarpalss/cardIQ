@@ -31,7 +31,8 @@ import { loadCategoryAliases } from "../src/lib/category-taxonomy-store";
 import { cleanMerchant } from "../src/lib/merchant-clean";
 import type { ParsedStatement, StatementLine } from "../src/lib/statements/parse";
 import { BANK_EMAIL_SENDERS } from "../src/lib/cards/registry";
-import { alertSpans, emiNamesPurchase, followCovered, matchLines, merchantsAgree, numberInUse, planRemovals, REISSUED_CARDS, secondPass, statementLineKey, type DbTxn, type RemovalCandidate, type StmtLineRef } from "../src/lib/statements/reconcile";
+import { privateDetails, reissuedCards } from "../src/lib/private-details";
+import { alertSpans, emiNamesPurchase, followCovered, matchLines, merchantsAgree, numberInUse, planRemovals, secondPass, statementLineKey, type DbTxn, type RemovalCandidate, type StmtLineRef } from "../src/lib/statements/reconcile";
 
 type Parsed = ParsedStatement & { uid: number; gmail_id: string; family: string; subject: string; date: string; file: string };
 
@@ -43,9 +44,8 @@ const dirIdx = process.argv.indexOf("--dir");
 if (dirIdx < 0) throw new Error("Pass --dir <folder>");
 const dir = process.argv[dirIdx + 1];
 
-// Citi statements never print the card number; KP's only Citi card is 6589 (Citi's own emails).
-// IDFC's 2023 statements omit it; every later one shows 3661 as the primary card.
-const FAMILY_DEFAULT_CARD: Record<string, string> = { citi: "6589", idfc: "3661" };
+// Citi statements never print the card number, and IDFC's 2023 ones omit it.
+const FAMILY_DEFAULT_CARD: Record<string, string> = privateDetails().statementDefaults;
 const ADDABLE = new Set(["purchase", "refund"]);
 
 const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -113,7 +113,7 @@ async function main() {
   }));
 
   // Reissued cards: numbers printed together on one statement are one account,
-  // plus the chains in REISSUED_CARDS that never share a statement.
+  // plus the replacement-card chains that never share a statement.
   const parent = new Map<string, string>();
   const find = (a: string): string => (parent.get(a) ?? a) === a ? a : find(parent.get(a)!);
   const union = (a: string, b: string) => {
@@ -121,7 +121,7 @@ async function main() {
     if (find(a) !== find(b)) parent.set(find(a), find(b));
   };
   for (const s of used) for (const c of s.cardLast4s.slice(1)) union(s.cardLast4s[0], c);
-  for (const chain of REISSUED_CARDS) for (const n of chain.slice(1)) union(chain[0], n);
+  for (const chain of reissuedCards()) for (const n of chain.slice(1)) union(chain[0], n);
   const accountOf = (last4: string) => find(last4);
   const members = (last4: string) => [...new Set([last4, ...[...parent.keys()].filter((k) => find(k) === find(last4))])];
   const spans = alertSpans(txns);

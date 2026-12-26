@@ -27,7 +27,7 @@ export type GenericParsed = ParsedTxn & { low_confidence: true };
 // the bank chose.
 //
 // IMPORTANT: NO `i` flag. With case-insensitive matching, `[A-Z]{3}`
-// would also match "ing" (as in "ending 5906") and capture the card
+// would also match "ing" (as in "ending 7402") and capture the card
 // number as the amount. Lowercase variants for `Rs`/`Rp` are spelled
 // out explicitly.
 const MONEY_RE = "(?:\\d[\\d,]*(?:\\.\\d{1,2})?|\\.\\d{1,2})";

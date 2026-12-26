@@ -18,6 +18,7 @@ import { createClient } from "@supabase/supabase-js";
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import { decrypt } from "../src/lib/crypto";
+import { privateDetails } from "../src/lib/private-details";
 
 type Row = { uid: number; gmail_id: string | null; from: string | null; subject: string | null; date: string | null; attachments: string[] };
 
@@ -33,8 +34,6 @@ const FAMILIES: [string, RegExp][] = [
   ["au", /^estatements@aubank/],
   ["kotak", /^cardstatement@kotak/],
   ["bob", /^ebill@bobfinancial/],
-  // Hand-forwarded copies. Only these two addresses, and only card subjects.
-  ["forwarded", /^(kanwarpalss|birsimrat1)@gmail\.com$/],
 ];
 
 export function familyOf(r: Row): string | null {
@@ -43,6 +42,8 @@ export function familyOf(r: Row): string | null {
   if (!r.attachments.some((a) => a.toLowerCase().endsWith(".pdf"))) return null;
   if (!CARD_SUBJECT.test(subject)) return null;
   if (/(^|\b)re:/i.test(subject)) return null;
+  // Hand-forwarded copies: only the two known mailboxes, and only card subjects.
+  if (privateDetails().forwarders.includes(from)) return "forwarded";
   return FAMILIES.find(([, re]) => re.test(from))?.[0] ?? null;
 }
 

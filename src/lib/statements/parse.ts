@@ -58,7 +58,7 @@ const FOREIGN_RE = new RegExp(`\\b(${CURRENCIES})\\s*([\\d,]+(?:\\.\\d{1,2})?)\\
 const MONEY_RE = /^(?:Rs\.?|₹|INR|`)?\s*(-)?\s*((?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?)\s*(Cr|CR|Dr|DR)?$/;
 const CARD_RE = /\b(?:\d{4}\s?[\dXx*]{2}[Xx*]{2}\s?[Xx*]{4}\s?|\d{1,6}[Xx*]{6,12}|[Xx*]{4}[\s-]?[Xx*]{4}[\s-]?[Xx*]{4}[\s-]?|[Xx]{2}\s[Xx]{4}\s|[Xx]{2,})(\d{4})\b/;
 
-/** Rupees from a printed amount ("1,23,456.70", "Rs.-2957.90", "450.00 Cr"); null if not money. */
+/** Rupees from a printed amount ("1,23,456.70", "Rs.-3041.70", "450.00 Cr"); null if not money. */
 export function parseMoney(raw: string): { value: number; sign: 1 | -1; marker: "cr" | "dr" | null } | null {
   const m = raw.trim().match(MONEY_RE);
   if (!m) return null;

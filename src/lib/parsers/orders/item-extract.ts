@@ -3,12 +3,12 @@
 // own extraction, so it can only ADD coverage, never regress the orders that
 // already parse. Verified against real emails in KP's Gmail (sampled 2026-07-15):
 //
-//   Instamart    "Order Items 1 x <name> ₹110.00 …"         qty-first
-//   Dot Badges   "Order summary … <name> ×2 ₹78.00 …"        × sign
-//   DaMENSCH     "Product Price <name> Qty:1 INR 1590 …"     Qty: colon
-//   HUFT         "ITEM(S) QTY PRICE <name> 1 ₹1,499 ₹1,381"  qty + two prices
+//   Instamart    "Order Items 1 x <name> ₹118.00 …"         qty-first
+//   Dot Badges   "Order summary … <name> ×2 ₹84.00 …"        × sign
+//   DaMENSCH     "Product Price <name> Qty:1 INR 1690 …"     Qty: colon
+//   HUFT         "ITEM(S) QTY PRICE <name> 1 ₹1,609 ₹1,482"  qty + two prices
 //   Sleepy Owl   "Order Details … <name> ₹1,234 …"           single price
-//   Google Play  "Item Price <name> ₹2,100.00/year …"        single price
+//   Google Play  "Item Price <name> ₹2,250.00/year …"        single price
 //
 // Strategy: isolate the item BLOCK (between an order/items header and the first
 // totals/address line), then run a prioritised list of row patterns and keep the
@@ -42,7 +42,7 @@ const NAME_STOPWORD =
 type Row = { name: string; qty?: number; price?: number };
 
 // A secondary column header that sits between the section title and the first
-// item row ("… Order summary Order #291218 Product Quantity Price <item> …",
+// item row ("… Order summary Order #290009 Product Quantity Price <item> …",
 // or Nicobar's "PER ITEM ALL ITEM(S) <item> …").
 const COLUMN_HEADER =
   /per\s+item\s+all\s+item\(s\)|all\s+item\(s\)|item\(s\)\s+qty\s+price|items?\s+qty\s+(?:cost|price)|product\s+(?:quantity|qty\.?)\s+price|product\s+price|item\s+name\s+quantity\s+price|item\s+quantity\s+price|item\s+price/i;
@@ -55,40 +55,40 @@ const PATTERNS: Array<{ re: RegExp; pick: (m: RegExpMatchArray) => Row; qtyless?
   { re: /([^₹\n]{2,120}?)\s+x(\d+)\s*₹\s*([\d,]+(?:\.\d{1,2})?)/gi,
     pick: m => ({ name: m[1], qty: parseInt(m[2], 10), price: parseInrAmount(m[3]) }) },
   // Shopify "attribute" theme (Nicobar): "<name> Color: X Size: Y Qty : 1
-  // Delivery by <date> ₹760 ₹950 ₹760" — qty and price are separated by variant
+  // Delivery by <date> ₹790 ₹990 ₹790" — qty and price are separated by variant
   // attributes and a delivery date, so consume through them to the first price.
   {
     re: /([A-Za-z][^₹\n]{1,80}?)\s+(?:colou?r|size)\s*:[^₹\n]*?qty\s*:?\s*(\d+)[^₹\n]*?(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/gi,
     pick: (m) => ({ name: m[1], qty: parseInt(m[2], 10), price: parseInrAmount(m[3]) }),
   },
-  // "1 x Brik Oven … ₹110.00" — qty, then name, then price.
+  // "1 x Brik Oven … ₹118.00" — qty, then name, then price.
   {
     re: /(\d{1,3})\s*[x×]\s*([^₹\n]{2,120}?)\s*(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/gi,
     pick: (m) => ({ name: m[2], qty: parseInt(m[1], 10), price: parseInrAmount(m[3]) }),
   },
-  // "<name> QTY 1 ₹799" (BBW) and "<name> Qty:1 INR 1590" (DaMENSCH).
+  // "<name> QTY 1 ₹839" (BBW) and "<name> Qty:1 INR 1690" (DaMENSCH).
   {
     re: /([^₹\n]{2,120}?)\s*qty\s*:?\s*(\d+)\s*(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/gi,
     pick: (m) => ({ name: m[1], qty: parseInt(m[2], 10), price: parseInrAmount(m[3]) }),
   },
-  // "<name> ×2 ₹78.00" — × sign, consuming any repeated-qty column before ₹.
+  // "<name> ×2 ₹84.00" — × sign, consuming any repeated-qty column before ₹.
   {
     re: /([^×₹\n]{2,120}?)\s*×\s*(\d+)[^×₹]{0,12}?(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/gi,
     pick: (m) => ({ name: m[1], qty: parseInt(m[2], 10), price: parseInrAmount(m[3]) }),
   },
-  // "<name> 1 ₹1,499.00 ₹1,381.32" — qty then list price then PAID price (HUFT).
+  // "<name> 1 ₹1,609.00 ₹1,482.32" — qty then list price then PAID price (HUFT).
   {
     re: /([^₹\n]{2,120}?)\s+(\d{1,2})\s+(?:rs\.?|inr|₹)\s*[\d,]+(?:\.\d{1,2})?\s+(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/gi,
     pick: (m) => ({ name: m[1], qty: parseInt(m[2], 10), price: parseInrAmount(m[3]) }),
   },
-  // Lacoste GST grid: "<name> SKU: RK4711001 … 12 ₹220 1 ₹2,050.00" — name up to
+  // Lacoste GST grid: "<name> SKU: RK4711001 … 12 ₹230 1 ₹2,150.00" — name up to
   // the SKU, then (skipping the zero-rate GST columns) the qty + the line total,
   // which is the only ₹ amount carrying paise, so \.\d{2} pins it unambiguously.
   {
     re: /([A-Za-z][^₹\n]{2,90}?)\s+SKU\s*:[^\n]*?(\d+)\s+(?:rs\.?|inr|₹)\s*([\d,]+\.\d{2})/gi,
     pick: (m) => ({ name: m[1], qty: parseInt(m[2], 10), price: parseInrAmount(m[3]) }),
   },
-  // DailyObjects: "<name> 699 1499 Order Status : Placed" — bare numbers (sale,
+  // DailyObjects: "<name> 729 1549 Order Status : Placed" — bare numbers (sale,
   // then MRP), delimited by the per-item "Order Status" label. Anchored on that
   // label so it never fires on ordinary prose. Price = the sale (first) number.
   {
@@ -107,7 +107,7 @@ const PATTERNS: Array<{ re: RegExp; pick: (m: RegExpMatchArray) => Row; qtyless?
 /**
  * Product-shape guard for the qty-less pattern: a real product name has letters,
  * isn't dominated by a long digit run (postal code / order number), and isn't an
- * address fragment. Keeps "200 GB (Google One)"; drops "560066 Order 274645 …".
+ * address fragment. Keeps "200 GB (Google One)"; drops "560001 Order 270011 …".
  */
 function looksLikeProduct(name: string): boolean {
   if (name.length > 80) return false;

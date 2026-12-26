@@ -3,15 +3,15 @@
  *
  * Two sources the normal sync can't reach:
  *   1. The dump: one email whose attachments are the original HSBC emails for
- *      Premier 4502 (the sync doesn't read attachments, and the cursor is past
+ *      Premier (the sync doesn't read attachments, and the cursor is past
  *      them). Attachments have no Gmail id, so each row is keyed "eml-<hash of
  *      its Message-ID>", which makes re-running harmless.
  *   2. hsbc.bank.in mail already in this mailbox. HSBC moved its alerts there
  *      around 2026-09, before the sync searched that domain, and the cursor has
  *      since passed those messages.
  *
- * Also creates the Premier 4502 and TravelOne 3337 card rows if they're missing,
- * and links 3337's existing rows to its card.
+ * Also creates the Premier and TravelOne card rows if they're missing,
+ * and links TravelOne's existing rows to its card.
  *
  * Attachments that aren't transactions (OTP, limit, credit notices) are counted
  * and dropped, never stored. A dump row whose card, date, currency and amount
@@ -37,13 +37,15 @@ import { enrichAmount } from "../src/lib/txn-enrich";
 import { decrypt } from "../src/lib/crypto";
 import { ImapSource, normalizeMojibake, redactOtp } from "../src/lib/gmail/mail-source";
 import { stripHtml } from "../src/lib/gmail/strip";
+import { privateDetails } from "../src/lib/private-details";
 
 const APPLY = process.argv.includes("--apply");
+const HSBC = privateDetails().hsbc;
 const CARD_ROWS = [
-  { last4: "4502", product_key: "hsbc_premier", nickname: "HSBC Premier" },
-  { last4: "3337", product_key: "hsbc_travelone", nickname: "HSBC TravelOne" },
+  { last4: HSBC.premier, product_key: "hsbc_premier", nickname: "HSBC Premier" },
+  { last4: HSBC.travelOne, product_key: "hsbc_travelone", nickname: "HSBC TravelOne" },
 ];
-const DUMP_QUERY = 'from:birsimrat1@gmail.com subject:"hsbc emails" has:attachment';
+const DUMP_QUERY = `from:${HSBC.dumpSender} subject:"hsbc emails" has:attachment`;
 const EXPECTED_DUMP_ATTACHMENTS = 50;
 
 type Mail = { id: string; from: string; subject: string; dateHeader: string | null; body: string; internalDate: number };

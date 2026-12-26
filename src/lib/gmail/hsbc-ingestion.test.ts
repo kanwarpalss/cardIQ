@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { parseTxnEmailWithFallback } from "../parsers/registry";
 
 const transport = vi.hoisted(() => ({ source: Buffer.alloc(0) }));
-const id = "1a19582613fb0173";
+const id = "1a19000000000002";
 const receivedAt = new Date("2026-11-01T05:08:27Z");
 vi.mock("imapflow", () => ({
   ImapFlow: class {
@@ -18,7 +18,7 @@ import { ImapSource } from "./mail-source";
 
 describe("HSBC HTML alerts through real MIME decoding and transaction parsing", () => {
   it.each([
-    ["INR 214.98", "PYU*SNABBIT", { amount_inr: 214.98 }],
+    ["INR 228.46", "PYU*SNABBIT", { amount_inr: 228.46 }],
     ["USD 1.00", "FACEBK *PAYMENT", { amount_inr: 0, currency: "USD", amount_original: 1 }],
   ] as const)("captures %s without using the available INR balance", async (money, merchant, expected) => {
     // Only transport is mocked. This exercises the actual HTML-only email
@@ -32,7 +32,7 @@ describe("HSBC HTML alerts through real MIME decoding and transaction parsing", 
       "Content-Type: text/html; charset=utf-8",
       "Content-Transfer-Encoding: 8bit",
       "",
-      `<p>Your HSBC Credit Card xx4502 was used for a transaction of ${money} at ${merchant} on 01/11/26.</p><p>Available limit: INR 66082.02<br>Amount due: INR 33917.98</p>`,
+      `<p>Your HSBC Credit Card xx7503 was used for a transaction of ${money} at ${merchant} on 01/11/26.</p><p>Available limit: INR 67184.38<br>Amount due: INR 52815.62</p>`,
     ].join("\r\n"), "utf8");
     const source = new ImapSource("fixture@example.com", "unused");
     try {
@@ -40,8 +40,8 @@ describe("HSBC HTML alerts through real MIME decoding and transaction parsing", 
       const message = await source.fetchMessage(id);
       expect(message.internalDate).toBe(receivedAt.getTime());
       expect(message.id).toBe(id);
-      const parsed = parseTxnEmailWithFallback(message.from, message.subject, message.textBody, message.snippet, new Set(["4502"]));
-      expect(parsed).toMatchObject({ ...expected, card_last4: "4502", merchant_raw: merchant, txn_type: "debit" });
+      const parsed = parseTxnEmailWithFallback(message.from, message.subject, message.textBody, message.snippet, new Set(["7503"]));
+      expect(parsed).toMatchObject({ ...expected, card_last4: "7503", merchant_raw: merchant, txn_type: "debit" });
       expect(parsed?.low_confidence).toBeUndefined();
     } finally {
       await source.close();

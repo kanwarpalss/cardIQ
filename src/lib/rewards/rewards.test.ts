@@ -17,7 +17,7 @@ const loyalty = (fields: Partial<LoyaltyRow> = {}): LoyaltyRow => ({ id: "l1", p
 
 describe("strict rewards input", () => {
   it.each(["1,,0", ",123", "123,", "12,34", "-1", "NaN", "1e3", "1.5", "999999999.99", "1000000000"])("rejects %s", (v) => expect(wholePoints(v)).toBeNull());
-  it.each([["0", 0], ["2,12,337", 212337], ["225,991", 225991], ["3580.00", 3580]])("reads %s", (s, n) => expect(wholePoints(String(s))).toBe(n));
+  it.each([["0", 0], ["2,08,452", 208452], ["218,406", 218406], ["3680.00", 3680]])("reads %s", (s, n) => expect(wholePoints(String(s))).toBe(n));
   it.each(["2027-02-29", "2026-02-31", "2026-13-01", "2026-2-03", "junk"])("rejects impossible date %s", (s) => expect(validDay(s)).toBe(false));
   it("accepts leap day and uses India midnight exactly", () => {
     expect(validDay("2028-02-29")).toBe(true);
@@ -29,37 +29,37 @@ describe("strict rewards input", () => {
 
 describe("personal email evidence", () => {
   it("retains a personal balance when only the plain MIME alternative contains it", () => {
-    const plain = "Silver Member #1234567890 ( # )41,672 Points";
+    const plain = "Silver Member #1234567890 ( # )40,918 Points";
     const html = `<p>${"Explore hotels and seasonal offers. ".repeat(30)}</p>`;
-    expect(readRewardEmail("noreply@h5.hilton.com", rewardBody(plain, html), source)?.balance).toBe(41672);
+    expect(readRewardEmail("noreply@h5.hilton.com", rewardBody(plain, html), source)?.balance).toBe(40918);
   });
   it("accepts the real IMAP name/address envelope without trusting a display-name address", () => {
-    const t = "Silver Member #1234567890 ( # )41,672 Points";
-    expect(readRewardEmail("Hilton Honors noreply@h5.hilton.com", t, source)?.balance).toBe(41672);
+    const t = "Silver Member #1234567890 ( # )40,918 Points";
+    expect(readRewardEmail("Hilton Honors noreply@h5.hilton.com", t, source)?.balance).toBe(40918);
     expect(readRewardEmail("Hilton <noreply@h5.hilton.com> evil@attacker.test", t, source)).toBeNull();
   });
   it("reads Qatar expiry without confusing Qpoints, expiry and statement dates", () => {
-    const t = "Privilege Club Burgundy 123456 Your Avios 3,514 Avios expiry date Qpoints Qcredits 15 October 2029 33 0 Balance as of 28 October 2026";
-    expect(readRewardEmail("Qatar <member@loyalty.qatarairways.com>", t, source)).toMatchObject({ balance: 3514, expires_on: "2029-10-15", as_of: "2026-10-28" });
+    const t = "Privilege Club Burgundy 123456 Your Avios 3,682 Avios expiry date Qpoints Qcredits 15 October 2029 33 0 Balance as of 28 October 2026";
+    expect(readRewardEmail("Qatar <member@loyalty.qatarairways.com>", t, source)).toMatchObject({ balance: 3682, expires_on: "2029-10-15", as_of: "2026-10-28" });
     expect(readRewardEmail("member@qatarairways.com.bad.test", t, source)).toBeNull();
-    expect(readRewardEmail("member@qatarairways.com", t.replace("3,514", "3,514.5"), source)).toBeNull();
+    expect(readRewardEmail("member@qatarairways.com", t.replace("3,682", "3,514.5"), source)).toBeNull();
   });
   it("reads HTML/ALT when the plain part is undefined, without reading a promo as a balance", () => {
-    const body = rewardBody("undefined", '<img alt="Silver Elite 225,991 points"><p>My account</p>');
-    expect(readRewardEmail("mail@email-marriott.com", body, source)).toMatchObject({ balance: 225991, tier: "Silver Elite" });
-    expect(readRewardEmail("mail@email-marriott.com", "Earn 225,991 points on stays. Silver Elite benefits await.", source)).toBeNull();
+    const body = rewardBody("undefined", '<img alt="Silver Elite 218,406 points"><p>My account</p>');
+    expect(readRewardEmail("mail@email-marriott.com", body, source)).toMatchObject({ balance: 218406, tier: "Silver Elite" });
+    expect(readRewardEmail("mail@email-marriott.com", "Earn 218,406 points on stays. Silver Elite benefits await.", source)).toBeNull();
   });
   it("reads Accor account footer, not a preceding promotional amount", () => {
-    const body = "Earn 3,000 Reward points. My ALL account Member Name 123456 173,002 Reward points(1) Classic";
-    expect(readRewardEmail("mail@mail.all.com", body, source)).toMatchObject({ balance: 173002, tier: "Classic" });
+    const body = "Earn 3,000 Reward points. My ALL account Member Name 123456 168,745 Reward points(1) Classic";
+    expect(readRewardEmail("mail@mail.all.com", body, source)).toMatchObject({ balance: 168745, tier: "Classic" });
     expect(readRewardEmail("mail@mail.all.com", "Earn 3,000 Reward points.", source)).toBeNull();
   });
   it("does not mistake a promoted Accor tier for the personal account tier", () => {
-    const body = "Get Gold status with this offer. My ALL account Member Name 123456 173,002 Reward points Classic";
+    const body = "Get Gold status with this offer. My ALL account Member Name 123456 168,745 Reward points Classic";
     expect(readRewardEmail("mail@mail.all.com", body, source)?.tier).toBe("Classic");
   });
   it("reads the explicit KrisFlyer tier header independently of the balance date", () => {
-    const body = "Tier Status: KrisFlyer Elite Gold Membership No: 123456 ACCOUNT SUMMARY AS OF 01 Dec 2026 136093 CURRENT KRISFLYER MILES";
+    const body = "Tier Status: KrisFlyer Elite Gold Membership No: 123456 ACCOUNT SUMMARY AS OF 01 Dec 2026 131527 CURRENT KRISFLYER MILES";
     expect(readRewardEmail("mail@email.singaporeair.com", body, source)).toMatchObject({ tier: "KrisFlyer Elite Gold", tier_as_of: "2026-12-07", as_of: "2026-12-01" });
   });
   it("keeps zero KrisFlyer expiry buckets and positive month-specific batches separate", () => {
@@ -69,13 +69,13 @@ describe("personal email evidence", () => {
     expect(readRewardEmail("mail@email.singaporeair.com", body.replace("55485", "100"), source)).toBeNull();
   });
   it("reads an Axis account balance without assigning it to a guessed card", () => {
-    const body = "Customer ID XXXXX6689 Total Points Spent Total Points Balance REF-1 / REF-2 RTR Online 06-12-2026 15:26:28 300.0 737921.0";
-    expect(readRewardEmail("edgerewards@axis.bank.in", body, source)).toMatchObject({ program: "axis_edge", balance: 737921, account_tail: "6689" });
+    const body = "Customer ID XXXXX7489 Total Points Spent Total Points Balance REF-1 / REF-2 RTR Online 06-12-2026 15:26:28 300.0 724386.0";
+    expect(readRewardEmail("edgerewards@axis.bank.in", body, source)).toMatchObject({ program: "axis_edge", balance: 724386, account_tail: "7489" });
     expect(readRewardEmail("edgerewards@axis.bank.in.bad.test", body, source)).toBeNull();
   });
   it("reads the real older ISO-dated KrisFlyer layout and legacy Flying Returns statement", () => {
-    expect(readRewardEmail("mail@email.singaporeair.com", "ACCOUNT SUMMARY AS OF 2026-03-01 31485 CURRENT KRISFLYER MILES 0 in Mar 2026", source))
-      .toMatchObject({ balance: 31485, as_of: "2026-03-01" });
+    expect(readRewardEmail("mail@email.singaporeair.com", "ACCOUNT SUMMARY AS OF 2026-03-01 32760 CURRENT KRISFLYER MILES 0 in Mar 2026", source))
+      .toMatchObject({ balance: 32760, as_of: "2026-03-01" });
     expect(readRewardEmail("mail@flyai.airindia.com", "Flying Returns Monthly Statement as on 29 th February 2024. 0 Redeemable Points Balance", source))
       .toMatchObject({ balance: 0, as_of: "2024-02-29" });
   });
@@ -86,9 +86,9 @@ describe("expiry and manual balance safety", () => {
     source: { ...source, id: "old", at: "2026-09-28T12:00:00Z" } };
   it("keeps an earlier explicit expiry unresolved after a newer lower balance", () => {
     const s = emptyRewardsState(UID);
-    s.readings = [old, { program: "accor", balance: 173002, as_of: "2026-10-19", source: { ...source, at: "2026-10-19T12:00:00Z" } }];
+    s.readings = [old, { program: "accor", balance: 168745, as_of: "2026-10-19", source: { ...source, at: "2026-10-19T12:00:00Z" } }];
     const a = buildRewardAlerts(s, [loyalty()], [], NOW);
-    expect(a.some((x) => x.on === "2026-12-28" && /unresolved/.test(x.detail) && /1,73,002/.test(x.detail))).toBe(true);
+    expect(a.some((x) => x.on === "2026-12-28" && /unresolved/.test(x.detail) && /1,68,745/.test(x.detail))).toBe(true);
   });
   it("retains same-day manual entries and refuses duplicate programme accounts", () => {
     const r = { ...old, as_of: "2026-12-08" };

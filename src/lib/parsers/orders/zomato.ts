@@ -2,8 +2,8 @@
 //
 // Confirmed format (real email, noreply@zomato.com, 2026-06-22):
 //   Subject: "Your Zomato order from YUKI"   ← restaurant lives in the subject
-//   Text (stripped): "… Thank you for ordering from YUKI ORDER ID: 8266257923
-//     Delivered YUKI <address> 1 X Volcano Roll. … Total paid - ₹747.33 …"
+//   Text (stripped): "… Thank you for ordering from YUKI ORDER ID: 8200000123
+//     Delivered YUKI <address> 1 X Volcano Roll. … Total paid - ₹812.47 …"
 //   HTML: each item is its own <p>: ">1 X Volcano Roll.<"
 //
 // Rules:

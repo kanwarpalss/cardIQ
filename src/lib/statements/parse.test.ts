@@ -11,11 +11,11 @@ const doc = (family: string, pages: Line[][], date = "2026-10-19T08:00:00Z"): St
 describe("parseMoney", () => {
   it("reads Indian and Western grouping, rupee prefixes and Cr/Dr", () => {
     expect(parseMoney("1,23,456.70")).toEqual({ value: 123456.7, sign: 1, marker: null });
-    expect(parseMoney("600,460.56")?.value).toBe(600460.56);
-    expect(parseMoney("Rs.-2957.90")).toEqual({ value: 2957.9, sign: -1, marker: null });
+    expect(parseMoney("587,077.32")?.value).toBe(587077.32);
+    expect(parseMoney("Rs.-3041.70")).toEqual({ value: 3041.7, sign: -1, marker: null });
     expect(parseMoney("450.00 Cr")?.marker).toBe("cr");
     expect(parseMoney("1.00CR")?.marker).toBe("cr");
-    expect(parseMoney("`45,735.60")?.value).toBe(45735.6); // ICICI's rupee glyph
+    expect(parseMoney("`44,218.30")?.value).toBe(44218.3); // ICICI's rupee glyph
   });
 
   it("rejects things that aren't money", () => {
@@ -82,14 +82,14 @@ describe("classify", () => {
 
 describe("tieOut", () => {
   it("passes only when previous − credits + debits = a printed total", () => {
-    expect(tieOut(594488.31 + 6436.1, 173042.23 + 463.85, [173042.23, 600460.56]).ok).toBe(true);
-    expect(tieOut(594488.31 + 6436.1 - 1, 173042.23 + 463.85, [173042.23, 600460.56]).ok).toBe(false);
+    expect(tieOut(581306.74 + 6218.5, 168915.47 + 447.92, [168915.47, 587077.32]).ok).toBe(true);
+    expect(tieOut(581306.74 + 6218.5 - 1, 168915.47 + 447.92, [168915.47, 587077.32]).ok).toBe(false);
   });
 
   it("accepts a rounded total only when the debit or credit sum is itself printed", () => {
-    // HDFC: 461,241.84 − 464,904.06 + 127,044.85 = 123,382.63, printed as 1,23,383.00
-    expect(tieOut(127044.85, 464904.06, [461241.84, 464904.06, 123383]).how).toBe("rounded");
-    expect(tieOut(127044.85, 464904.06, [461241.84, 123383]).ok).toBe(false);
+    // HDFC: 448,317.26 − 451,862.18 + 131,226.41 = 127,681.49, printed as 1,27,681.00
+    expect(tieOut(131226.41, 451862.18, [448317.26, 451862.18, 127681]).how).toBe("rounded");
+    expect(tieOut(131226.41, 451862.18, [448317.26, 127681]).ok).toBe(false);
   });
 
   it("labels a statement with no lines 'empty' rather than claiming it balanced", () => {
@@ -101,9 +101,9 @@ describe("parseStatement", () => {
   it("reads Axis lines, keeps foreign amounts and credits, and ties out", () => {
     const page = [
       row(800, "Previous Balance - Payments - Credits + Purchase + Cash Advance + Other Debit&Charges"),
-      row(790, "100.00 Dr", "100.00", "0.00", "5,450.16", "0.00", "0.00", "5,450.16", "Dr"),
-      row(780, "Card No:", "5241 29XX XXXX 4455"),
-      row(770, "04/10/2026", "ALL.ACCOR* MERCURE ZUR,CRISSIER", "( CHF 45.25 )", "HOTELS", "5,300.16 Dr"),
+      row(790, "100.00 Dr", "100.00", "0.00", "5,292.72", "0.00", "0.00", "5,292.72", "Dr"),
+      row(780, "Card No:", "5241 29XX XXXX 7301"),
+      row(770, "04/10/2026", "ALL.ACCOR* MERCURE ZUR,CRISSIER", "( CHF 43.95 )", "HOTELS", "5,142.72 Dr"),
       row(760, "25/09/2026", "RAZ*GORALLY,BENGALURU", "ENTERTAINMENT", "450.00 Dr"),
       row(750, "25/09/2026", "RAZ*GORALLY,BENGALURU", "ENTERTAINMENT", "450.00 Cr"),
       row(740, "26/09/2026", "BBPS PAYMENT RECEIVED", "100.00 Cr"),
@@ -111,7 +111,7 @@ describe("parseStatement", () => {
     ];
     const p = parseStatement(doc("axis", [page]));
     expect(p.lines).toHaveLength(5);
-    expect(p.lines[0]).toMatchObject({ date: "2026-10-04", amount: 5300.16, direction: "debit", foreign: { currency: "CHF", amount: 45.25 }, cardLast4: "4455", merchant: "ALL.ACCOR* MERCURE ZUR,CRISSIER" });
+    expect(p.lines[0]).toMatchObject({ date: "2026-10-04", amount: 5142.72, direction: "debit", foreign: { currency: "CHF", amount: 43.95 }, cardLast4: "7301", merchant: "ALL.ACCOR* MERCURE ZUR,CRISSIER" });
     expect(p.lines[2]).toMatchObject({ direction: "credit", kind: "refund" });
     expect(p.lines[3].kind).toBe("payment");
     expect(p.tie.ok).toBe(true);
@@ -119,18 +119,18 @@ describe("parseStatement", () => {
 
   it("reads HDFC's '+ C' credits, skips reward points, and joins wrapped merchant names", () => {
     const page = [
-      row(500, "C", "1,000.00", "C", "1,195.00", "+", "C", "1,391.35", "+", "C", "0.00", "=", "C", "1,196.00"),
+      row(500, "C", "1,000.00", "C", "1,265.00", "+", "C", "1,469.75", "+", "C", "0.00", "=", "C", "1,205.00"),
       row(410, [251, "MYNTRA VIA SMARTBUYGURGAON (Ref#"]),
-      row(400, [170, "16/09/2026| 00:00"], [300, "- 35"], [330, "+"], [340, "C"], [360, "1,195.00"], [380, "l"]),
-      row(390, [251, "VT262610075030980000127)"]),
-      row(380, [170, "18/09/2026| 15:46"], [200, "ABCOFFEEMUMBAI"], [300, "+ 35"], [340, "C"], [360, "196.35"], [380, "l"]),
-      row(370, [170, "19/09/2026| 15:48"], [200, "EMI"], [220, "RKR FUEL STATION HPCLBANGALORE"], [340, "C"], [360, "1,195.00"], [380, "l"]),
+      row(400, [170, "16/09/2026| 00:00"], [300, "- 35"], [330, "+"], [340, "C"], [360, "1,265.00"], [380, "l"]),
+      row(390, [251, "VT262610000000000000006)"]),
+      row(380, [170, "18/09/2026| 15:46"], [200, "ABCOFFEEMUMBAI"], [300, "+ 35"], [340, "C"], [360, "204.75"], [380, "l"]),
+      row(370, [170, "19/09/2026| 15:48"], [200, "EMI"], [220, "RKR FUEL STATION HPCLBANGALORE"], [340, "C"], [360, "1,265.00"], [380, "l"]),
     ];
     const p = parseStatement(doc("hdfc", [page]));
     expect(p.lines.map((l) => [l.amount, l.direction])).toEqual([
-      [1195, "credit"],
-      [196.35, "debit"],
-      [1195, "debit"],
+      [1265, "credit"],
+      [204.75, "debit"],
+      [1265, "debit"],
     ]);
     expect(p.lines[0].merchant).toBe("MYNTRA VIA SMARTBUYGURGAON");
     expect(p.lines[1].merchant).toBe("ABCOFFEEMUMBAI");
@@ -138,15 +138,15 @@ describe("parseStatement", () => {
   });
 
   it("ignores side-panel text after the amount and chart labels before the date", () => {
-    // 1,000 previous − 1,000 credit + 3,107 debits = 3,107 due
+    // 1,000 previous − 1,000 credit + 3,163 debits = 3,163 due
     const page = [
-      row(500, "1,000.00", "3,107.00"),
-      row(400, "19/03/2023", "EAZYDINER GURGAON IN", "RESTAURANTS", "111", "1107.00", "DR", "Statement Date"),
+      row(500, "1,000.00", "3,163.00"),
+      row(400, "19/03/2023", "EAZYDINER GURGAON IN", "RESTAURANTS", "111", "1163.00", "DR", "Statement Date"),
       row(390, "66%", "26/07/2025", "1167", "I SHOP HTTPS://ISHOP IN", "60", "2,000.00"),
       row(380, "For exclusive", "08/08/2025", "1175", "Pets Centric", "90", "1,000.00", "CR"),
     ];
     const p = parseStatement(doc("indusind", [page]));
-    expect(p.lines.map((l) => l.amount)).toEqual([1107, 2000, 1000]);
+    expect(p.lines.map((l) => l.amount)).toEqual([1163, 2000, 1000]);
     expect(p.lines[2].direction).toBe("credit");
     expect(p.tie.ok).toBe(true);
   });
@@ -154,7 +154,7 @@ describe("parseStatement", () => {
   it("never reads an EMI schedule row that starts with a number as a transaction", () => {
     // The real failure: the row has no merchant text, so the HDFC wrapped-name
     // fallback borrowed the schedule heading above it and invented a line.
-    const page = [row(410, [300, "SMARTBUY EMI LOAN SCHEDULE"]), row(400, "69066200", "28/05/2021", "28,629.25", "6", "1.25", "14,581.30")];
+    const page = [row(410, [300, "SMARTBUY EMI LOAN SCHEDULE"]), row(400, "69000005", "28/05/2021", "27,914.75", "6", "1.25", "14,226.90")];
     expect(parseStatement(doc("hdfc", [page])).lines).toHaveLength(0);
   });
 
@@ -164,17 +164,17 @@ describe("parseStatement", () => {
   });
 
   it("marks a statement unreconciled when a line is missing", () => {
-    const page = [row(500, "1,000.00", "2,107.00"), row(400, "19/03/2023", "EAZYDINER", "1107.00", "DR")];
+    const page = [row(500, "1,000.00", "2,163.00"), row(400, "19/03/2023", "EAZYDINER", "1163.00", "DR")];
     expect(parseStatement(doc("indusind", [page])).tie.ok).toBe(true);
-    const missingLine = [row(500, "1,000.00", "2,207.00"), row(400, "19/03/2023", "EAZYDINER", "1107.00", "DR")];
+    const missingLine = [row(500, "1,000.00", "2,263.00"), row(400, "19/03/2023", "EAZYDINER", "1163.00", "DR")];
     expect(parseStatement(doc("indusind", [missingLine])).tie.ok).toBe(false);
   });
 });
 
 describe("stitchAuRows", () => {
   it("joins AU's three-row transactions and leaves other rows alone", () => {
-    const page = [row(500, "Your Transactions"), row(490, "PYMNT RCV BBPS"), row(480, "05", "+₹208.86"), row(470, "Oct 26", "Cr"), row(460, "Page 1 of 4")];
+    const page = [row(500, "Your Transactions"), row(490, "PYMNT RCV BBPS"), row(480, "05", "+₹221.34"), row(470, "Oct 26", "Cr"), row(460, "Page 1 of 4")];
     const out = stitchAuRows(page);
-    expect(out.map((l) => l.cells.map((c) => c.s).join(" | "))).toEqual(["Your Transactions", "05 Oct 26 | PYMNT RCV BBPS | 208.86 | Cr", "Page 1 of 4"]);
+    expect(out.map((l) => l.cells.map((c) => c.s).join(" | "))).toEqual(["Your Transactions", "05 Oct 26 | PYMNT RCV BBPS | 221.34 | Cr", "Page 1 of 4"]);
   });
 });

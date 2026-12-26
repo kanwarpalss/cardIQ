@@ -19,7 +19,7 @@ describe("detectCurrency", () => {
     expect(detectCurrency("USD 50.00 spent on credit card")).toBe("USD");
   });
   it("detects IDR (the SOFITEL bug currency)", () => {
-    expect(detectCurrency("Transaction Amount: IDR 12272062")).toBe("IDR");
+    expect(detectCurrency("Transaction Amount: IDR 13640518")).toBe("IDR");
   });
   it("detects THB", () => {
     expect(detectCurrency("THB 800 charged at PHUKET HOTEL")).toBe("THB");
@@ -53,10 +53,10 @@ describe("detectCurrency", () => {
 
   // ── Rule 3: Rs./Rs ──────────────────────────────────────────────────
   it("detects 'Rs.' → INR", () => {
-    expect(detectCurrency("Rs. 9939.79 has been debited")).toBe("INR");
+    expect(detectCurrency("Rs. 8746.35 has been debited")).toBe("INR");
   });
   it("detects 'Rs ' → INR", () => {
-    expect(detectCurrency("for Rs 4022.40 at PAYPAL")).toBe("INR");
+    expect(detectCurrency("for Rs 4317.60 at PAYPAL")).toBe("INR");
   });
   it("does not mis-detect 'Rsync' as INR", () => {
     // No digit nearby + word continues → fail to match the Rs. rule.
@@ -100,8 +100,8 @@ describe("detectCurrency", () => {
   // ── The actual SOFITEL bug reproducer ───────────────────────────────
   it("real SOFITEL email body returns IDR (not INR despite the limit lines)", () => {
     const body =
-      "Transaction Amount: IDR 12272062 Merchant Name: SOFITEL BAL " +
-      "Available Limit*: INR 112060.04 Total Credit Limit*: INR 1217000";
+      "Transaction Amount: IDR 13640518 Merchant Name: SOFITEL BAL " +
+      "Available Limit*: INR 104275.36 Total Credit Limit*: INR 1250000";
     expect(detectCurrency(body)).toBe("IDR");
   });
 });
@@ -132,12 +132,12 @@ describe("isInr", () => {
 
 describe("extractAmountAndCurrency", () => {
   it("pulls amount + IDR from a SOFITEL-style fragment", () => {
-    const out = extractAmountAndCurrency("IDR 12272062 at SOFITEL");
-    expect(out).toEqual({ currency: "IDR", amount: 12272062 });
+    const out = extractAmountAndCurrency("IDR 13640518 at SOFITEL");
+    expect(out).toEqual({ currency: "IDR", amount: 13640518 });
   });
   it("pulls amount + INR from a Rs. fragment", () => {
-    const out = extractAmountAndCurrency("Rs. 9939.79 debited");
-    expect(out).toEqual({ currency: "INR", amount: 9939.79 });
+    const out = extractAmountAndCurrency("Rs. 8746.35 debited");
+    expect(out).toEqual({ currency: "INR", amount: 8746.35 });
   });
   it("returns null if there's no number at all", () => {
     expect(extractAmountAndCurrency("no amount here")).toBeNull();

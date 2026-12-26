@@ -47,6 +47,7 @@ Next.js 16.3.4 (App Router) + React 19.2.8 + TypeScript + Tailwind · Supabase (
 
 ## Project-specific rules
 
+- **This repo is public (KP's choice, 2026-12-26).** Never commit real amounts, card endings, email addresses, names, addresses, points balances or order numbers, in code, tests, comments, notes or commit messages. A test built from a real email keeps the wording and layout and swaps in made-up details that still add up. Values the code itself needs live locked in `src/lib/private-details.ts`.
 - Sync changes must be tested against real synced data counts (`new_txns`, `gmail_seen_messages` rows), not just code reading (TEST-02).
 - "Load full history" (5-year backfill) is long-running (20–30 min) — never interrupt it, and never trigger it as a casual test.
 - Amounts are money: parser/aggregation logic is boundary-prover territory (₹ formats, lakhs separators, reversals/refunds).

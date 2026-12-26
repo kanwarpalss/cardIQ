@@ -16,7 +16,7 @@
 //             Bank PayZapp Shop e-Vouchers"
 //   Body (HTML → whitespace-collapsed by extractBody):
 //     "… Please find your instant voucher details. Amazon Fresh Amazon Fresh
-//      E-Gift Card Code FVM4B44E36338 Value 2000 PIN 6014867399473193
+//      E-Gift Card Code FVM0A00B00001 Value 2000 PIN 6010000000000001
 //      Valid Till 21 Jun 2027 …"
 //
 // The brand is repeated (logo alt + heading); "Value" is the FACE value (the
@@ -51,7 +51,7 @@ export function isGyftrSender(from: string): boolean {
 }
 
 // Each voucher is anchored by its gift-card code. Codes are alphanumeric, ≥6
-// chars (real sample "FVM4B44E36338"); allow internal hyphens some brands use.
+// chars (real sample "FVM0A00B00001"); allow internal hyphens some brands use.
 const CODE_RE = /(?:E-?\s*Gift\s+Card\s+Code|Gift\s+Card\s+Code|Voucher\s+Code)\s*:?\s*([A-Z0-9][A-Z0-9-]{5,})/gi;
 // Face value: "Value 2000" (no ₹, no decimals in the sample) — but tolerate a
 // currency prefix and paise for other brands' formats.

@@ -5,19 +5,19 @@
 import { describe, it, expect } from "vitest";
 import { genericSniff } from "@/lib/parsers/generic-sniffer";
 
-const KNOWN = new Set(["5906", "4455", "9004", "3337", "1234"]);
+const KNOWN = new Set(["7402", "7301", "7907", "7604", "1234"]);
 
 describe("genericSniff", () => {
   it("catches a hypothetical V4 HDFC format the specific parser misses", () => {
     const out = genericSniff(
       "Card transaction notification",
-      "Dear Customer, an amount of Rs 9939.79 was charged to your card ending 5906 at ASSPL. Thank you.",
+      "Dear Customer, an amount of Rs 8746.35 was charged to your card ending 7402 at ASSPL. Thank you.",
       "",
       KNOWN
     );
     expect(out).not.toBeNull();
-    expect(out?.card_last4).toBe("5906");
-    expect(out?.amount_inr).toBe(9939.79);
+    expect(out?.card_last4).toBe("7402");
+    expect(out?.amount_inr).toBe(8746.35);
     expect(out?.txn_type).toBe("debit");
     expect(out?.low_confidence).toBe(true);
   });
@@ -37,18 +37,18 @@ describe("genericSniff", () => {
   it("flags refunds correctly as credit", () => {
     const out = genericSniff(
       "Refund",
-      "Rs 500 has been credited to your card XX5906 as refund from Amazon",
+      "Rs 500 has been credited to your card XX7402 as refund from Amazon",
       "",
       KNOWN
     );
     expect(out?.txn_type).toBe("credit");
-    expect(out?.card_last4).toBe("5906");
+    expect(out?.card_last4).toBe("7402");
   });
 
   it("captures USD as foreign currency — amount_inr=0 (sentinel)", () => {
     const out = genericSniff(
       "Foreign txn",
-      "USD 50.00 charged to card ending 5906 at APPLE.COM",
+      "USD 50.00 charged to card ending 7402 at APPLE.COM",
       "",
       KNOWN
     );
@@ -62,20 +62,20 @@ describe("genericSniff", () => {
   it("captures IDR (Indonesian Rupiah) — the SOFITEL bug currency", () => {
     const out = genericSniff(
       "Card alert",
-      "IDR 12272062 was debited from your card ending 5906 at SOFITEL BAL",
+      "IDR 13640518 was debited from your card ending 7402 at SOFITEL BAL",
       "",
       KNOWN
     );
     expect(out?.currency).toBe("IDR");
-    expect(out?.amount_original).toBe(12272062);
+    expect(out?.amount_original).toBe(13640518);
     expect(out?.amount_inr).toBe(0);
-    expect(out?.card_last4).toBe("5906");
+    expect(out?.card_last4).toBe("7402");
   });
 
   it("captures THB via the ฿ symbol", () => {
     const out = genericSniff(
       "Card alert",
-      "฿800 was charged to your card ending 5906 at PHUKET HOTEL",
+      "฿800 was charged to your card ending 7402 at PHUKET HOTEL",
       "",
       KNOWN
     );
@@ -86,7 +86,7 @@ describe("genericSniff", () => {
   it("captures MYR via the RM symbol", () => {
     const out = genericSniff(
       "Card alert",
-      "RM 250.00 was debited from your card ending 5906 at KLIA",
+      "RM 250.00 was debited from your card ending 7402 at KLIA",
       "",
       KNOWN
     );
@@ -97,7 +97,7 @@ describe("genericSniff", () => {
   it("captures HKD", () => {
     const out = genericSniff(
       "Card alert",
-      "HKD 1500 was debited from your card ending 5906 at HK DISNEYLAND",
+      "HKD 1500 was debited from your card ending 7402 at HK DISNEYLAND",
       "",
       KNOWN
     );
@@ -108,7 +108,7 @@ describe("genericSniff", () => {
   it("captures ₹ symbol as INR", () => {
     const out = genericSniff(
       "Card alert",
-      "₹1500 was debited from your card ending 5906 at SWIGGY",
+      "₹1500 was debited from your card ending 7402 at SWIGGY",
       "",
       KNOWN
     );
@@ -117,12 +117,12 @@ describe("genericSniff", () => {
   });
 
   it("rejects marketing email despite mentioning amount + card", () => {
-    // "Get Rs 500 cashback when you spend Rs 5000 on your card ending 5906"
+    // "Get Rs 500 cashback when you spend Rs 5000 on your card ending 7402"
     // — has amount, has last4, has 'spend' verb. But also has 2 marketing
     // signals (% cashback and offer language) → must be rejected.
     const out = genericSniff(
       "Special Offer for cardholders",
-      "Get 50% cashback when you spend on your card ending 5906. Offer expires soon. Click here to redeem.",
+      "Get 50% cashback when you spend on your card ending 7402. Offer expires soon. Click here to redeem.",
       "",
       KNOWN
     );
@@ -142,7 +142,7 @@ describe("genericSniff", () => {
   it("rejects email with currency + last4 but no transactional verb", () => {
     const out = genericSniff(
       "Statement summary",
-      "Your statement balance for card XX5906 is Rs 25000.",
+      "Your statement balance for card XX7402 is Rs 25000.",
       "",
       KNOWN
     );
@@ -152,7 +152,7 @@ describe("genericSniff", () => {
   it("rejects email with verb + last4 but no currency amount", () => {
     const out = genericSniff(
       "Card alert",
-      "Your card XX5906 has been used somewhere mysterious.",
+      "Your card XX7402 has been used somewhere mysterious.",
       "",
       KNOWN
     );
@@ -166,7 +166,7 @@ describe("genericSniff", () => {
   it("rejects an ICICI 'payment received' bill-payment confirmation", () => {
     const out = genericSniff(
       "Payment received on your ICICI Bank Credit Card.",
-      "Dear Customer, Greetings from ICICI Bank! We have received payment of INR 23,017.00 on your ICICI Bank Credit Card account 5524 XXXX XXXX 9004 on 05-Apr-2026.",
+      "Dear Customer, Greetings from ICICI Bank! We have received payment of INR 21,864.00 on your ICICI Bank Credit Card account 5524 XXXX XXXX 7907 on 05-Apr-2026.",
       "",
       KNOWN
     );
@@ -176,7 +176,7 @@ describe("genericSniff", () => {
   it("rejects an ICICI monthly e-statement summary", () => {
     const out = genericSniff(
       "ICICI Bank Credit Card Statement for the period  March 19 2026 to April 18 2026",
-      "Payment due by May 6, 2026 ICICI Bank Credit Card XX9004 Minimum Amount Due: ₹3,000.00 Total Amount Due ₹59,995.60 Pay now via UPI.",
+      "Payment due by May 6, 2026 ICICI Bank Credit Card XX7907 Minimum Amount Due: ₹3,000.00 Total Amount Due ₹57,214.80 Pay now via UPI.",
       "",
       KNOWN
     );
@@ -186,7 +186,7 @@ describe("genericSniff", () => {
   it("rejects an Axis 'Upcoming AutoPay' reminder (future-tense, not yet charged)", () => {
     const out = genericSniff(
       "Upcoming AutoPay txn. reminder",
-      "Here's the summary of your upcoming AutoPay transaction: Transaction Amount: INR 299.00 Merchant Name: Spotify India Pvt Ltd To be debited by: 26-04-2026 Axis Bank Credit card No. XX4455",
+      "Here's the summary of your upcoming AutoPay transaction: Transaction Amount: INR 329.00 Merchant Name: Spotify India Pvt Ltd To be debited by: 26-04-2026 Axis Bank Credit card No. XX7301",
       "",
       KNOWN
     );
@@ -196,7 +196,7 @@ describe("genericSniff", () => {
   it("rejects an Axis 'Pre-debit notification' (future-tense, not yet charged)", () => {
     const out = genericSniff(
       "Pre-debit notification on Axis Bank Card",
-      "We wish to inform you that payment of INR 1493.10 for Amazon Seller Services PL will be auto debited via Axis Bank Card No. XX4455 by 11-08-2025.",
+      "We wish to inform you that payment of INR 1538.70 for Amazon Seller Services PL will be auto debited via Axis Bank Card No. XX7301 by 11-08-2025.",
       "",
       KNOWN
     );
@@ -205,8 +205,8 @@ describe("genericSniff", () => {
 
   it("rejects the user's own customer-service reply about a reward-points dispute", () => {
     const out = genericSniff(
-      "Re: Your Service Request no. 240906326089 for reward points has been successfully processed",
-      "Dear Mr. Sethi, we have initiated a request for manual transfer and 5000 edge points has been transferred as per your request. Please spend Rs 150000 to check eligibility for the next milestone.",
+      "Re: Your Service Request no. 240900000003 for reward points has been successfully processed",
+      "Dear Mr. Mehra, we have initiated a request for manual transfer and 5000 edge points has been transferred as per your request. Please spend Rs 150000 to check eligibility for the next milestone.",
       "",
       KNOWN
     );
@@ -219,8 +219,8 @@ describe("genericSniff", () => {
 
   it("extracts merchant from an Axis reversal-summary email", () => {
     const out = genericSniff(
-      "INR 222.63 txn. reversed at UBER INDIA",
-      "Here's the summary of the reversal of your transaction: Transaction Amount: INR 222.63 Merchant Name: UBER INDIA Axis Bank Credit Card No. XX4455 Date & Time: 03-03-26, 22:12:17 IST Transaction Status: REVERSED",
+      "INR 236.17 txn. reversed at UBER INDIA",
+      "Here's the summary of the reversal of your transaction: Transaction Amount: INR 236.17 Merchant Name: UBER INDIA Axis Bank Credit Card No. XX7301 Date & Time: 03-03-26, 22:12:17 IST Transaction Status: REVERSED",
       "",
       KNOWN
     );
@@ -231,7 +231,7 @@ describe("genericSniff", () => {
   it("extracts merchant from an HDFC 'from X to HDFC Bank' reversal email", () => {
     const out = genericSniff(
       "Alert :  Update on your HDFC Bank Credit Card",
-      "HDFC BANK --> Dear Card Member, We're pleased to inform you that a transaction reversal has been initiated for Rs 2563.57, from MYNTRA VIA SMARTBUY to HDFC Bank Credit Card ending 5906 on 01-05-2025 19:41:16. Please allow up to 48 hours for the reversed transaction to reflect in your card statement.",
+      "HDFC BANK --> Dear Card Member, We're pleased to inform you that a transaction reversal has been initiated for Rs 2718.43, from MYNTRA VIA SMARTBUY to HDFC Bank Credit Card ending 7402 on 01-05-2025 19:41:16. Please allow up to 48 hours for the reversed transaction to reflect in your card statement.",
       "",
       KNOWN
     );
@@ -241,8 +241,8 @@ describe("genericSniff", () => {
 
   it("extracts merchant from an Axis legacy 'at X has been reversed' email", () => {
     const out = genericSniff(
-      "Transaction alert on Axis Bank Credit Card no. XX4455",
-      "Dear Kanwar Pal Singh Sethi, we wish to inform you that the transaction of INR 1082 on Axis Bank Credit Card no. XX4455 on 31-08-25 00:13:08 IST at EXPLOREX TE has been reversed.",
+      "Transaction alert on Axis Bank Credit Card no. XX7301",
+      "Dear Arjun Dev Rana Mehra, we wish to inform you that the transaction of INR 1124 on Axis Bank Credit Card no. XX7301 on 31-08-25 00:13:08 IST at EXPLOREX TE has been reversed.",
       "",
       KNOWN
     );

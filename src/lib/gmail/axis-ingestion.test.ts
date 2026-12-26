@@ -2,14 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import { simpleParser } from "mailparser";
 import { parseTxnEmailWithFallback } from "../parsers/registry";
 
-const messageId = "1a178bdfcc61dcce";
+const messageId = "1a17000000000001";
 const receivedAt = new Date("2026-10-26T15:04:39Z");
 const subject = "Transaction alert on Axis Bank Credit Card";
 const body =
   "26-10-2026 Dear Customer, Here's the summary of your Axis Bank Credit Card transaction: " +
-  "Transaction amount (INR):\xa0 INR\xa0 114580 Merchant name: INDIGO AIRL " +
-  "Axis Bank Credit Card No.: XX4455 Date and time: 26-10-2026 20:34:36 IST " +
-  "Available limit (INR): 330549.52 Total credit limit (INR): 1217000";
+  "Transaction amount (INR):\xa0 INR\xa0 107630 Merchant name: INDIGO AIRL " +
+  "Axis Bank Credit Card No.: XX7301 Date and time: 26-10-2026 20:34:36 IST " +
+  "Available limit (INR): 318204.76 Total credit limit (INR): 1250000";
 
 // Recreate the stored alert's undecodable separator bytes in a MIME fixture.
 // Mock only the IMAP transport: MIME decoding, normalization, and both parser
@@ -34,7 +34,7 @@ vi.mock("imapflow", () => ({
     async getMailboxLock() { return { release() {} }; }
     async search() { return [7]; }
     async *fetch() {
-      yield { uid: 7, emailId: BigInt("0x1a178bdfcc61dcce").toString() };
+      yield { uid: 7, emailId: BigInt("0x1a17000000000001").toString() };
     }
     async fetchOne() { return { source: transport.source, internalDate: receivedAt }; }
     async logout() {}
@@ -50,7 +50,7 @@ async function ingest(rawBody: string, rawSubject = subject) {
     expect(await source.search("fixture")).toEqual([messageId]);
     const message = await source.fetchMessage(messageId);
     const parsed = parseTxnEmailWithFallback(
-      message.from, message.subject, message.textBody, message.snippet, new Set(["4455"]),
+      message.from, message.subject, message.textBody, message.snippet, new Set(["7301"]),
     );
     return { message, parsed };
   } finally {
@@ -59,31 +59,31 @@ async function ingest(rawBody: string, rawSubject = subject) {
 }
 
 describe("Axis IndiGo alert through IMAP decoding and transaction parsing", () => {
-  it("recovers the real 114580 charge instead of silently losing a seen email", async () => {
+  it("recovers the real 107630 charge instead of silently losing a seen email", async () => {
     const decoded = await simpleParser(mime(body));
-    expect(decoded.text).toContain("(INR):\ufffd INR\ufffd 114580");
+    expect(decoded.text).toContain("(INR):\ufffd INR\ufffd 107630");
     const { message, parsed } = await ingest(body);
     expect(message.textBody).not.toContain("\ufffd");
     expect(message.internalDate).toBe(receivedAt.getTime());
     expect(parsed).toMatchObject({
-      amount_inr: 114580, card_last4: "4455", merchant_raw: "INDIGO AIRL", txn_type: "debit",
+      amount_inr: 107630, card_last4: "7301", merchant_raw: "INDIGO AIRL", txn_type: "debit",
     });
     expect(parsed?.low_confidence).toBeUndefined();
   });
 
   it.each(["", "0", "."])("never uses the credit limit when the amount is %j", async (amount) => {
-    expect((await ingest(body.replace("114580", amount))).parsed).toBeNull();
+    expect((await ingest(body.replace("107630", amount))).parsed).toBeNull();
   });
 
   it("keeps foreign spend separate from the available INR limit", async () => {
-    const { parsed } = await ingest(body.replace("(INR):\xa0 INR\xa0 114580", "(USD):\xa0 USD\xa0 114.58"));
-    expect(parsed).toMatchObject({ amount_inr: 0, currency: "USD", amount_original: 114.58 });
+    const { parsed } = await ingest(body.replace("(INR):\xa0 INR\xa0 107630", "(USD):\xa0 USD\xa0 107.63"));
+    expect(parsed).toMatchObject({ amount_inr: 0, currency: "USD", amount_original: 107.63 });
   });
 
   it("does not turn a declined attempt into a charge", async () => {
     const { parsed } = await ingest(
-      "Transaction attempt for INR\xa0 5107.25 on your Axis Bank Credit Card no. XX4455 has been declined.",
-      "Transaction declined for Transaction alert on Axis Bank Credit Card no. XX4455",
+      "Transaction attempt for INR\xa0 5342.75 on your Axis Bank Credit Card no. XX7301 has been declined.",
+      "Transaction declined for Transaction alert on Axis Bank Credit Card no. XX7301",
     );
     expect(parsed).toBeNull();
   });

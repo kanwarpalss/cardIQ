@@ -3,7 +3,6 @@
 
 import { createHash } from "crypto";
 import type { StatementLine } from "./parse";
-export { REISSUED_CARDS } from "./reissued-cards";
 
 export type DbTxn = {
   id: string;
@@ -49,7 +48,7 @@ const HOW_RANK: Record<Match["how"], number> = { exact: 0, foreign: 0, foreign_i
 /**
  * One-to-one pairing: every candidate pair (same card, same direction, money agrees,
  * dates within the window) is ranked by money agreement, then date distance, and
- * taken greedily, so two identical ₹196 coffees on one day pair with two alerts,
+ * taken greedily, so two identical ₹204 coffees on one day pair with two alerts,
  * never one alert twice.
  */
 /**

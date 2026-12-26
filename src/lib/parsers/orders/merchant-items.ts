@@ -2,7 +2,7 @@
 // whose purchase is always the same known thing. KP-curated.
 //
 // Why this exists: some merchants bill through a payment rail (GoRally charges
-// via Razorpay → "Payment successful for GoRally ₹350", zero items) yet the
+// via Razorpay → "Payment successful for GoRally ₹380", zero items) yet the
 // purchase is unambiguous. Rather than leave the order blank, we stamp the known
 // item so the ledger reads what it actually was.
 //

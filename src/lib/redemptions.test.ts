@@ -212,7 +212,7 @@ describe("collectExpiring — exclusions", () => {
     expect(items[0].amount).toBeNull();
   });
   it("a recorded miles expiry does not establish how much of the total balance expires", () => {
-    const items = collectExpiring({ ...empty, loyalty: [loyalty({ points_balance: 136093, points_expire_on: day(5) })] }, 30, TODAY);
+    const items = collectExpiring({ ...empty, loyalty: [loyalty({ points_balance: 131527, points_expire_on: day(5) })] }, 30, TODAY);
     expect(items[0].amount).toBeNull();
     expect(items[0].detail).toContain("portion unconfirmed");
   });

@@ -244,8 +244,8 @@ You are cardIQ, a concise credit-card research assistant.
 I'm based in India, optimize for spends...
 
 # CARDS
-- Axis Magnus Burgundy (••2294)
-- Axis Magnus Burgundy - Papa (••4455)
+- Axis Magnus Burgundy (••7309)
+- Axis Magnus Burgundy - second account (••7301)
 
 # KNOWLEDGE BASE
 (empty until KB fetch is implemented)

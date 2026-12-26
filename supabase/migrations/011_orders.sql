@@ -33,7 +33,7 @@ create table if not exists orders (
   source           text not null check (source in ('amazon','swiggy','zomato','bigbasket','blinkit')),
   kind             text not null default 'order' check (kind in ('order','refund')),
   gmail_message_id text not null,
-  order_ref        text,                 -- platform's own order number (BNN-…, 8266257923, 404-…)
+  order_ref        text,                 -- platform's own order number (BNN-…, 8200000123, 404-…)
   merchant_name    text,                 -- restaurant/store when the platform is a marketplace (Swiggy/Zomato)
   total_amount     numeric(12,2),        -- NULL when the email carries no amount (Amazon Delivered)
   order_at         timestamptz not null, -- email internalDate — close enough to charge date for matching

@@ -95,7 +95,7 @@ describe("matchVoucherBatchToCharge — real Gyftr purchase shapes", () => {
   it("accepts an observed convenience fee above face value", () => {
     expect(matchVoucherBatchToCharge(
       { faceValue: 10_000, purchasedAt: "2026-07-03T04:39:29Z", voucherCount: 1 },
-      [txn({ amount_inr: 10_413, txn_at: "2026-07-03T04:39:30Z" })]
+      [txn({ amount_inr: 10_387, txn_at: "2026-07-03T04:39:30Z" })]
     )).toEqual({ txnId: "t1", confidence: "high" });
   });
 

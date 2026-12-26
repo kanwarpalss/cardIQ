@@ -4,7 +4,7 @@ import type { SeenRow } from "../parsers/format-watch";
 import type { MailSource, NormalizedMessage } from "./mail-source";
 
 const banks = ["hsbc.bank.in"];
-const known = new Set(["4502"]);
+const known = new Set(["7503"]);
 
 const message = (id: string, from: string): NormalizedMessage => ({
   id,
@@ -12,7 +12,7 @@ const message = (id: string, from: string): NormalizedMessage => ({
   subject: "Card update",
   from,
   dateHeader: null,
-  textBody: "Your HSBC Credit Card xx4502 was used at SHOP.",
+  textBody: "Your HSBC Credit Card xx7503 was used at SHOP.",
   htmlBody: "",
   snippet: "",
   attachments: [],
@@ -46,7 +46,7 @@ describe("mailbox watch shares the sync archive", () => {
     await runMailboxWatch(archivedWatchSource(transport, archive), known, banks);
     expect(transport.fetchMessage).toHaveBeenCalledTimes(1);
     expect(archive.write).toHaveBeenCalledTimes(1);
-    expect(rows.get("a")?.raw_body).toContain("4502");
+    expect(rows.get("a")?.raw_body).toContain("7503");
   });
   it("reports archive read failures instead of silently downloading again", async () => {
     const transport = source();

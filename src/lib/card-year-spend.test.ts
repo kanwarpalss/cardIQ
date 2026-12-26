@@ -1,8 +1,11 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { cardYearSpend, parseRupees, type CardYearTxn, type SpendCard } from "./card-year-spend";
 
+// Made-up endings: the real chains are locked in private-details.ts.
+vi.mock("./private-details", () => ({ reissuedCards: () => [["7705", "0724", "7206"], ["0245", "7619", "7402"]] }));
+
 const card: SpendCard = {
-  id: "card", last4: "5906", product_key: "hdfc_infinia", nickname: null, anniversary_date: "2000-04-01",
+  id: "card", last4: "7402", product_key: "hdfc_infinia", nickname: null, anniversary_date: "2000-04-01",
 };
 const now = new Date("2026-12-25T17:00:00Z");
 const txn = (patch: Partial<CardYearTxn> = {}): CardYearTxn => ({
@@ -24,10 +27,10 @@ it("cuts at midnight in India and puts statement dates and billed rupees ahead o
 });
 
 it("combines verified reissued card numbers once and keeps paise exact", () => {
-  const [account, extra] = cardYearSpend([{ ...card, id: "old", last4: "0204" }, card], [
-    txn({ card_last4: "0204", amount_inr: 0.10 }),
-    txn({ card_last4: "8609", amount_inr: 0.20 }),
-    txn({ card_last4: "5906", amount_inr: 0.01, txn_type: "credit" }),
+  const [account, extra] = cardYearSpend([{ ...card, id: "old", last4: "0245" }, card], [
+    txn({ card_last4: "0245", amount_inr: 0.10 }),
+    txn({ card_last4: "7619", amount_inr: 0.20 }),
+    txn({ card_last4: "7402", amount_inr: 0.01, txn_type: "credit" }),
     txn({ amount_inr: 1000, txn_at: "2026-12-26T00:00:00Z" }),
   ], [], now);
   expect(extra).toBeUndefined();

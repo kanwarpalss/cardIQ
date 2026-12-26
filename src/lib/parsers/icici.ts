@@ -2,18 +2,18 @@
 //
 // Debit format:
 //   Subject: "Transaction alert for your ICICI Bank Credit Card"
-//   Body:    "Your ICICI Bank Credit Card XX9004 has been used for a
-//             transaction of INR 6000.00 on Apr 06, 2026 at 10:35:11.
+//   Body:    "Your ICICI Bank Credit Card XX7907 has been used for a
+//             transaction of INR 6500.00 on Apr 06, 2026 at 10:35:11.
 //             Info: REWARD 360 GLOBAL SERV."
 //
 // Credit/reversal format (assumed — limited samples):
-//   "INR X.XX has been reversed/refunded to your ICICI Bank Credit Card XX9004
+//   "INR X.XX has been reversed/refunded to your ICICI Bank Credit Card XX7907
 //    on Apr 06, 2026 at 10:35:11."
 
 import type { ParsedTxn } from "./axis";
 import { detectCurrency, isInr } from "../currency";
 
-// "Credit Card XX9004 has been used for a transaction of INR 6000.00 on Apr 06, 2026 at 10:35:11. Info: MERCHANT"
+// "Credit Card XX7907 has been used for a transaction of INR 6500.00 on Apr 06, 2026 at 10:35:11. Info: MERCHANT"
 const TXN_RE =
   /Credit\s+Card\s+XX(\d{4})\s+has\s+been\s+used\s+for\s+a\s+transaction\s+of\s+([A-Z]{3}|Rs\.?)\s+([\d,]+(?:\.\d{1,2})?)\s+on\s+(\w+\s+\d{1,2},\s+\d{4})(?:\s+at\s+|;\s*)(\d{2}:\d{2}:\d{2})(?:.*?Info:\s*(.+?))?(?:\.\s|The Available|$)/i;
 

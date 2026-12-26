@@ -5,15 +5,15 @@ import { CARD_REGISTRY } from "@/lib/cards/registry";
 // Real subject lines and senders from KP's inbox and the four blog feeds,
 // Jul–Nov 2026. Each one is labelled by what it actually was.
 const DEALS: [string, string][] = [
-  ["Marriott-Bonvoy@points-mail.com", "Kanwar P, Buy Points Before The Highest Bonus Drops"],
+  ["Marriott-Bonvoy@points-mail.com", "Arjun D, Buy Points Before The Highest Bonus Drops"],
   ["Marriott-Bonvoy@points-mail.com", "Your 55% Bonus Points Offer Is Going Fast"],
   ["marriottbonvoy@email-marriott.com", "Act Fast to Get up to 55% Bonus Points ⏰"],
-  ["marriottbonvoy@email-marriott.com", "Ends 9/9: Get up to 50% Bonus Points, Kanwar Pal Singh"],
+  ["marriottbonvoy@email-marriott.com", "Ends 9/9: Get up to 50% Bonus Points, Arjun Dev Rana"],
   ["marriottbonvoy@email-marriott.com", "Limited Availability! Get Your Bonus Points Offer Now."],
   ["marriottbonvoy@info.email-marriott.com", "Last Chance! KrisFlyer Miles to Points: 10% Bonus"],
   ["singaporeair@email.singaporeair.com", "Enjoy 50% bonus rewards when you convert between KrisFlyer miles and ALL Accor Reward points"],
   ["singaporeair@email.singaporeair.com", "Enjoy 10% bonus Marriott Bonvoy® points this September"],
-  ["noreply@h5.hilton.com", "Kanwar Pal, last call for 100% Bonus Points"],
+  ["noreply@h5.hilton.com", "Arjun Dev, last call for 100% Bonus Points"],
   ["Live From A Lounge", "Deal: Buy Finnair Plus Avios with a 50% Discount"],
   ["CardExpert", "Amex Membership Rewards Just Got Better: Improved Transfers to Virgin Atlantic & Hilton"],
   ["Live From A Lounge", "Flipkart SuperCoins Conversion Bonus With 1:1 Airline Miles and 2:1 Accor Points through November 8, 2026"],

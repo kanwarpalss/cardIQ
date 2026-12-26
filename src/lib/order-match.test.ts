@@ -7,7 +7,7 @@ import { matchOrderToTxn, matchSplitOrderToTxn, type TxnLite, type OrderLite } f
 
 const txn = (over: Partial<TxnLite>): TxnLite => ({
   id: "t1",
-  amount_inr: 365,
+  amount_inr: 397,
   txn_at: "2026-07-06T05:30:00Z",
   merchant: "Swiggy",
   txn_type: "debit",
@@ -17,7 +17,7 @@ const txn = (over: Partial<TxnLite>): TxnLite => ({
 const order = (over: Partial<OrderLite>): OrderLite => ({
   source: "swiggy",
   kind: "order",
-  total_amount: 365,
+  total_amount: 397,
   order_at: "2026-07-06T05:20:00Z",
   ...over,
 });
@@ -29,8 +29,8 @@ describe("matchOrderToTxn — amount-bearing orders", () => {
 
   it("matches the direct-card portion of an explicitly parsed split", () => {
     const m = matchOrderToTxn(
-      order({ source: "shopify", merchant_name: "Birkenstock", total_amount: 5793, card_paid_amount: 793 }),
-      [txn({ merchant: "Birkenstock India", amount_inr: 793 })]
+      order({ source: "shopify", merchant_name: "Birkenstock", total_amount: 5846, card_paid_amount: 846 }),
+      [txn({ merchant: "Birkenstock India", amount_inr: 846 })]
     );
     expect(m).toEqual({ txnId: "t1", confidence: "high" });
   });
@@ -45,8 +45,8 @@ describe("matchOrderToTxn — amount-bearing orders", () => {
   });
 
   it("amount tolerance is ₹0.75 (bank paise rounding), not more", () => {
-    expect(matchOrderToTxn(order({ total_amount: 365.33 }), [txn({ amount_inr: 365 })])).not.toBeNull();
-    expect(matchOrderToTxn(order({}), [txn({ amount_inr: 367 })])).toBeNull();
+    expect(matchOrderToTxn(order({ total_amount: 397.33 }), [txn({ amount_inr: 397 })])).not.toBeNull();
+    expect(matchOrderToTxn(order({}), [txn({ amount_inr: 399 })])).toBeNull();
   });
 
   it("low + nearest when TWO affine txns share the amount (ambiguity never gets high)", () => {
@@ -59,8 +59,8 @@ describe("matchOrderToTxn — amount-bearing orders", () => {
 
   it("no affinity + paise amount + unique + same-day → medium (renamed Zomato txn)", () => {
     const m = matchOrderToTxn(
-      order({ source: "zomato", total_amount: 747.33 }),
-      [txn({ merchant: "YUKI", amount_inr: 747.33 })]
+      order({ source: "zomato", total_amount: 812.47 }),
+      [txn({ merchant: "YUKI", amount_inr: 812.47 })]
     );
     expect(m).toEqual({ txnId: "t1", confidence: "medium" });
   });
@@ -75,18 +75,18 @@ describe("matchOrderToTxn — amount-bearing orders", () => {
 
   it("asks about an unrecognised descriptor even when the amount and seconds agree", () => {
     const m = matchOrderToTxn(
-      order({ source: "shopify", merchant_name: "ellementry", total_amount: 2469, order_at: "2026-07-13T20:44:29Z" }),
-      [txn({ merchant: "Dileep Esse", amount_inr: 2469, txn_at: "2026-07-13T20:44:26Z" })]
+      order({ source: "shopify", merchant_name: "ellementry", total_amount: 2643, order_at: "2026-07-13T20:44:29Z" }),
+      [txn({ merchant: "Dileep Esse", amount_inr: 2643, txn_at: "2026-07-13T20:44:26Z" })]
     );
     expect(m).toEqual({ txnId: "t1", confidence: "medium" });
   });
 
   it("tight-window HIGH still needs UNIQUENESS: two same-amount txns within 5 min → refuses", () => {
     // The auto-confirm shortcut must never fire when the amount is ambiguous.
-    const base = { source: "generic" as const, merchant_name: "Acme", total_amount: 2469, order_at: "2026-07-13T20:44:00Z" };
+    const base = { source: "generic" as const, merchant_name: "Acme", total_amount: 2643, order_at: "2026-07-13T20:44:00Z" };
     const m = matchOrderToTxn(order(base), [
-      txn({ id: "a", merchant: "Zzz", amount_inr: 2469, txn_at: "2026-07-13T20:44:30Z" }),
-      txn({ id: "b", merchant: "Yyy", amount_inr: 2469, txn_at: "2026-07-13T20:45:30Z" }),
+      txn({ id: "a", merchant: "Zzz", amount_inr: 2643, txn_at: "2026-07-13T20:44:30Z" }),
+      txn({ id: "b", merchant: "Yyy", amount_inr: 2643, txn_at: "2026-07-13T20:45:30Z" }),
     ]);
     expect(m).toBeNull();
   });
@@ -108,16 +108,16 @@ describe("matchOrderToTxn — amount-bearing orders", () => {
 
   it("D2C brand-token affinity: Inmarwar order ↔ 'Raz*inmarwar' descriptor → high", () => {
     const m = matchOrderToTxn(
-      order({ source: "shopify", merchant_name: "Inmarwar", total_amount: 23999 }),
-      [txn({ merchant: "Raz*inmarwar", amount_inr: 23999 })]
+      order({ source: "shopify", merchant_name: "Inmarwar", total_amount: 21749 }),
+      [txn({ merchant: "Raz*inmarwar", amount_inr: 21749 })]
     );
     expect(m).toEqual({ txnId: "t1", confidence: "high" });
   });
 
   it("D2C, no name overlap: Postbox order ↔ 'hourglass' descriptor links same-day → medium", () => {
     const m = matchOrderToTxn(
-      order({ source: "shopify", merchant_name: "The Postbox", total_amount: 1499 }),
-      [txn({ merchant: "hourglass", amount_inr: 1499 })]
+      order({ source: "shopify", merchant_name: "The Postbox", total_amount: 1609 }),
+      [txn({ merchant: "hourglass", amount_inr: 1609 })]
     );
     expect(m).toEqual({ txnId: "t1", confidence: "medium" });
   });
@@ -134,10 +134,10 @@ describe("matchOrderToTxn — amount-bearing orders", () => {
 
   it("no affinity + paise but MULTIPLE candidates → refuses to guess", () => {
     const m = matchOrderToTxn(
-      order({ source: "zomato", total_amount: 747.33 }),
+      order({ source: "zomato", total_amount: 812.47 }),
       [
-        txn({ id: "a", merchant: "YUKI", amount_inr: 747.33 }),
-        txn({ id: "b", merchant: "Cafe", amount_inr: 747.33 }),
+        txn({ id: "a", merchant: "YUKI", amount_inr: 812.47 }),
+        txn({ id: "b", merchant: "Cafe", amount_inr: 812.47 }),
       ]
     );
     expect(m).toBeNull();
@@ -149,8 +149,8 @@ describe("matchOrderToTxn — amount-bearing orders", () => {
 
   it("affinity works on parent-company merchant strings (Eternal = Zomato)", () => {
     const m = matchOrderToTxn(
-      order({ source: "zomato", total_amount: 612.45 }),
-      [txn({ merchant: "ETERNAL LIMITED", amount_inr: 612.45 })]
+      order({ source: "zomato", total_amount: 584.35 }),
+      [txn({ merchant: "ETERNAL LIMITED", amount_inr: 584.35 })]
     );
     expect(m?.confidence).toBe("high");
   });
@@ -158,29 +158,29 @@ describe("matchOrderToTxn — amount-bearing orders", () => {
 
 describe("matchSplitOrderToTxn — conservative voucher inference", () => {
   const birkenstock = order({
-    source: "shopify", merchant_name: "BIRKENSTOCK", total_amount: 5793,
+    source: "shopify", merchant_name: "BIRKENSTOCK", total_amount: 5846,
     order_at: "2026-07-15T19:21:11Z",
   });
 
-  it("reconstructs the real ₹5,000 voucher + ₹793 card example", () => {
+  it("reconstructs the real ₹5,000 voucher + ₹846 card example", () => {
     expect(matchSplitOrderToTxn(
       birkenstock,
-      [txn({ merchant: "Birkenstock India", amount_inr: 793, txn_at: "2026-07-15T19:20:00Z" })],
+      [txn({ merchant: "Birkenstock India", amount_inr: 846, txn_at: "2026-07-15T19:20:00Z" })],
       5000
-    )).toEqual({ txnId: "t1", confidence: "high", cardAmount: 793, voucherAmount: 5000 });
+    )).toEqual({ txnId: "t1", confidence: "high", cardAmount: 846, voucherAmount: 5000 });
   });
 
   it("refuses without enough compatible voucher balance", () => {
-    expect(matchSplitOrderToTxn(birkenstock, [txn({ merchant: "Birkenstock India", amount_inr: 793 })], 4999)).toBeNull();
+    expect(matchSplitOrderToTxn(birkenstock, [txn({ merchant: "Birkenstock India", amount_inr: 846 })], 4999)).toBeNull();
   });
 
   it("refuses a smaller unrelated charge even if the arithmetic works", () => {
-    expect(matchSplitOrderToTxn(birkenstock, [txn({ merchant: "Some Other Store", amount_inr: 793 })], 5000)).toBeNull();
+    expect(matchSplitOrderToTxn(birkenstock, [txn({ merchant: "Some Other Store", amount_inr: 846 })], 5000)).toBeNull();
   });
 
   it("refuses two plausible merchant charges rather than guessing", () => {
     expect(matchSplitOrderToTxn(birkenstock, [
-      txn({ id: "a", merchant: "Birkenstock India", amount_inr: 793 }),
+      txn({ id: "a", merchant: "Birkenstock India", amount_inr: 846 }),
       txn({ id: "b", merchant: "Birkenstock", amount_inr: 1293 }),
     ], 5000)).toBeNull();
   });
@@ -188,7 +188,7 @@ describe("matchSplitOrderToTxn — conservative voucher inference", () => {
   it("refuses invalid dates and non-finite money", () => {
     expect(matchSplitOrderToTxn(
       order({ ...birkenstock, order_at: "2026-02-30T19:21:11Z" }),
-      [txn({ merchant: "Birkenstock India", amount_inr: 793 })],
+      [txn({ merchant: "Birkenstock India", amount_inr: 846 })],
       5000
     )).toBeNull();
     expect(matchSplitOrderToTxn(
@@ -198,18 +198,18 @@ describe("matchSplitOrderToTxn — conservative voucher inference", () => {
     )).toBeNull();
     expect(matchSplitOrderToTxn(
       birkenstock,
-      [txn({ merchant: "Birkenstock India", amount_inr: 793 })],
+      [txn({ merchant: "Birkenstock India", amount_inr: 846 })],
       Number.POSITIVE_INFINITY
     )).toBeNull();
   });
 });
 
 describe("matchOrderToTxn — refunds", () => {
-  const refund = order({ source: "amazon", kind: "refund", total_amount: 69.42 });
+  const refund = order({ source: "amazon", kind: "refund", total_amount: 73.58 });
 
   it("matches CREDIT txns only", () => {
-    const credit = txn({ id: "c", merchant: "AMAZON PAY", amount_inr: 69.42, txn_type: "credit" });
-    const debit  = txn({ id: "d", merchant: "AMAZON PAY", amount_inr: 69.42, txn_type: "debit" });
+    const credit = txn({ id: "c", merchant: "AMAZON PAY", amount_inr: 73.58, txn_type: "credit" });
+    const debit  = txn({ id: "d", merchant: "AMAZON PAY", amount_inr: 73.58, txn_type: "debit" });
     expect(matchOrderToTxn(refund, [debit])).toBeNull();
     expect(matchOrderToTxn(refund, [debit, credit])).toEqual({ txnId: "c", confidence: "high" });
   });
@@ -262,12 +262,12 @@ describe("matchOrderToTxn — missing or invalid payment evidence", () => {
 
   it("rejects runtime string money instead of relying on JavaScript coercion", () => {
     expect(matchOrderToTxn(
-      order({ total_amount: "365" as unknown as number }),
-      [txn({ amount_inr: 365 })]
+      order({ total_amount: "397" as unknown as number }),
+      [txn({ amount_inr: 397 })]
     )).toBeNull();
     expect(matchOrderToTxn(
-      order({ total_amount: 365 }),
-      [txn({ amount_inr: "365" as unknown as number })]
+      order({ total_amount: 397 }),
+      [txn({ amount_inr: "397" as unknown as number })]
     )).toBeNull();
   });
 });
@@ -295,8 +295,8 @@ describe("matchOrderToTxn — claimed transactions", () => {
 
 describe("matchOrderToTxn — exact boundaries", () => {
   it("amount diff of exactly ₹0.75 matches; ₹0.76 does not", () => {
-    expect(matchOrderToTxn(order({ total_amount: 365 }), [txn({ amount_inr: 365.75 })])).not.toBeNull();
-    expect(matchOrderToTxn(order({ total_amount: 365 }), [txn({ amount_inr: 365.7500001 })])).toBeNull();
+    expect(matchOrderToTxn(order({ total_amount: 397 }), [txn({ amount_inr: 397.75 })])).not.toBeNull();
+    expect(matchOrderToTxn(order({ total_amount: 397 }), [txn({ amount_inr: 397.7500001 })])).toBeNull();
   });
 
   it("exactly 5.0 days apart matches; one millisecond past does not", () => {

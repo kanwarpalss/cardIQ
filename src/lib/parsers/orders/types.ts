@@ -26,7 +26,7 @@ export type ParsedOrder = {
   source: OrderSource;
   /** 'refund' orders match CREDIT transactions; 'order' matches DEBIT. */
   kind: "order" | "refund";
-  /** Platform's own order number (BNN-…, 8266257923, 404-1234567-1234567). */
+  /** Platform's own order number (BNN-…, 8200000123, 404-1234567-1234567). */
   order_ref?: string;
   /** Restaurant / store name when the platform is a marketplace. */
   merchant_name?: string;

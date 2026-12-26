@@ -3,7 +3,7 @@
 /**
  * Format an amount in its native currency.
  * Examples:
- *   format(12272062, "IDR") → "IDR 12,272,062"
+ *   format(13640518, "IDR") → "IDR 13,640,518"
  *   format(50.5,    "USD") → "USD 50.50"
  *   format(1234,    null)  → "₹1,234"
  */

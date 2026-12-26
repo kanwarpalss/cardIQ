@@ -62,7 +62,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"  # use 
 npm run dev
 ```
 
-Open http://localhost:3901, sign in with Google, paste your Anthropic API key in Cards → Settings, add your two Magnus Burgundy cards (last4 `2294` and `4455`).
+Open http://localhost:3901, sign in with Google, paste your Anthropic API key in Cards → Settings, add your two Magnus Burgundy cards (last4 `7309` and `7301`).
 
 ### 4. Vercel
 

@@ -5,7 +5,7 @@ export const HSBC_TRAVELONE: CardSpec = {
   display_name: "HSBC TravelOne",
   issuer: "HSBC India",
   // HSBC's page says "Mastercard World Platform benefits" rather than naming the
-  // network outright. KP's statements confirm this is the product on card 3337.
+  // network outright. KP's statements confirm this is the product held.
   network: "Mastercard World",
 
   // HSBC TravelOne page and rewards page, read 2026-10-31: 4 points per ₹100 on

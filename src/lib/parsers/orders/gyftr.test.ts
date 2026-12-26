@@ -1,16 +1,17 @@
-// Tests for the Gyftr voucher parser. Grounded in KP's real 2026-06-22 email;
+// Tests for the Gyftr voucher parser. The wording is from a real 2026-06-22 email;
+// the codes and PINs are made up;
 // the money (face value) + the multi-voucher loop are the footguns, so each has
 // a case that would fail a naive single-shot parser.
 
 import { describe, it, expect } from "vitest";
 import { parseGyftrVouchers, isGyftrSender } from "./gyftr";
 
-// The real email body as extractBody yields it (HTML → whitespace-collapsed).
+// The email body as extractBody yields it (HTML → whitespace-collapsed).
 const REAL_BODY =
   "Dear Customer, Congratulations! Thank you for buying Gift Voucher from Gyftr " +
   "via HDFC Bank PayZapp Shop e-Vouchers. Please find your instant voucher details. " +
-  "Amazon Fresh Amazon Fresh E-Gift Card Code FVM4B44E36338 Value 2000 " +
-  "PIN 6014867399473193 Valid Till 21 Jun 2027 , For Important Instructions, " +
+  "Amazon Fresh Amazon Fresh E-Gift Card Code FVM0A00B00001 Value 2000 " +
+  "PIN 6010000000000001 Valid Till 21 Jun 2027 , For Important Instructions, " +
   "Redemption steps & T&C Click Here For any help regarding your Instant Voucher " +
   "Click Here or Call: 18001033313 Warm Regards, Team Instant Vouchers";
 
@@ -41,13 +42,13 @@ describe("parseGyftrVouchers — the real email", () => {
     expect(vouchers[0].faceValue).toBe(2000);
   });
   it("captures the gift-card code as the voucher id", () => {
-    expect(vouchers[0].code).toBe("FVM4B44E36338");
+    expect(vouchers[0].code).toBe("FVM0A00B00001");
   });
   it("parses Valid Till to an ISO date", () => {
     expect(vouchers[0].validTill).toBe("2027-06-21");
   });
   it("never captures the PIN (a live secret with no analytical value)", () => {
-    expect(JSON.stringify(vouchers[0])).not.toContain("6014867399473193");
+    expect(JSON.stringify(vouchers[0])).not.toContain("6010000000000001");
   });
 });
 
@@ -84,28 +85,28 @@ describe("parseGyftrVouchers — edge cases", () => {
 
   it("supports the HP Pay subject/body format without storing its PIN", () => {
     const subject = "Dear Customer - here is your HP Pay INR 5000 gift voucher from null";
-    const body = "Please find the details of your instant voucher enclosed below: Voucher Code: HPVG233437319599 Face Value: 5000.00 Valid Till: 12 Jan 2027";
+    const body = "Please find the details of your instant voucher enclosed below: Voucher Code: HPVG230000000002 Face Value: 5000.00 Valid Till: 12 Jan 2027";
     expect(parseGyftrVouchers(subject, body, "")).toEqual([{
-      brand: "HP Pay", faceValue: 5000, code: "HPVG233437319599", validTill: "2027-01-12",
+      brand: "HP Pay", faceValue: 5000, code: "HPVG230000000002", validTill: "2027-01-12",
     }]);
   });
 
   it("parses legacy SmartBuy table rows", () => {
     const body = "Thank you for buying Amazon Gift Code from Gyftr via HDFC Bank SmartBuy. " +
-      "QR Code E-Gift Card Code Face Value GCID Expiry Date JG6X-A92ES6-75DR 500.00 123456789 15 Feb 2023 For any help";
+      "QR Code E-Gift Card Code Face Value GCID Expiry Date JG6X-A00AA0-00AA 500.00 123456789 15 Feb 2023 For any help";
     expect(parseGyftrVouchers("Confidential - Your Gift Voucher details", body, "")).toEqual([{
-      brand: "Amazon", faceValue: 500, code: "JG6X-A92ES6-75DR", validTill: "2023-02-15",
+      brand: "Amazon", faceValue: 500, code: "JG6X-A00AA0-00AA", validTill: "2023-02-15",
     }]);
   });
 
   it("parses every row in a Reward Multiplier bulk table", () => {
     const subject = "Your Swiggy Money Voucher Gift Voucher worth INR 2000 from Reward Multiplier";
     const body = "QR Code E-Gift Card Code Face Value PIN Date " +
-      "VOGRGLVLC3703FDC 2000.00 817093 16 Mar 2025 " +
-      "VOGR62D4DZNW4AD2 2000.00 960961 16 Mar 2025 How to Redeem: Click here";
+      "VOGRAAAAA0000001 2000.00 810001 16 Mar 2025 " +
+      "VOGRAAAAA0000002 2000.00 960002 16 Mar 2025 How to Redeem: Click here";
     expect(parseGyftrVouchers(subject, body, "")).toEqual([
-      { brand: "Swiggy Money Voucher", faceValue: 2000, code: "VOGRGLVLC3703FDC", validTill: "2025-03-16" },
-      { brand: "Swiggy Money Voucher", faceValue: 2000, code: "VOGR62D4DZNW4AD2", validTill: "2025-03-16" },
+      { brand: "Swiggy Money Voucher", faceValue: 2000, code: "VOGRAAAAA0000001", validTill: "2025-03-16" },
+      { brand: "Swiggy Money Voucher", faceValue: 2000, code: "VOGRAAAAA0000002", validTill: "2025-03-16" },
     ]);
   });
 

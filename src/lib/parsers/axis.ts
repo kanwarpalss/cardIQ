@@ -1,30 +1,30 @@
 // Axis Bank credit-card transaction email parser.
 //
 // Confirmed format (debit, INR):
-//   Subject: "INR 1042 spent on credit card no. XX4455"
+//   Subject: "INR 1067 spent on credit card no. XX7301"
 //
 // Confirmed format (debit, foreign currency w/ INR equivalent):
-//   Subject: "USD 224.28 spent on credit card no. XX4455"
-//   Body:    "...Transaction Amount: USD 224.28 ... Indian Rupee Equivalent: INR 18923.45..."
+//   Subject: "USD 231.46 spent on credit card no. XX7301"
+//   Body:    "...Transaction Amount: USD 231.46 ... Indian Rupee Equivalent: INR 19544.30..."
 //
 // Confirmed format (debit, foreign currency WITHOUT INR equivalent):
-//   Subject: "IDR 12272062 spent on credit card no. XX4455"
-//   Body:    "...Transaction Amount: IDR 12272062 ... Available Limit: INR 112060.04 ..."
+//   Subject: "IDR 13640518 spent on credit card no. XX7301"
+//   Body:    "...Transaction Amount: IDR 13640518 ... Available Limit: INR 104275.36 ..."
 //   The body's "Available Limit" / "Total Credit Limit" lines also contain INR
 //   amounts — we MUST NOT pick those up as the transaction amount.
 //
 // Confirmed format (debit, "generic alert" template — seen starting 2026-10-21):
 //   Subject: "Transaction alert on Axis Bank Credit Card"  (NO amount/card/verb at all)
-//   Body:    "...Transaction amount (INR):  INR  52250 Merchant name: Aurikitchen
-//             Axis Bank Credit Card No.: XX4455 Date and time: 24-10-2026 12:53:54 IST
-//             Available limit (INR): 462486.21..."
+//   Body:    "...Transaction amount (INR):  INR  48720 Merchant name: Aurikitchen
+//             Axis Bank Credit Card No.: XX7301 Date and time: 24-10-2026 12:53:54 IST
+//             Available limit (INR): 438917.65..."
 //   Axis dropped the per-txn subject line entirely for this template, and the
 //   body has no transactional verb (debited/spent/etc.) either — before this
 //   was handled, every one of these emails silently vanished: SUBJECT_DEBIT_RE
 //   doesn't match the generic subject, and the generic-sniffer fallback's verb
 //   requirement (TXN_VERB_RE) also has nothing to match on. Do NOT confuse this
 //   with "Transaction declined for Transaction alert on Axis Bank Credit Card
-//   no. XX4455" — that's a decline notice (no money moved) and must stay
+//   no. XX7301" — that's a decline notice (no money moved) and must stay
 //   unparsed; SUBJECT_GENERIC_ALERT_RE is anchored with ^...$ so it can't.
 //
 // Rules:
@@ -35,17 +35,17 @@
 //     dashboard.
 //
 // Credit/refund:
-//   Subject: "INR 1042 refund credited to credit card no. XX4455"
+//   Subject: "INR 1067 refund credited to credit card no. XX7301"
 //
 // Confirmed format (legacy template, 2022-07 through 2025-08):
-//   Subject: "Transaction alert on Axis Bank Credit Card no. XX4455" (same
+//   Subject: "Transaction alert on Axis Bank Credit Card no. XX7301" (same
 //            subject reused for TWO different body shapes — see below)
 //   Debit body:  "...Thank you for using your [Axis Bank] [credit] card
-//                 no. XX4455 for INR 633 at PayU*Swiggy on 31-08-2025
+//                 no. XX7301 for INR 671 at PayU*Swiggy on 31-08-2025
 //                 19:58:40 IST. The total credit limit..."
 //   Reversal body: "...Thank you for banking with us. We wish to inform you
-//                 that the transaction of INR 1082 on Axis Bank Credit Card
-//                 no. XX4455 on 31-08-25 00:13:08 IST at EXPLOREX TE has
+//                 that the transaction of INR 1124 on Axis Bank Credit Card
+//                 no. XX7301 on 31-08-25 00:13:08 IST at EXPLOREX TE has
 //                 been reversed..."
 //   1444 "using" (debit) emails + 38 "banking with us...has been reversed"
 //   (credit) emails found in one real inbox, 1488 of them never captured by
@@ -56,7 +56,7 @@
 //   mandate charge) — so BOTH shapes are parsed, as two independent rows,
 //   exactly like the dashboard already treats any other debit+reversal pair.
 //   Whitespace before "on"/"INR" is inconsistent in real samples (e.g.
-//   "XX1722on", "ofINR") — regexes below use \s* rather than \s+ at those
+//   "XX7108on", "ofINR") — regexes below use \s* rather than \s+ at those
 //   joints for that reason, confirmed against all 1491 real stored emails.
 
 export type ParsedTxn = {
@@ -81,15 +81,15 @@ const SUBJECT_DEBIT_RE  = new RegExp(`([A-Z]{3})\\s+(${MONEY_RE})\\s+spent\\s+on
 const SUBJECT_CREDIT_RE = new RegExp(`([A-Z]{3})\\s+(${MONEY_RE})\\s+(?:refund\\s+)?credited\\s+(?:to\\s+)?(?:your\\s+)?credit\\s+card\\s+(?:no\\.\\s+)?XX(\\d{4})`, "i");
 // The 2026-10 "generic alert" template carries no amount/card info in the
 // subject at all — anchored so it never matches the longer "Transaction
-// declined for Transaction alert on Axis Bank Credit Card no. XX4455" subject.
+// declined for Transaction alert on Axis Bank Credit Card no. XX7301" subject.
 const SUBJECT_GENERIC_ALERT_RE = /^Transaction\s+alert\s+on\s+Axis\s+Bank\s+Credit\s+Card\s*$/i;
 // Optional "(INR)"/"(USD)" annotation the generic-alert template inserts
-// between "Amount" and the colon: "Transaction amount (INR):  INR  52250".
+// between "Amount" and the colon: "Transaction amount (INR):  INR  48720".
 const BODY_AMOUNT_RE    = new RegExp(`Transaction\\s+Amount\\s*(?:\\([A-Z]{3}\\))?\\s*[:\\s]+([A-Z]{3})\\s+(${MONEY_RE})`, "i");
 // For foreign-currency txns Axis usually includes "Indian Rupee Equivalent: INR XXX"
 const BODY_INR_EQUIV_RE = /Indian\s+Rupee\s+Equivalent[:\s]+INR\s+([\d,]+(?:\.\d{1,2})?)/i;
 // Generic-alert template has no card number in the subject — pull it from the
-// body's "Credit Card No.: XX4455" / "Credit Card No. XX4455" field instead.
+// body's "Credit Card No.: XX7301" / "Credit Card No. XX7301" field instead.
 const BODY_CARD_LAST4_RE = /Credit\s+Card\s+No\.?\s*[:\s]*XX(\d{4})/i;
 // The legacy (2022-2025) template's subject always ends in "no. XXnnnn" —
 // anchored at both ends so it can't match the longer decline subject

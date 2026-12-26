@@ -1,7 +1,7 @@
 import type { ParsedTxn } from "./axis";
 
 // Citi's old masked PAN includes a four-digit PREFIX before the Xs. Always
-// capture the suffix: 4304XXXXXXXX6589 is card 6589, not card 4304.
+// capture the suffix: 4304XXXXXXXX7705 is card 7705, not card 4304.
 const CARD = "(?:\\d{4}[X*]{4,}|[X*]{2,})?(\\d{4})(?!\\d)";
 const MONEY = "(?:\\d[\\d,]*(?:\\.\\d{1,2})?|\\.\\d{1,2})";
 const DATE = "(\\d{2}[-/](?:[A-Z]{3}|\\d{2})[-/]\\d{2,4})";

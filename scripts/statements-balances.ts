@@ -1,7 +1,7 @@
 /**
  * statements-balances.ts — save each card's reward-point balance from its
  * latest statement into reward_balances, so Transfer partners can show
- * "7,65,241 points · statement 15 Oct" instead of asking KP to type it.
+ * "7,48,316 points · statement 15 Oct" instead of asking KP to type it.
  *
  * Reads the text the statements pipeline already extracted
  * (~/.cardiq-statements/text, see statements-download/-unlock/-parse); it

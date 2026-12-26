@@ -10,12 +10,12 @@ const line = (over: Partial<StmtLineRef> & { key: string }): StmtLineRef => ({
   direction: "debit",
   kind: "purchase",
   foreign: null,
-  cardLast4: "4455",
+  cardLast4: "7301",
   page: 1,
   ...over,
 });
 const txn = (over: Partial<DbTxn> & { id: string }): DbTxn => ({
-  card_last4: "4455",
+  card_last4: "7301",
   amount_inr: 299,
   txn_type: "debit",
   day: "2026-10-04",
@@ -31,17 +31,17 @@ describe("amountAgreement", () => {
   });
 
   it("matches foreign alerts on the original amount, or within 5% when the statement omits the currency", () => {
-    const usd = txn({ id: "1", amount_inr: 372.3, original_currency: "USD", original_amount: 5.23 });
-    expect(amountAgreement(line({ key: "a", amount: 387.52, foreign: { currency: "USD", amount: 5.23 } }), usd)).toBe("foreign");
-    expect(amountAgreement(line({ key: "a", amount: 387.52 }), usd)).toBe("foreign_inr_approx");
+    const usd = txn({ id: "1", amount_inr: 388.7, original_currency: "USD", original_amount: 5.46 });
+    expect(amountAgreement(line({ key: "a", amount: 404.64, foreign: { currency: "USD", amount: 5.46 } }), usd)).toBe("foreign");
+    expect(amountAgreement(line({ key: "a", amount: 404.64 }), usd)).toBe("foreign_inr_approx");
     expect(amountAgreement(line({ key: "a", amount: 500 }), usd)).toBeNull();
   });
 });
 
 describe("matchLines", () => {
   it("pairs one-to-one: two identical coffees need two alerts", () => {
-    const lines = [line({ key: "a", amount: 196.35 }), line({ key: "b", amount: 196.35 })];
-    const r = matchLines(lines, [txn({ id: "1", amount_inr: 196.35 })]);
+    const lines = [line({ key: "a", amount: 204.75 }), line({ key: "b", amount: 204.75 })];
+    const r = matchLines(lines, [txn({ id: "1", amount_inr: 204.75 })]);
     expect(r.matches).toHaveLength(1);
     expect(r.unmatchedLines).toHaveLength(1);
   });
@@ -60,10 +60,10 @@ describe("matchLines", () => {
   });
 
   it("pairs across a reissued card's old and new numbers only when told they're one account", () => {
-    const l = line({ key: "a", cardLast4: "6589" });
-    const t = txn({ id: "1", card_last4: "0817" });
+    const l = line({ key: "a", cardLast4: "7705" });
+    const t = txn({ id: "1", card_last4: "0724" });
     expect(matchLines([l], [t]).matches).toHaveLength(0);
-    expect(matchLines([l], [t], (n) => (n === "0817" ? "6589" : n)).matches).toHaveLength(1);
+    expect(matchLines([l], [t], (n) => (n === "0724" ? "7705" : n)).matches).toHaveLength(1);
   });
 });
 
@@ -75,8 +75,8 @@ describe("secondPass", () => {
   });
 
   it("pairs a hotel hold with its settled charge by merchant, up to 21 days later", () => {
-    const hold = txn({ id: "1", day: "2025-12-03", amount_inr: 246621.11, original_currency: "USD", original_amount: 2742.92 });
-    const charge = line({ key: "a", date: "2025-12-15", amount: 218091.93, description: "HAMPTON INNS,SUNNYVALE HOTELS" });
+    const hold = txn({ id: "1", day: "2025-12-03", amount_inr: 251834.26, original_currency: "USD", original_amount: 2800.87 });
+    const charge = line({ key: "a", date: "2025-12-15", amount: 222706.48, description: "HAMPTON INNS,SUNNYVALE HOTELS" });
     const r = secondPass([charge], [hold], () => "Hampton");
     expect(r.repriced).toHaveLength(1);
   });
@@ -87,7 +87,7 @@ describe("secondPass", () => {
   });
 
   it("won't call a 10x difference the same purchase", () => {
-    const r = secondPass([line({ key: "a", amount: 21248.96, description: "HERTZ RENT A CAR" })], [txn({ id: "1", amount_inr: 185875.13 })], () => "Hertz Rent A");
+    const r = secondPass([line({ key: "a", amount: 22317.42, description: "HERTZ RENT A CAR" })], [txn({ id: "1", amount_inr: 195216.84 })], () => "Hertz Rent A");
     expect(r.repriced).toHaveLength(0);
   });
 });
@@ -102,15 +102,15 @@ describe("merchantsAgree", () => {
 });
 
 describe("numberInUse", () => {
-  const txns = [txn({ id: "1", card_last4: "6589", day: "2019-12-20" }), txn({ id: "2", card_last4: "0817", day: "2020-01-14" }), txn({ id: "3", card_last4: "0817", day: "2020-10-16" }), txn({ id: "4", card_last4: "6016", day: "2020-11-09" })];
+  const txns = [txn({ id: "1", card_last4: "7705", day: "2019-12-20" }), txn({ id: "2", card_last4: "0724", day: "2020-01-14" }), txn({ id: "3", card_last4: "0724", day: "2020-10-16" }), txn({ id: "4", card_last4: "7206", day: "2020-11-09" })];
   const spans = alertSpans(txns);
   it("picks the number whose alerts cover that day, or the nearest", () => {
-    expect(numberInUse(["6589", "0817", "6016"], "2020-05-01", spans, "6589")).toBe("0817");
-    expect(numberInUse(["6589", "0817", "6016"], "2023-01-01", spans, "6589")).toBe("6016");
-    expect(numberInUse(["6589", "0817", "6016"], "2019-12-01", spans, "6589")).toBe("6589");
+    expect(numberInUse(["7705", "0724", "7206"], "2020-05-01", spans, "7705")).toBe("0724");
+    expect(numberInUse(["7705", "0724", "7206"], "2023-01-01", spans, "7705")).toBe("7206");
+    expect(numberInUse(["7705", "0724", "7206"], "2019-12-01", spans, "7705")).toBe("7705");
   });
   it("keeps the printed number when it's in use that day", () => {
-    expect(numberInUse(["0817", "6016"], "2020-05-01", spans, "0817")).toBe("0817");
+    expect(numberInUse(["0724", "7206"], "2020-05-01", spans, "0724")).toBe("0724");
   });
 });
 
@@ -125,10 +125,10 @@ describe("statementLineKey", () => {
 
 describe("bank alerts win over merchant receipts", () => {
   it("gives a statement line to the bank's alert when a receipt for the same charge also fits", () => {
-    // Real case: a Tada receipt (SGD 14.12) and HDFC's alert (₹878.08) for one ride.
-    const l = line({ key: "tada", amount: 878.08, foreign: { currency: "SGD", amount: 14.12 } });
-    const receipt = txn({ id: "receipt", amount_inr: 875.21, original_currency: "SGD", original_amount: 14.12, fromBank: false });
-    const alert = txn({ id: "alert", amount_inr: 878.08, original_amount: 878.08 });
+    // Real case: a Tada receipt (SGD 14.68) and HDFC's alert (₹912.64) for one ride.
+    const l = line({ key: "tada", amount: 912.64, foreign: { currency: "SGD", amount: 14.68 } });
+    const receipt = txn({ id: "receipt", amount_inr: 909.72, original_currency: "SGD", original_amount: 14.68, fromBank: false });
+    const alert = txn({ id: "alert", amount_inr: 912.64, original_amount: 912.64 });
     for (const order of [[receipt, alert], [alert, receipt]]) {
       const out = matchLines([l], order);
       expect(out.matches.map((m) => m.txn.id)).toEqual(["alert"]);
@@ -154,7 +154,7 @@ describe("followCovered", () => {
 
 describe("planRemovals", () => {
   const c = (over: Partial<RemovalCandidate> & { id: string }): RemovalCandidate => ({
-    kind: "not_on_statement", account: "4455", day: "2025-08-10", direction: "debit", amount: 500, foreign: null,
+    kind: "not_on_statement", account: "7301", day: "2025-08-10", direction: "debit", amount: 500, foreign: null,
     followCovered: true, emiEvidence: false, ...over,
   });
   const reasons = (p: ReturnType<typeof planRemovals>) => Object.fromEntries([...p.remove, ...p.keep].map((x) => [x.id, x.reason]));
@@ -172,7 +172,7 @@ describe("planRemovals", () => {
   });
 
   it("pairs zero-rupee foreign holds by their foreign amount", () => {
-    const fx = { currency: "LKR", amount: 1320 };
+    const fx = { currency: "LKR", amount: 1410 };
     const p = planRemovals([c({ id: "d", amount: 0, foreign: fx }), c({ id: "r", amount: 0, foreign: fx, direction: "credit" }), c({ id: "x", amount: 0, foreign: { currency: "LKR", amount: 99 }, direction: "credit", followCovered: false })]);
     expect(reasons(p)).toEqual({ d: "hold_released", r: "hold_released", x: "next_statement_missing" });
   });
@@ -182,7 +182,7 @@ describe("planRemovals", () => {
   });
 
   it("keeps one copy of a purchase the bank turned into EMI and removes the rest", () => {
-    const p = planRemovals([c({ id: "a", amount: 43825.5, emiEvidence: true }), c({ id: "b", amount: 43825.5, emiEvidence: true })]);
+    const p = planRemovals([c({ id: "a", amount: 45916.5, emiEvidence: true }), c({ id: "b", amount: 45916.5, emiEvidence: true })]);
     expect(reasons(p)).toEqual({ a: "shown_as_emi", b: "second_copy" });
   });
 

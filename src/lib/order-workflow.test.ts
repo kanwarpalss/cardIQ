@@ -3,8 +3,8 @@ import { planOrderWorkflow, type WorkflowOrder, type WorkflowVoucher } from "./o
 import type { TxnLite } from "./order-match";
 
 // Synthetic fixtures only; no account identifiers or private receipts.
-const order = (p: Partial<WorkflowOrder> = {}): WorkflowOrder => ({ id: "o", source: "generic", kind: "order", gmail_message_id: "mail:o", merchant_name: "Instamart", order_ref: "synthetic-1", total_amount: 891, card_paid_amount: null, voucher_paid_amount: null, voucher_brand_key: null, payment_evidence: null, order_at: "2026-11-08T12:20:00Z", items: [{ name: "Synthetic groceries" }], txn_id: null, review_status: "unmatched", match_confidence: null, duplicate_of: null, voucher_draws: [], ...p });
-const txn = (p: Partial<TxnLite> = {}): TxnLite => ({ id: "t", merchant: "Swiggy", amount_inr: 891, txn_type: "debit", txn_at: "2026-11-08T12:00:00Z", ...p });
+const order = (p: Partial<WorkflowOrder> = {}): WorkflowOrder => ({ id: "o", source: "generic", kind: "order", gmail_message_id: "mail:o", merchant_name: "Instamart", order_ref: "synthetic-1", total_amount: 873, card_paid_amount: null, voucher_paid_amount: null, voucher_brand_key: null, payment_evidence: null, order_at: "2026-11-08T12:20:00Z", items: [{ name: "Synthetic groceries" }], txn_id: null, review_status: "unmatched", match_confidence: null, duplicate_of: null, voucher_draws: [], ...p });
+const txn = (p: Partial<TxnLite> = {}): TxnLite => ({ id: "t", merchant: "Swiggy", amount_inr: 873, txn_type: "debit", txn_at: "2026-11-08T12:00:00Z", ...p });
 const voucher = (p: Partial<WorkflowVoucher> = {}): WorkflowVoucher => ({ id: "v", gmail_message_id: "mail:v", brand_key: "swiggy", face_value: 2000, purchased_at: "2026-11-01T00:00:00Z", txn_id: "funding", match_confidence: "high", ...p });
 const run = (orders = [order()], txns = [txn()], vouchers: WorkflowVoucher[] = []) => planOrderWorkflow({ orders, txns, vouchers });
 
@@ -32,15 +32,15 @@ describe("shared order association workflow", () => {
     expect(r.orders[0]).toMatchObject({txn_id:"first",review_status:"pending"});
   });
   it("a richer duplicate cannot take a manually assigned charge", () => {
-    const manual = order({id:"manual",source:"razorpay",items:[],payment_evidence:"manual",card_paid_amount:891,voucher_paid_amount:0,txn_id:"t",review_status:"confirmed"});
+    const manual = order({id:"manual",source:"razorpay",items:[],payment_evidence:"manual",card_paid_amount:873,voucher_paid_amount:0,txn_id:"t",review_status:"confirmed"});
     const r=run([manual,order({id:"richer",source:"swiggy",order_at:"2026-11-08T12:21:00Z"})]);
     expect(r.orders[0]).toEqual(manual);
     expect(r.orders[1].txn_id).toBeNull();
     expect(run(r.orders,[txn()],r.vouchers).orders).toEqual(r.orders);
   });
   it("legacy manual draws retain their chosen voucher even without per-draw tags", () => {
-    const r=run([order({payment_evidence:"manual",card_paid_amount:0,voucher_paid_amount:891,voucher_draws:[{voucherId:"chosen",amount:891}]})],[],[voucher({id:"older"}),voucher({id:"chosen",purchased_at:"2026-11-02T00:00:00Z"})]);
-    expect(r.orders[0].voucher_draws?.map(d=>({voucherId:d.voucherId,amount:d.amount}))).toEqual([{voucherId:"chosen",amount:891}]);
+    const r=run([order({payment_evidence:"manual",card_paid_amount:0,voucher_paid_amount:873,voucher_draws:[{voucherId:"chosen",amount:873}]})],[],[voucher({id:"older"}),voucher({id:"chosen",purchased_at:"2026-11-02T00:00:00Z"})]);
+    expect(r.orders[0].voucher_draws?.map(d=>({voucherId:d.voucherId,amount:d.amount}))).toEqual([{voucherId:"chosen",amount:873}]);
     expect(run(r.orders,[],r.vouchers).orders).toEqual(r.orders);
   });
   it("an inferred split cannot demote a manually linked gateway receipt", () => {
@@ -50,25 +50,25 @@ describe("shared order association workflow", () => {
     expect(r.orders[1].txn_id).toBeNull();
   });
   it("releases legacy links whose amount evidence contradicts the charge, retaining both records",()=>{
-    const r=run([order({total_amount:99,txn_id:"t",review_status:"confirmed"})],[txn({amount_inr:2749})]);
+    const r=run([order({total_amount:99,txn_id:"t",review_status:"confirmed"})],[txn({amount_inr:2816})]);
     expect(r.orders[0]).toMatchObject({total_amount:99,txn_id:null,review_status:"unmatched"});
     expect(r.stats.invalidReleased).toBe(1);
   });
   it("preserves rejected manual allocations and reserves their voucher balance", () => {
-    const rejected=order({review_status:"rejected",payment_evidence:"manual",card_paid_amount:0,voucher_paid_amount:891,voucher_draws:[{voucherId:"v",amount:891,evidence:"manual"}]});
+    const rejected=order({review_status:"rejected",payment_evidence:"manual",card_paid_amount:0,voucher_paid_amount:873,voucher_draws:[{voucherId:"v",amount:873,evidence:"manual"}]});
     const r=run([rejected,order({id:"later",order_ref:"later",total_amount:500})],[],[voucher({face_value:1000})]);
     expect(r.orders[0]).toEqual(rejected);
-    expect(r.orders[1].voucher_draws?.reduce((sum,d)=>sum+d.amount,0)).toBe(109);
+    expect(r.orders[1].voucher_draws?.reduce((sum,d)=>sum+d.amount,0)).toBe(127);
   });
   it("does not rewrite a rejected legacy manual decision or match a full manual wallet payment", () => {
-    const rejected=order({review_status:"rejected",payment_evidence:"manual",voucher_paid_amount:891});
+    const rejected=order({review_status:"rejected",payment_evidence:"manual",voucher_paid_amount:873});
     expect(run([rejected],[],[voucher()]).orders[0]).toEqual(rejected);
-    expect(run([order({payment_evidence:"manual",voucher_paid_amount:891})]).orders[0].txn_id).toBeNull();
+    expect(run([order({payment_evidence:"manual",voucher_paid_amount:873})]).orders[0].txn_id).toBeNull();
   });
   it("a full-wallet receipt with a legacy null card portion cannot claim a direct charge", () => {
-    const r = run([order({voucher_paid_amount:891,payment_evidence:"email",txn_id:"t",review_status:"confirmed"})],[txn()],[voucher()]);
+    const r = run([order({voucher_paid_amount:873,payment_evidence:"email",txn_id:"t",review_status:"confirmed"})],[txn()],[voucher()]);
     expect(r.orders[0]).toMatchObject({card_paid_amount:0,txn_id:null});
-    expect(r.orders[0].voucher_draws?.[0].amount).toBe(891);
+    expect(r.orders[0].voucher_draws?.[0].amount).toBe(873);
   });
   it("distinct references within one minute remain separate purchases", () => {
     const r = run([order({ id: "a", order_ref: "ORDER-A" }), order({ id: "b", order_ref: "ORDER-B", order_at: "2026-11-08T12:21:00Z" })]);
@@ -80,15 +80,15 @@ describe("shared order association workflow", () => {
     expect(r.orders.every(o => !o.txn_id)).toBe(true);
   });
   it("a gateway cannot release a charge also reserved by a voucher purchase", () => {
-    const r = run([order({ total_amount:1793,merchant_name:"Birkenstock" }),order({id:"gateway",source:"razorpay",txn_id:"t",total_amount:793,items:[],review_status:"confirmed"})], [txn({merchant:"GYFTR BIRKENSTOCK",amount_inr:793})],[voucher({txn_id:"t",brand_key:"luxe",face_value:1000})]);
+    const r = run([order({ total_amount:1846,merchant_name:"Birkenstock" }),order({id:"gateway",source:"razorpay",txn_id:"t",total_amount:846,items:[],review_status:"confirmed"})], [txn({merchant:"GYFTR BIRKENSTOCK",amount_inr:846})],[voucher({txn_id:"t",brand_key:"luxe",face_value:1000})]);
     expect(r.orders[0].txn_id).toBeNull();
   });
   it("preserves a human allocation to its particular voucher and reserves it before guesses", () => {
-    const r = run([order({ voucher_paid_amount:891,card_paid_amount:0,payment_evidence:"manual",voucher_draws:[{voucherId:"new",amount:891,evidence:"manual"}] })], [], [voucher({id:"old"}),voucher({id:"new",purchased_at:"2026-11-02T00:00:00Z"})]);
+    const r = run([order({ voucher_paid_amount:873,card_paid_amount:0,payment_evidence:"manual",voucher_draws:[{voucherId:"new",amount:873,evidence:"manual"}] })], [], [voucher({id:"old"}),voucher({id:"new",purchased_at:"2026-11-02T00:00:00Z"})]);
     expect(r.orders[0].voucher_draws?.map(d => d.voucherId)).toEqual(["new"]);
   });
   it("a receipt stating full direct-card payment never becomes a guessed voucher payment", () => {
-    const r = run([order({card_paid_amount:891})], [], [voucher()]);
+    const r = run([order({card_paid_amount:873})], [], [voucher()]);
     expect(r.orders[0].voucher_draws).toEqual([]);
   });
   it("confirms the Instamart/Swiggy billing family and does not also draw a voucher", () => {
@@ -122,12 +122,12 @@ describe("shared order association workflow", () => {
     expect(run([order()], [txn()], [voucher({ txn_id: "t" })]).orders[0].txn_id).toBeNull();
   });
   it("reserves a new Gyftr funding batch before ordinary amount/time matching", () => {
-    const r = run([order()], [txn({ merchant: "GYFTR VIA SMARTBUY" })], [voucher({ face_value: 891, purchased_at: "2026-11-08T12:00:00Z", txn_id: null })]);
+    const r = run([order()], [txn({ merchant: "GYFTR VIA SMARTBUY" })], [voucher({ face_value: 873, purchased_at: "2026-11-08T12:00:00Z", txn_id: null })]);
     expect(r.vouchers[0].txn_id).toBe("t"); expect(r.orders[0].txn_id).toBeNull();
   });
   it("uses Swiggy Money for Instamart but never Instamart-only vouchers for restaurant orders", () => {
     const a = run([order()], [], [voucher()]);
-    expect(a.orders[0].voucher_draws?.[0]).toMatchObject({ amount: 891, evidence: "inferred_fifo" });
+    expect(a.orders[0].voucher_draws?.[0]).toMatchObject({ amount: 873, evidence: "inferred_fifo" });
     expect(run([order({ source: "swiggy", merchant_name: "Synthetic restaurant" })], [], [voucher({ brand_key: "swiggyinstamart" })]).orders[0].voucher_draws).toEqual([]);
   });
   it.each(["amazon", "blinkit", "swiggy"] as const)("%s imports get likely voucher links but full card matches never do", source => {
@@ -157,9 +157,9 @@ describe("shared order association workflow", () => {
     expect(r.orders.every(o => o.duplicate_of == null)).toBe(true);
   });
   it("retains a manual split, matching only its card portion", () => {
-    const r = run([order({ total_amount: 1000, card_paid_amount: 109, voucher_paid_amount: 891, voucher_brand_key: "swiggy", payment_evidence: "manual" })], [txn({ amount_inr: 109 })], [voucher()]);
+    const r = run([order({ total_amount: 1000, card_paid_amount: 127, voucher_paid_amount: 873, voucher_brand_key: "swiggy", payment_evidence: "manual" })], [txn({ amount_inr: 127 })], [voucher()]);
     expect(r.orders[0]).toMatchObject({ txn_id: "t", total_amount: 1000, payment_evidence: "manual" });
-    expect(r.orders[0].voucher_draws?.[0]).toMatchObject({ amount: 891, evidence: "manual" });
+    expect(r.orders[0].voucher_draws?.[0]).toMatchObject({ amount: 873, evidence: "manual" });
   });
   it("does not infer a split from balance that receipt evidence has already spent", () => {
     const r = run([order({ id: "evidence", total_amount: 2000, voucher_paid_amount: 2000, payment_evidence: "email", order_at: "2026-11-09T00:00:00Z" }), order({ total_amount: 1000 })], [txn({ amount_inr: 100 })], [voucher()]);

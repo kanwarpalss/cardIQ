@@ -10,19 +10,19 @@ The opening database snapshot contained 4,776 transactions and 20,646 archived m
 
 | Card suffix | New debits | New credits | Total recovered |
 |---|---:|---:|---:|
-| HDFC 3034 | 4 | 0 | 4 |
-| HSBC 3337 | 2 | 0 | 2 |
-| Citi 6016 | 103 | 5 | 108 |
-| Citi 6589 | 745 | 27 | 772 |
-| Citi 0817 | 139 | 3 | 142 |
-| ICICI 8006 | 65 | 0 | 65 |
-| HDFC 8609 | 0 | 3 | 3 |
-| HDFC 0204 | 0 | 14 | 14 |
+| HDFC 7806 | 4 | 0 | 4 |
+| HSBC 7604 | 2 | 0 | 2 |
+| Citi 7206 | 103 | 5 | 108 |
+| Citi 7705 | 745 | 27 | 772 |
+| Citi 0724 | 139 | 3 | 142 |
+| ICICI 7016 | 65 | 0 | 65 |
+| HDFC 7619 | 0 | 3 | 3 |
+| HDFC 0245 | 0 | 14 | 14 |
 | **Total** | **1,058** | **52** | **1,110** |
 
-HDFC 3034's four charges total **₹1,894**. HSBC 3337's two charges total **₹10,220**. The earlier Axis 4455 IndiGo recovery of ₹1,14,580 was already present in the opening snapshot and is additional to this audit's 1,110 rows. No additional omitted strict alerts were found for the other registered cards in that snapshot (Axis 4455/2294, HDFC 5906, ICICI 9004).
+HDFC 7806's four charges total **₹1,967**. HSBC 7604's two charges total **₹10,340**. The earlier Axis 7301 IndiGo recovery of ₹1,07,630 was already present in the opening snapshot and is additional to this audit's 1,110 rows. No additional omitted strict alerts were found for the other registered cards in that snapshot (Axis 7301/7309, HDFC 7402, ICICI 7907).
 
-Historical foreign amounts retain their original currency and amount. **25 old Citi 6589 events have no historical INR rate available**; they retain the application's INR-zero sentinel and must not be described as zero-value purchases or complete INR totals. Mixed currencies were never summed as rupees. Historical card suffixes were preserved without inventing registered card records.
+Historical foreign amounts retain their original currency and amount. **25 old Citi 7705 events have no historical INR rate available**; they retain the application's INR-zero sentinel and must not be described as zero-value purchases or complete INR totals. Mixed currencies were never summed as rupees. Historical card suffixes were preserved without inventing registered card records.
 
 ## Post-recovery checks
 
@@ -42,13 +42,13 @@ Local release checks: **791 tests across 43 files**, TypeScript, ESLint and prod
 
 ## Final runtime checks — 1 November 2026
 
-The fresh read-back has **5,921 transactions**, all 1,110 recovery links intact, no duplicate email IDs, no broken links and no remaining strict-parseable unmatched alerts. Later card-number repairs were preserved: stored Infinia charges totalling ₹5,988 and a retired HDFC charge of ₹199 had blank card numbers, which are now assigned from their own alert bodies.
+The fresh read-back has **5,921 transactions**, all 1,110 recovery links intact, no duplicate email IDs, no broken links and no remaining strict-parseable unmatched alerts. Later card-number repairs were preserved: stored Infinia charges totalling ₹6,264 and a retired HDFC charge of ₹209 had blank card numbers, which are now assigned from their own alert bodies.
 
 The signed-in Spend page shows **5,921 results under All time**, matching the database. The old eight-year cutoff hid 280 saved transactions and was removed in `202d08d`; Last 30 days still correctly narrows the result to 118. All other filters retain their checks.
 
 Release `de9f0dc` integrates the parser repairs, existing OAuth repair, HSBC/quiet-card/unlisted-sender/cardless safeguards and archive reuse. The exact mini release passed **852 tests across 46 files**, TypeScript, ESLint, production build and login health. Vercel production `dpl_81KfdpAjNfBz9QiLxjUGT4Dq4qsq` is READY on that revision. The mini warning endpoint rejected an invalid credential with 401, then returned 200 after scanning 15,062 unmatched archived emails and 27 mailbox messages. Its only findings were the 35 already-reviewed non-purchase notices; no check failed. Newly read diagnostic bodies are archived once; existing archive rows and transaction links are never overwritten. At that check there were 21,009 archived emails and zero cardless transactions.
 
-HSBC 4502's separately imported 32-event email dump is present, but its historical source remains incomplete (no alerts from 10 August to 18 September; an outstanding-balance notice also exceeds the dump's spend). The chosen email-only history cannot fill charges that were never supplied. American Express aggregate alerts likewise do not establish an individual-transaction history. These limitations prevent an absolute bank-ledger completeness claim.
+HSBC 7503's separately imported 32-event email dump is present, but its historical source remains incomplete (no alerts from 10 August to 18 September; an outstanding-balance notice also exceeds the dump's spend). The chosen email-only history cannot fill charges that were never supplied. American Express aggregate alerts likewise do not establish an individual-transaction history. These limitations prevent an absolute bank-ledger completeness claim.
 
 ## Assurance boundary
 

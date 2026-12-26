@@ -6,15 +6,15 @@
 //
 // Verified against KP's real emails:
 //  FLIGHT "Your Flight Booking with SmartBuy is Successful …":
-//    "smartbuy Flight --> … Amount Paid Rs 6,915 … Contact Number 9650077811
-//     IndiGo 6E - 6634 IXC BLR Class E … Airline PNR V3YIXX
+//    "smartbuy Flight --> … Amount Paid Rs 7,284 … Contact Number 9000000000
+//     IndiGo 6E - 1234 IXC BLR Class E … Airline PNR A1BCDE
 //     2023-OCT-19 08:10 IXC Chandigarh Terminal :- 3 h 05 min --Via-- Non-Stop
 //     2023-OCT-19 11:15 BLR Bangalore Terminal :- 1
-//     Passengers Adult 1: Mr. Amarjit Anand … Paid by card Rs 6,915"
+//     Passengers Adult 1: Mr. Rohan Iyer … Paid by card Rs 7,284"
 //  HOTEL "Your Hotel Booking with SmartBuy is Successful …":
-//    "smartbuy Hotel --> … Contact Number 9650077811 Goa Marriott Resort & Spa
+//    "smartbuy Hotel --> … Contact Number 9000000000 Goa Marriott Resort & Spa
 //     Miramar Beach, … 2023-09-29 2023-10-01 … Room Type : Guest room, 1 King,
-//     Garden view … Adult 1: Kanwar … Paid by card Rs 48,945"
+//     Garden view … Adult 1: Arjun … Paid by card Rs 46,985"
 //
 // total_amount is "Paid by card Rs X" — the card portion (points/vouchers cover
 // the rest), which is what matches the bank charge — NOT the full "Amount Paid".

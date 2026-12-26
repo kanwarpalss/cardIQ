@@ -7,7 +7,7 @@ import { describe, it, expect } from "vitest";
 import { findDuplicateOrders, planDedup, type DedupOrder, type DedupRow } from "./order-dedup";
 
 const o = (over: Partial<DedupOrder>): DedupOrder => ({
-  id: "x", source: "generic", itemsCount: 0, total_amount: 4181,
+  id: "x", source: "generic", itemsCount: 0, total_amount: 4361,
   order_at: "2026-07-12T10:00:00Z", txn_id: null, ...over,
 });
 
@@ -23,7 +23,7 @@ describe("findDuplicateOrders", () => {
   });
   it("flags a gateway confirmation as a duplicate of the merchant order (same ₹, same minute)", () => {
     // Real case: "Bath and Body Works" (merchant, has items) + "Apparel Group"
-    // (Razorpay gateway, no items) — one ₹4181 purchase.
+    // (Razorpay gateway, no items) — one ₹4361 purchase.
     const dup = findDuplicateOrders([
       o({ id: "merchant", source: "shopify", itemsCount: 2, order_at: "2026-07-12T10:00:00Z" }),
       o({ id: "gateway", source: "razorpay", itemsCount: 0, order_at: "2026-07-12T10:00:30Z" }),
@@ -46,11 +46,11 @@ describe("findDuplicateOrders", () => {
 
   it("clusters same-merchant status repeats by order_ref, regardless of time gap", () => {
     // BBW sends placed → packed → shipped → delivered over several days, each
-    // repeating the ₹4181 total under the same order number. The 5-min amount
+    // repeating the ₹4361 total under the same order number. The 5-min amount
     // window can't merge them; the shared order_ref must.
     const dup = findDuplicateOrders([
-      o({ id: "placed", source: "generic", itemsCount: 5, order_ref: "BBW01373248", merchantKey: "bathbodyworks", order_at: "2026-07-12T18:28:00Z" }),
-      o({ id: "delivered", source: "generic", itemsCount: 1, order_ref: "BBW01373248", merchantKey: "bathbodyworks", order_at: "2026-07-16T09:00:00Z" }),
+      o({ id: "placed", source: "generic", itemsCount: 5, order_ref: "BBW01000006", merchantKey: "bathbodyworks", order_at: "2026-07-12T18:28:00Z" }),
+      o({ id: "delivered", source: "generic", itemsCount: 1, order_ref: "BBW01000006", merchantKey: "bathbodyworks", order_at: "2026-07-16T09:00:00Z" }),
     ]);
     expect(dup.get("delivered")).toBe("placed"); // richer 'placed' is primary
     expect(dup.has("placed")).toBe(false);
@@ -74,7 +74,7 @@ describe("findDuplicateOrders", () => {
 
   it("does NOT merge same-time orders of DIFFERENT amounts", () => {
     const dup = findDuplicateOrders([
-      o({ id: "a", total_amount: 4181, order_at: "2026-07-12T10:00:00Z" }),
+      o({ id: "a", total_amount: 4361, order_at: "2026-07-12T10:00:00Z" }),
       o({ id: "b", total_amount: 999, order_at: "2026-07-12T10:00:10Z" }),
     ]);
     expect(dup.size).toBe(0);
@@ -93,8 +93,8 @@ describe("findDuplicateOrders", () => {
 
   it("tolerates paise rounding within ₹0.75", () => {
     const dup = findDuplicateOrders([
-      o({ id: "a", source: "shopify", itemsCount: 1, total_amount: 4181.0, order_at: "2026-07-12T10:00:00Z" }),
-      o({ id: "b", source: "razorpay", total_amount: 4181.5, order_at: "2026-07-12T10:00:05Z" }),
+      o({ id: "a", source: "shopify", itemsCount: 1, total_amount: 4361.0, order_at: "2026-07-12T10:00:00Z" }),
+      o({ id: "b", source: "razorpay", total_amount: 4361.5, order_at: "2026-07-12T10:00:05Z" }),
     ]);
     expect(dup.get("b")).toBe("a");
   });
@@ -116,7 +116,7 @@ describe("findDuplicateOrders", () => {
 
 describe("planDedup — resolution actions", () => {
   const row = (o: Partial<DedupRow>): DedupRow => ({
-    id: "x", source: "generic", itemsCount: 0, total_amount: 2897,
+    id: "x", source: "generic", itemsCount: 0, total_amount: 3012,
     order_at: "2026-07-12T10:00:00Z", txn_id: null, order_ref: "BBW1", merchantKey: "bbw",
     review_status: "unmatched", match_confidence: null, duplicate_of: null, ...o,
   });

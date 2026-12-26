@@ -3,10 +3,10 @@
 // on Shopify and send the standard Shopify "Thank you for your order" email.
 //
 // Verified against KP's real emails (2026-07-12):
-//   The Postbox  care@thepostbox.in  "…Confirmation email for Order #118863"
-//     item "Spark - Stationery Zipper Case / Classic Tan", Total Rs. 1,499.00
-//   Inmarwar     care@inmarwar.com   "Your order 10111500 confirmed."
-//     item "Sideboard, solid sheesham wood and steel, 4 doors × 1", Total Rs. 23,999
+//   The Postbox  care@thepostbox.in  "…Confirmation email for Order #120045"
+//     item "Spark - Stationery Zipper Case / Classic Tan", Total Rs. 1,609.00
+//   Inmarwar     care@inmarwar.com   "Your order 10200300 confirmed."
+//     item "Sideboard, solid sheesham wood and steel, 4 doors × 1", Total Rs. 21,749
 //
 // Body shape (after HTML-strip):
 //   … Your order summary  <NAME> × <QTY>  Rs. <price>
@@ -103,7 +103,7 @@ const ITEM_BLOCK_RE = new RegExp(
 
 /**
  * Best-effort line items from the order block. Delimits the qty with a × sign or
- * a spaced letter "x" ("Postbox x 1 Rs. 1,699.00").
+ * a spaced letter "x" ("Postbox x 1 Rs. 1,849.00").
  */
 function extractItems(content: string, brand?: string): OrderItem[] {
   const block = ITEM_BLOCK_RE.exec(content)?.[1];
@@ -113,7 +113,7 @@ function extractItems(content: string, brand?: string): OrderItem[] {
   // Primary: "<name> × <qty> … ₹<price>". The × never occurs in a name, and we
   // consume THROUGH the price (skipping a variant "L" or a repeated qty column
   // between the ×-qty and the ₹) so the next item's name starts clean —
-  // "… × 1 1 ₹1,182  Drop Bottle × 1 1 ₹1,437" splits into two tidy items.
+  // "… × 1 1 ₹1,264  Drop Bottle × 1 1 ₹1,529" splits into two tidy items.
   const withMultSign = new RegExp(
     String.raw`([^×]{2,150}?)\s*×\s*(\d+)[^×₹]*?(?:rs\.?|₹)\s*([\d,]+(?:\.\d{1,2})?)`,
     "gi"

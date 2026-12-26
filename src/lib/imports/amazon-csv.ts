@@ -94,7 +94,7 @@ export function parseAmazonOrderHistory(
   // matching what the card was billed). "Shipment Item Subtotal" is a SHIPMENT
   // aggregate REPEATED on every item row of the shipment — summing it triple-
   // counts multi-item shipments, so it's only a last resort behind true per-item
-  // columns (real Amazon.in export, order 114-7490334-2986640).
+  // columns (real Amazon.in export, order 114-3456789-9876543).
   const iItemTotal = [col(headers, "total", "amount"), col(headers, "total", "owed"), col(headers, "item", "subtotal"), col(headers, "item", "total")].find((x) => x >= 0) ?? -1;
   const iCur = col(headers, "currency");
   if (iOrder < 0 || iDate < 0 || iName < 0) return []; // not a recognisable order-history CSV

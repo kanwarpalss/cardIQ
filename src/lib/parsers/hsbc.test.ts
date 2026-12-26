@@ -1,5 +1,5 @@
-// HSBC's 2026-09 sender + template change. Bodies are real alerts from card
-// 4502 (the OTP digits are masked). The old parser and sender list dropped all
+// HSBC's 2026-09 sender + template change. Bodies are real alert
+// wording with made-up amounts and card endings. The old parser and sender list dropped all
 // of these without an error.
 
 import { describe, it, expect } from "vitest";
@@ -11,11 +11,11 @@ import { cleanMerchant } from "@/lib/merchant-clean";
 
 describe("HSBC debit amount bounds survive template changes", () => {
   for (const [name, body] of [
-    ["recent", (amount: string) => `Your HSBC Credit Card xx4502 was used for a transaction of INR ${amount} at MYGATE on 31/10/26. Available limit: INR 66297.00`],
-    ["legacy", (amount: string) => `your Credit card no ending with 3337,has been used for INR ${amount} for payment to ETERNAL LIMITED on 01 May 2026 at 21:22.`],
+    ["recent", (amount: string) => `Your HSBC Credit Card xx7503 was used for a transaction of INR ${amount} at MYGATE on 31/10/26. Available limit: INR 67415.00`],
+    ["legacy", (amount: string) => `your Credit card no ending with 7604,has been used for INR ${amount} for payment to ETERNAL LIMITED on 01 May 2026 at 21:22.`],
   ] as const) {
     it.each(["9".repeat(400), "9,,55.00"])(`${name} rejects corrupt money %s`, (amount) => {
-      expect(parseTxnEmailWithFallback("hsbc@hsbc.bank.in", "Credit Card Transaction Alert", body(amount), "", new Set(["4502", "3337"]))).toBeNull();
+      expect(parseTxnEmailWithFallback("hsbc@hsbc.bank.in", "Credit Card Transaction Alert", body(amount), "", new Set(["7503", "7604"]))).toBeNull();
     });
   }
 });
@@ -23,19 +23,19 @@ describe("HSBC debit amount bounds survive template changes", () => {
 const SENDER = "hsbc@hsbc.bank.in";
 const SUBJECT = "Credit Card Transaction Alert";
 const alert = (money: string, merchant: string, date: string) =>
-  `Dear Customer, We’re writing to confirm that your HSBC Credit Card xx4502 was used for a transaction of ${money} at ${merchant} on ${date}. Available limit: INR 66297.00 Amount due: INR 33703.00 If you did not make this transaction, please contact us promptly using the details available at: https://www.hsbc.bank.in/help/contact/ Regards, HSBC India`;
+  `Dear Customer, We’re writing to confirm that your HSBC Credit Card xx7503 was used for a transaction of ${money} at ${merchant} on ${date}. Available limit: INR 67415.00 Amount due: INR 52585.00 If you did not make this transaction, please contact us promptly using the details available at: https://www.hsbc.bank.in/help/contact/ Regards, HSBC India`;
 
 const OTP_BODY =
-  "Dear Customer, A One-Time Password (OTP) has been generated for a transaction on your HSBC Credit Card ending with 4502. This OTP is valid for 5 minutes. OTP: ****** Transaction details: Amount: INR 2590.65 Merchant: MYGATE Reference: HZDS Please don’t share this OTP with anyone. Regards, HSBC India";
+  "Dear Customer, A One-Time Password (OTP) has been generated for a transaction on your HSBC Credit Card ending with 7503. This OTP is valid for 5 minutes. OTP: ****** Transaction details: Amount: INR 2718.25 Merchant: MYGATE Reference: HZDS Please don’t share this OTP with anyone. Regards, HSBC India";
 const CREDITS_BODY =
-  "We have received credits of ₹ 1,140.00 on your HSBC credit card ending with 4502 on 22/10/2026. The amount has been adjusted against your outstanding balance. Kindly make the remaining payment of ₹ 89,208.42 within timeline to avoid any finance charges.";
+  "We have received credits of ₹ 1,220.00 on your HSBC credit card ending with 7503 on 22/10/2026. The amount has been adjusted against your outstanding balance. Kindly make the remaining payment of ₹ 84,617.36 within timeline to avoid any finance charges.";
 const LIMITS_BODY =
-  "Dear Customer, Transaction limits for your HSBC Credit Card ending with 4502 have been changed as per your request. Yours sincerely, HSBC India";
+  "Dear Customer, Transaction limits for your HSBC Credit Card ending with 7503 have been changed as per your request. Yours sincerely, HSBC India";
 
 describe("HSBC 2026-09 alert template", () => {
   it("reads the transaction amount, not the available limit or amount due", () => {
-    const out = parseHsbcTxn(SUBJECT, alert("INR 2590.65", "MYGATE", "31/10/26"));
-    expect(out).toMatchObject({ card_last4: "4502", amount_inr: 2590.65, merchant_raw: "MYGATE", txn_type: "debit" });
+    const out = parseHsbcTxn(SUBJECT, alert("INR 2718.25", "MYGATE", "31/10/26"));
+    expect(out).toMatchObject({ card_last4: "7503", amount_inr: 2718.25, merchant_raw: "MYGATE", txn_type: "debit" });
     expect(out?.txn_at.getFullYear()).toBe(2026);
     expect(out?.txn_at.getMonth()).toBe(9); // October
     expect(out?.txn_at.getDate()).toBe(31);
@@ -54,7 +54,7 @@ describe("HSBC 2026-09 alert template", () => {
   it("keeps a USD 1.00 hold as a foreign row, leaving INR to the FX step", () => {
     const out = parseHsbcTxn(SUBJECT, alert("USD 1.00", "GOOGLE", "19/09/26"));
     expect(out).toMatchObject({
-      card_last4: "4502",
+      card_last4: "7503",
       amount_inr: 0,
       currency: "USD",
       amount_original: 1,
@@ -84,18 +84,18 @@ describe("HSBC's new sender", () => {
   });
 
   it("routes to the HSBC parser", () => {
-    expect(parseTxnEmail(`HSBC <${SENDER}>`, SUBJECT, alert("INR 2590.65", "MYGATE", "31/10/26"))?.amount_inr).toBe(2590.65);
+    expect(parseTxnEmail(`HSBC <${SENDER}>`, SUBJECT, alert("INR 2718.25", "MYGATE", "31/10/26"))?.amount_inr).toBe(2718.25);
   });
 
   it("still routes a forwarded alert, which keeps HSBC as the sender", () => {
-    const out = parseTxnEmailWithFallback(SENDER, SUBJECT, alert("USD 1.00", "GOOGLE", "19/09/26"), "", new Set(["4502"]));
+    const out = parseTxnEmailWithFallback(SENDER, SUBJECT, alert("USD 1.00", "GOOGLE", "19/09/26"), "", new Set(["7503"]));
     expect(out).toMatchObject({ currency: "USD", amount_original: 1 });
     expect(out?.low_confidence).toBeUndefined();
   });
 });
 
 describe("HSBC emails that must never become transactions", () => {
-  const known = new Set(["4502"]);
+  const known = new Set(["7503"]);
 
   it("OTP email: no charge has happened yet, and the alert follows separately", () => {
     expect(parseTxnEmailWithFallback(SENDER, "Your HSBC Credit Card OTP", OTP_BODY, "", known)).toBeNull();
@@ -110,16 +110,16 @@ describe("HSBC emails that must never become transactions", () => {
   });
 
   it("the OTP veto doesn't hide a real alert that merely warns about OTPs", () => {
-    const body = "INR 100.00 has been debited from your card ending 4502 towards SHOP on 01 Sep, 2026. Never share your One-Time Password with anyone.";
+    const body = "INR 100.00 has been debited from your card ending 7503 towards SHOP on 01 Sep, 2026. Never share your One-Time Password with anyone.";
     expect(parseTxnEmailWithFallback("alerts@somebank.com", "Alert", body, "", known)?.amount_inr).toBe(100);
   });
 });
 
 describe("a reversal of a hold (wording inferred, no real sample yet)", () => {
   it("books as a credit in the original currency", () => {
-    const body = "USD 1.00 has been reversed on your HSBC Credit Card ending with 4502 on 20/09/26.";
-    const out = parseTxnEmailWithFallback(SENDER, "Credit Card Transaction Alert", body, "", new Set(["4502"]));
-    expect(out).toMatchObject({ card_last4: "4502", currency: "USD", amount_original: 1, txn_type: "credit" });
+    const body = "USD 1.00 has been reversed on your HSBC Credit Card ending with 7503 on 20/09/26.";
+    const out = parseTxnEmailWithFallback(SENDER, "Credit Card Transaction Alert", body, "", new Set(["7503"]));
+    expect(out).toMatchObject({ card_last4: "7503", currency: "USD", amount_original: 1, txn_type: "credit" });
   });
 });
 
@@ -135,13 +135,13 @@ describe("format watch over HSBC's new mail", () => {
       row("We have received credits on your HSBC credit card", CREDITS_BODY),
       row("Transaction Limits", LIMITS_BODY),
     ];
-    expect(findUnrecognizedFormatCandidates(rows, new Set(["4502"]), domains)).toEqual([]);
+    expect(findUnrecognizedFormatCandidates(rows, new Set(["7503"]), domains)).toEqual([]);
   });
 
   it("still flags an alert in a wording nobody has seen", () => {
     const out = findUnrecognizedFormatCandidates(
-      [row(SUBJECT, "Your HSBC Credit Card xx4502 had a brand new kind of event for INR 500.")],
-      new Set(["4502"]),
+      [row(SUBJECT, "Your HSBC Credit Card xx7503 had a brand new kind of event for INR 500.")],
+      new Set(["7503"]),
       domains,
     );
     expect(out).toHaveLength(1);

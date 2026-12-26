@@ -212,8 +212,8 @@ they can confirm it matches what their browser shows.
 ### G10. Regex flags have second-order effects
 
 **The trap**: `/[A-Z]{3}/i` looks like "match any 3-letter ISO currency
-code". With the `i` flag it matches `ing` in "ending 5906" → captures
-"5906" as the amount.
+code". With the `i` flag it matches `ing` in "ending 7402" → captures
+"7402" as the amount.
 
 **Rule**: case-sensitivity on character classes is opt-IN, not opt-OUT.
 If you mean uppercase, don't add `i`. If you need case insensitivity
@@ -359,7 +359,7 @@ correct way.**
 | 1 | First sync capped at 365 days | Hardcoded 1y window | sync route, now 8y |
 | 2 | New cards didn't backfill | Missing endpoint | `/api/cards/backfill` |
 | 3 | Date picker monthly grid broken | UX disaster | `PeriodPicker.tsx` rewrite |
-| 4 | IDR ₹1.2cr inflation (SOFITEL) | Foreign amount stored as INR | `txn-enrich.ts` + parser guards |
+| 4 | IDR ₹1.4cr inflation (SOFITEL) | Foreign amount stored as INR | `txn-enrich.ts` + parser guards |
 | 5 | HDFC/ICICI/HSBC silently dropped foreign txns | INR-only regexes with no fallback | foreign-currency guards + sniffer takeover |
 | 6 | Today's FX rate used for years-old txns | Static table only | `historical-fx.ts` with cache+API |
 | 7 | "1 new txn" every sync | Supabase 1000-row .select() limit | paginate `loadAllIds()` |

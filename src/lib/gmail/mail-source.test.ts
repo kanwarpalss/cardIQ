@@ -47,7 +47,7 @@ describe("isPdfAttachment — PDF-only attachment filter", () => {
   });
 
   it("accepts a .pdf filename even when IKEA mislabels the content type as octet-stream", () => {
-    expect(isPdfAttachment({ contentType: "application/octet-stream", filename: "230567312_0.pdf" })).toBe(true);
+    expect(isPdfAttachment({ contentType: "application/octet-stream", filename: "230000015_0.pdf" })).toBe(true);
   });
 
   it("is case-insensitive on the extension", () => {
@@ -105,12 +105,12 @@ describe("ImapSource.fetchMessage — id must come from a prior search()", () =>
 });
 
 describe("normalizeMojibake — recovers from mailparser's undecodable-byte marker", () => {
-  // Real sample (2026-10-24, Aurikitchen ₹52250): mailparser stored
+  // Real sample (2026-10-24, Aurikitchen ₹48720): mailparser stored
   // U+FFFD in place of whitespace around the amount, which silently broke
   // BODY_AMOUNT_RE even after axis.ts was fixed for the new subject/body shape.
   it("collapses U+FFFD to a space so a real transaction regains its field separators", () => {
-    const corrupted = "Transaction amount (INR):� INR� 52250 Merchant name: Aurikitchen";
-    expect(normalizeMojibake(corrupted)).toBe("Transaction amount (INR): INR 52250 Merchant name: Aurikitchen");
+    const corrupted = "Transaction amount (INR):� INR� 48720 Merchant name: Aurikitchen";
+    expect(normalizeMojibake(corrupted)).toBe("Transaction amount (INR): INR 48720 Merchant name: Aurikitchen");
   });
 
   it("collapses a run of consecutive U+FFFD to a single space", () => {
@@ -118,18 +118,18 @@ describe("normalizeMojibake — recovers from mailparser's undecodable-byte mark
   });
 
   it("leaves clean text untouched", () => {
-    expect(normalizeMojibake("Transaction Amount: INR 1042")).toBe("Transaction Amount: INR 1042");
+    expect(normalizeMojibake("Transaction Amount: INR 1067")).toBe("Transaction Amount: INR 1067");
   });
 });
 
 describe("redactOtp", () => {
   it("masks the code in HSBC's OTP email and keeps the rest", () => {
-    const out = redactOtp("valid for 5 minutes. OTP: 550958 Transaction details: Amount: INR 2590.65 Merchant: MYGATE");
-    expect(out).toBe("valid for 5 minutes. OTP: ****** Transaction details: Amount: INR 2590.65 Merchant: MYGATE");
+    const out = redactOtp("valid for 5 minutes. OTP: 550000 Transaction details: Amount: INR 2718.25 Merchant: MYGATE");
+    expect(out).toBe("valid for 5 minutes. OTP: ****** Transaction details: Amount: INR 2718.25 Merchant: MYGATE");
   });
 
-  it("masks the 'OTP 569969' wording too", () => {
-    expect(redactOtp("OTP 569969 for INR 885.00")).toBe("OTP ****** for INR 885.00");
+  it("masks the 'OTP 560000' wording too", () => {
+    expect(redactOtp("OTP 560000 for INR 914.00")).toBe("OTP ****** for INR 914.00");
   });
 
   it("masks the other wordings banks use", () => {
@@ -143,13 +143,13 @@ describe("redactOtp", () => {
   });
 
   it("never masks an amount that follows a footer's mention of OTP", () => {
-    const text = "Never share your OTP. INR 5000 debited. OTP for INR 2590 sent. Your OTP is valid. 1234 is your card.";
+    const text = "Never share your OTP. INR 5000 debited. OTP for INR 2718 sent. Your OTP is valid. 1234 is your card.";
     expect(redactOtp(text)).toBe(text);
     expect(redactOtp("OTP 123456.78")).toBe("OTP 123456.78");
   });
 
   it("leaves amounts, card numbers and ordinary mentions of OTP alone", () => {
-    const text = "INR 2590.65 on card ending with 4502. Never share your OTP with anyone.";
+    const text = "INR 2718.25 on card ending with 7503. Never share your OTP with anyone.";
     expect(redactOtp(text)).toBe(text);
   });
 });

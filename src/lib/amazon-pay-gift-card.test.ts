@@ -8,8 +8,8 @@ const baseEmail = () => parseAmazonPayGiftCardEmail({
 })!;
 const valid = () => ({
   email: baseEmail(), voucherId: "amazon-voucher", confirmedFaceValue: 5000,
-  order: { id: "order", brand: "Birkenstock India", total: 5793, orderedAt: "2026-07-15T19:21:11.000Z" },
-  directCardDebit: { id: "debit", amount: 793, txnAt: "2026-07-15T19:21:10.000Z", txnType: "debit" },
+  order: { id: "order", brand: "Birkenstock India", total: 5846, orderedAt: "2026-07-15T19:21:11.000Z" },
+  directCardDebit: { id: "debit", amount: 846, txnAt: "2026-07-15T19:21:10.000Z", txnType: "debit" },
 });
 
 describe("parseAmazonPayGiftCardEmail", () => {
@@ -35,9 +35,9 @@ describe("parseAmazonPayGiftCardEmail", () => {
 });
 
 describe("matchConfirmedAmazonPayGiftCard", () => {
-  it("keeps the Birkenstock ₹5,000 email tied to its exact voucher and ₹793 debit", () => {
+  it("keeps the Birkenstock ₹5,000 email tied to its exact voucher and ₹846 debit", () => {
     expect(matchConfirmedAmazonPayGiftCard(valid())).toEqual({
-      voucherId: "amazon-voucher", voucherAmount: 5000, cardAmount: 793, orderId: "order", cardTxnId: "debit",
+      voucherId: "amazon-voucher", voucherAmount: 5000, cardAmount: 846, orderId: "order", cardTxnId: "debit",
     });
   });
 
@@ -45,7 +45,7 @@ describe("matchConfirmedAmazonPayGiftCard", () => {
     ["a one-paise mismatch", (x: ReturnType<typeof valid>) => { x.confirmedFaceValue = 4999.99; }],
     ["a different merchant", (x: ReturnType<typeof valid>) => { x.order.brand = "Birkenstock Kids"; }],
     ["a credit/refund", (x: ReturnType<typeof valid>) => { x.directCardDebit.txnType = "credit"; }],
-    ["a debit equal to the order", (x: ReturnType<typeof valid>) => { x.directCardDebit.amount = 5793; }],
+    ["a debit equal to the order", (x: ReturnType<typeof valid>) => { x.directCardDebit.amount = 5846; }],
     ["an event over fifteen minutes apart", (x: ReturnType<typeof valid>) => { x.order.orderedAt = "2026-07-15T19:34:20.000Z"; }],
   ])("refuses %s", (_case, mutate) => {
     const x = valid(); mutate(x);

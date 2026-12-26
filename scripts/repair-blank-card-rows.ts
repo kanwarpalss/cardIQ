@@ -1,6 +1,6 @@
 /**
  * repair-blank-card-rows.ts — the HDFC legacy branch used to store "" as the
- * card when an alert said "Card XX5906" rather than "ending 5906", which hid
+ * card when an alert said "Card XX7402" rather than "ending 7402", which hid
  * those charges from every card's totals. Re-parses each such row from its own
  * stored email and fills in the card. Touches nothing but card_last4 and card_id.
  *

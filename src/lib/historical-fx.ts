@@ -1,6 +1,6 @@
 // Historical foreign-exchange rates → INR.
 //
-// Goal: convert e.g. "IDR 12,272,062 on 01-Jan-2026" to its INR value
+// Goal: convert e.g. "IDR 13,640,518 on 01-Jan-2026" to its INR value
 // AT THAT TIME, not today's rate. Anything else mis-states historical
 // spend (especially over multi-year horizons where rates drift 30%+).
 //

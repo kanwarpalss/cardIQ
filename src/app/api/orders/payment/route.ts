@@ -9,8 +9,8 @@ import { paymentPortions } from "@/lib/payment-portions";
 //
 // The merchant email usually can't tell us how an order was paid (Pure Home's
 // receipt shows no payment method at all). KP knows — he can read his voucher
-// purchases + card statement and say, e.g., "₹7,249.60 from Gyftr vouchers,
-// ₹182.40 on the card." This route stores that as `payment_evidence = "manual"`,
+// purchases + card statement and say, e.g., "₹7,512.40 from Gyftr vouchers,
+// ₹195.60 on the card." This route stores that as `payment_evidence = "manual"`,
 // the TOP evidence tier: the reconcile never overwrites it, never displaces it
 // with a guess, and draws its vouchers down first (Invariant #7).
 //

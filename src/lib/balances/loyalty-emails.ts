@@ -4,9 +4,9 @@
 // is for businesses), and logging into program sites with KP's passwords is
 // off the table. Four programs do state the balance in their email text,
 // checked against real mail on 10 Nov 2026:
-//   Hilton      — every email's header: "Silver Member #… 21,315 Points"
-//   KrisFlyer   — monthly "Account Statement": "AS OF 01 Oct 2026 31485 CURRENT KRISFLYER MILES"
-//   Qatar       — monthly statement: "Your Avios 3,514 … Balance as of 28 October 2026"
+//   Hilton      — every email's header: "Silver Member #… 22,184 Points"
+//   KrisFlyer   — monthly "Account Statement": "AS OF 01 Oct 2026 32760 CURRENT KRISFLYER MILES"
+//   Qatar       — monthly statement: "Your Avios 3,682 … Balance as of 28 October 2026"
 //   Club ITC    — monthly "Account Summary": opening / earned / redeemed / closing
 // Marriott and Accor put the balance only in images, so they stay manual.
 //
@@ -48,7 +48,7 @@ export function parseDayMonthYear(s: string): string | null {
   return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === iso ? iso : null;
 }
 
-/** "21,315" / "3,514" / "31485" / "3580.00" → whole points, or null. */
+/** "22,184" / "3,682" / "32760" / "3680.00" → whole points, or null. */
 export function parsePoints(s: string): number | null {
   const clean = s.replace(/,/g, "").trim();
   if (!/^\d+(?:\.\d{1,2})?$/.test(clean)) return null;

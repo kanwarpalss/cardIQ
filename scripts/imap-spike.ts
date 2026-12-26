@@ -20,7 +20,7 @@
  *
  * Usage:  npx tsx scripts/imap-spike.ts
  * Needs in .env.local (add them yourself — never paste the password in chat):
- *   GMAIL_USER=kanwarpalss@gmail.com
+ *   GMAIL_USER=kp@example.com
  *   GMAIL_APP_PASSWORD=xxxxxxxxxxxxxxxx   (16 chars, spaces stripped)
  */
 

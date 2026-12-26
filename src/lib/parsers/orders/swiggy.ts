@@ -4,13 +4,13 @@
 //
 // Format A — "ORDER JOURNEY / BILL DETAILS" (HTML-structured, 2026-07-06):
 //   "… ORDER JOURNEY Third Wave Coffee <address> … Order ID: 2422830… BILL
-//    DETAILS Hot Latte [Regular] x2 ₹478 … Paid Via Credit/Debit card ₹365.00"
+//    DETAILS Hot Latte [Regular] x2 ₹512 … Paid Via Credit/Debit card ₹397.00"
 //   Items are ">name x<qty><" HTML cells; restaurant is the first bold <p>.
 //
 // Format B — "Your Order Summary" table (the COMMON one, real 2024-07-06 email):
 //   "… Order No: 1792537… Restaurant Corner House Ice Cream Your Order Summary:
-//    … Item Name Quantity Price Cafe Caramel 1 ₹ 200 Death By Chocolate 1 ₹ 230
-//    Item Total: ₹ 430.00 … Paid Via Credit/Debit card: ₹ 563.00"
+//    … Item Name Quantity Price Cafe Caramel 1 ₹ 240 Death By Chocolate 1 ₹ 260
+//    Item Total: ₹ 500.00 … Paid Via Credit/Debit card: ₹ 634.00"
 //   Items + restaurant + order-ref are all in plain TEXT here — no HTML needed.
 //   (Format A's HTML item extraction silently yields nothing on Format B, which
 //    is why 91 real orders had zero item detail until this fallback was added.)
@@ -24,7 +24,7 @@ import { type ParsedOrder, type OrderItem, parseInrAmount, decodeEntities } from
 import { extractItemsGeneral } from "./item-extract";
 
 // Global on purpose: split payments produce MULTIPLE "Paid Via" rows
-// (e.g. "Paid Via Swiggy Money ₹50.00" + "Paid Via Credit/Debit card ₹315.00").
+// (e.g. "Paid Via Swiggy Money ₹50.00" + "Paid Via Credit/Debit card ₹347.00").
 // The card row is what hits the bank statement — prefer it; otherwise the
 // last row (bill layouts end with the final figure).
 const TOTAL_ALL_RE = /Paid\s+Via\s+([^₹]{0,60}?)₹\s*([\d,]+(?:\.\d{1,2})?)/gi;

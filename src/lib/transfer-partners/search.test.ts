@@ -9,12 +9,12 @@ const card = (id: string, pk: string, last4: string, amount: number | null): Sea
   spec: TRANSFER_SPECS[pk], balance: amount == null ? null : { amount, as_of: "2026-10-15", fromStatement: true },
 });
 const CARDS = [
-  card("a1", "axis_magnus_burgundy", "4455", 765241),
-  card("a2", "axis_magnus_burgundy", "2294", 62328),
-  card("h1", "hdfc_infinia", "5906", 226113),
-  card("i1", "icici_emeralde_private_metal", "9004", null),
-  card("s1", "hdfc_swiggy", "3034", null),
-  card("p1", "hsbc_premier", "4502", null),
+  card("a1", "axis_magnus_burgundy", "7301", 748316),
+  card("a2", "axis_magnus_burgundy", "7309", 60415),
+  card("h1", "hdfc_infinia", "7402", 221670),
+  card("i1", "icici_emeralde_private_metal", "7907", null),
+  card("s1", "hdfc_swiggy", "7806", null),
+  card("p1", "hsbc_premier", "7503", null),
 ];
 
 describe("matchesQuery", () => {
@@ -29,7 +29,7 @@ describe("matchesQuery", () => {
 
 describe("suggest", () => {
   it("offers the card by name, issuer or last 4 digits — once per product", () => {
-    for (const q of ["infinia", "hdfc inf", "5906"]) {
+    for (const q of ["infinia", "hdfc inf", "7402"]) {
       const s = suggest(q, CARDS, EMPTY_SELECTION);
       expect(s[0], q).toMatchObject({ kind: "card", product_key: "hdfc_infinia" });
     }
@@ -57,9 +57,9 @@ describe("searchCombos", () => {
     const r = searchCombos({ ...EMPTY_SELECTION, programs: ["marriott"] }, CARDS);
     const infinia = r.rows.find((x) => x.card.id === "h1")!;
     expect(infinia.path.hops.map((h) => h.program)).toEqual(["marriott"]);
-    // HDFC moves points in blocks of 1,000: 2,26,000 of 2,26,113 can go, at 2:1.
-    expect(infinia.units).toBe(113000);
-    expect(infinia.usable).toBe(226000);
+    // HDFC moves points in blocks of 1,000: 2,21,000 of 2,21,670 can go, at 2:1.
+    expect(infinia.units).toBe(110500);
+    expect(infinia.usable).toBe(221000);
     const hsbc = r.rows.find((x) => x.card.id === "p1")!;
     expect(hsbc).toMatchObject({ units: null, sample: 100000 });
     // Real balances sort ahead of examples.
@@ -70,7 +70,7 @@ describe("searchCombos", () => {
 
   it("each Axis card converts its own balance (5:4 into KrisFlyer)", () => {
     const r = searchCombos({ ...EMPTY_SELECTION, products: ["axis_magnus_burgundy"], programs: ["krisflyer"] }, CARDS);
-    expect(r.rows.map((x) => [x.card.last4, x.units])).toEqual([["4455", 612192], ["2294", 49862]]);
+    expect(r.rows.map((x) => [x.card.last4, x.units])).toEqual([["7301", 598652], ["7309", 48332]]);
   });
 
   it("a card alone lists every partner it reaches, including bridged ones", () => {
@@ -80,7 +80,7 @@ describe("searchCombos", () => {
     // Infinia → Finnair 1:1 → Qatar Avios 1:1 beats the direct 2:1.
     const qatar = r.rows.find((x) => x.program === "qatar_avios")!;
     expect(qatar.path.hops.map((h) => h.program)).toEqual(["finnair", "qatar_avios"]);
-    expect(qatar.units).toBe(226000);
+    expect(qatar.units).toBe(221000);
   });
 
   it("groups narrow the list: hotels for Infinia, Avios across all cards", () => {

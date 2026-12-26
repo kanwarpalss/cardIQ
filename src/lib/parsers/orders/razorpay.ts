@@ -4,8 +4,8 @@
 // "Payment successful for <MERCHANT>" confirmation for every charge. Verified
 // against KP's real emails (2026-07-12):
 //   Subject: "Payment successful for HOURGLASS DESIGN PVT LTD"
-//   Body:    "HOURGLASS DESIGN PVT LTD ₹1499.00 Paid Successfully
-//             Payment Id pay_TC9eNwlrjKi1dV Method card XXXX-XXXX-XXXX-4455
+//   Body:    "HOURGLASS DESIGN PVT LTD ₹1609.00 Paid Successfully
+//             Payment Id pay_MadeUpId000001 Method card XXXX-XXXX-XXXX-7301
 //             Paid On 11 Jul, 2026 03:29:39 PM IST …"
 //
 // Why this is the best matcher, better than the merchant's own order email:

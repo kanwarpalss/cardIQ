@@ -148,7 +148,7 @@ export function isPdfAttachment(a: { contentType?: string; filename?: string }):
  * mailparser substitutes U+FFFD (replacement character) for bytes it can't
  * decode under the charset it detected — observed on real Axis alerts that
  * mis-declare their encoding (2026-10 incident: "Transaction amount
- * (INR):� INR� 52250" — the corrupted whitespace broke every
+ * (INR):� INR� 48720" — the corrupted whitespace broke every
  * regex expecting a plain space there, so the transaction silently vanished
  * even after the parser itself was fixed to recognize the new template).
  * The surrounding content is intact; only the undecodable separator byte is
