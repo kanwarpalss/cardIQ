@@ -177,6 +177,26 @@ export function redactOtp(text: string): string {
 
 const ALL_MAIL = "[Gmail]/All Mail";
 
+export type MessageHeaders = {
+  id: string;
+  subject: string;
+  from: string;
+  /** What the sender wrote in `Date:`. */
+  date: string | null;
+  /** When Gmail received it. */
+  receivedAt: string | null;
+  /** Attachment names, when asked for. */
+  files: string[];
+};
+
+type MailPart = { dispositionParameters?: Record<string, string>; parameters?: Record<string, string>; childNodes?: MailPart[] };
+
+function attachmentNames(part: MailPart | undefined): string[] {
+  if (!part) return [];
+  const own = part.dispositionParameters?.filename ?? part.parameters?.name;
+  return [...(own ? [own] : []), ...(part.childNodes ?? []).flatMap(attachmentNames)];
+}
+
 export class ImapSource implements MailSource {
   private client: ImapFlow;
   private connected = false;
@@ -230,15 +250,17 @@ export class ImapSource implements MailSource {
    * the envelope search() already downloads and throws away. Lets a caller
    * filter on subject lines BEFORE fetching any bodies (ARCH-12). IMAP-only;
    * used by the deal finder (scripts/find-deals.ts), not by the sync routes.
+   *
+   * `files: true` also lists attachment names. The attachments stay on the server.
    */
-  async searchHeaders(query: string): Promise<{ id: string; subject: string; from: string; date: string | null }[]> {
+  async searchHeaders(query: string, { files = false }: { files?: boolean } = {}): Promise<MessageHeaders[]> {
     await this.ensureConnected();
     const lock = await this.client.getMailboxLock(ALL_MAIL);
     try {
       const uids = await this.client.search({ gmailraw: query }, { uid: true });
       if (!uids || uids.length === 0) return [];
-      const out: { id: string; subject: string; from: string; date: string | null }[] = [];
-      for await (const msg of this.client.fetch(uids, { uid: true, envelope: true }, { uid: true })) {
+      const out: MessageHeaders[] = [];
+      for await (const msg of this.client.fetch(uids, { uid: true, envelope: true, internalDate: true, bodyStructure: files }, { uid: true })) {
         if (msg.emailId == null) continue;
         const id = toCanonicalId(msg.emailId);
         this.idToUid.set(id, msg.uid);
@@ -248,6 +270,8 @@ export class ImapSource implements MailSource {
           subject: msg.envelope?.subject ?? "",
           from: [f?.name, f?.address].filter(Boolean).join(" "),
           date: msg.envelope?.date ? new Date(msg.envelope.date).toISOString() : null,
+          receivedAt: msg.internalDate ? new Date(msg.internalDate).toISOString() : null,
+          files: attachmentNames(msg.bodyStructure),
         });
       }
       return out;

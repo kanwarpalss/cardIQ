@@ -78,7 +78,12 @@ export type CachedResource<T> = {
  * problem — could reuse it instead of a third copy-paste (ARCH-04).
  */
 export function createCachedResource<T>(
-  endpoint: string, cacheKey: string, { persist = true }: { persist?: boolean } = {},
+  endpoint: string | (() => string), cacheKey: string,
+  { persist = true, keepOnError = false }: {
+    persist?: boolean;
+    /** Treat an error response like a network failure: keep the last good data. */
+    keepOnError?: boolean;
+  } = {},
 ): CachedResource<T> {
   let memoryData: T | null = null;
   let lastError: string | null = null;
@@ -109,8 +114,9 @@ export function createCachedResource<T>(
     if (inFlight) return inFlight;
     inFlight = (async () => {
       try {
-        const res = await fetch(endpoint);
+        const res = await fetch(typeof endpoint === "string" ? endpoint : endpoint());
         const json = (await res.json()) as T;
+        if (keepOnError && !res.ok) throw new Error((json as { error?: string }).error || "Couldn't load this. Try again.");
         memoryData = json;
         lastError = null;
         lastFetchedAt = Date.now();

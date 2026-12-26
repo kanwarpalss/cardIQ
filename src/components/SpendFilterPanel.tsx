@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { fmtDate } from "@/lib/format";
-import { isStatementDay, type StatementPeriod } from "@/lib/statement-periods";
+import type { StatementPeriod } from "@/lib/statement-periods";
 import PeriodPicker from "./PeriodPicker";
+import StatementDayForm from "./StatementDayForm";
 
 export type SpendCardOption = {
   id: string;
@@ -45,12 +46,17 @@ interface Props {
 
 type StatementControls = {
   cardId: string;
-  day: number | null;
+  /** "ask" only when Gmail was read and no statement email names this card. */
+  state: "loading" | "error" | "ask" | "ready";
+  error: string | null;
   periods: StatementPeriod[];
   active: StatementPeriod | undefined;
-  error: string | null;
+  /** The day the person typed. Null when the dates came from email. */
+  day: number | null;
+  suggestedDay: number | null;
   onSelect: (value: string) => void;
-  onSave: (day: number | null) => boolean;
+  onSaveDay: (day: number) => Promise<string | null>;
+  onRetry: () => void;
 };
 
 const controlClass =
@@ -85,59 +91,39 @@ function FilterPill({ active, onClick, children }: {
   );
 }
 
-function StatementFilter({ day, periods, active, error, onSelect, onSave }: StatementControls) {
+function StatementFilter({ state, periods, active, error, day, suggestedDay, onSelect, onSaveDay, onRetry }: StatementControls) {
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
 
   return (
     <div className="rounded-xl border border-wire bg-raised/60 px-3 py-2.5 space-y-2">
-      <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
-        {day ? (
-          <label className="min-w-0 max-w-full">
-            <FieldLabel>Statement month</FieldLabel>
-            <span className="relative block">
-              <select className={`${controlClass} min-h-11 appearance-none pr-9`} value={active?.value ?? ""} onChange={e => onSelect(e.target.value)}>
-                <option value="">Calendar dates</option>
-                {periods.map(period => <option key={period.value} value={period.value}>{period.label}</option>)}
-              </select>
-              <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-mist/80">⌄</span>
-            </span>
-          </label>
-        ) : <span className="text-sm font-medium self-center">Statement months</span>}
-        <button
-          type="button"
-          aria-expanded={editing}
-          className="min-h-11 rounded-lg px-2 text-sm font-medium text-teal hover:bg-surface"
-          onClick={() => { setDraft(day === null ? "" : String(day)); setEditing(!editing); }}
-        >
-          {editing ? "Cancel" : day ? "Edit statement day" : "Set statement day"}
-        </button>
-      </div>
-      {editing && (
-        <form className="flex flex-wrap items-end gap-2" onSubmit={e => {
-          e.preventDefault();
-          const value = Number(draft);
-          if (isStatementDay(value) && onSave(value)) setEditing(false);
-        }}>
-          <label className="w-28">
-            <FieldLabel>Closing day</FieldLabel>
-            <input required min="1" max="31" step="1" type="number" inputMode="numeric" className={controlClass}
-              value={draft} onChange={e => setDraft(e.target.value)} />
-          </label>
-          <button type="submit" className="min-h-10 rounded-lg bg-gold px-3 text-sm font-medium text-ink">Save</button>
-          {day && (
-            <button type="button" className="min-h-10 rounded-lg px-2 text-sm text-mist"
-              onClick={() => { if (onSave(null)) setEditing(false); }}>Remove</button>
-          )}
-          <p className="w-full text-xs text-mist/75">Enter the day your statement usually closes. Saved in this browser.</p>
-        </form>
-      )}
+      {state === "loading" && <p role="status" className="text-sm text-mist/75">Reading this card&apos;s statement dates from Gmail…</p>}
+      {state === "error" && <p role="alert" className="text-sm text-ruby">{error}
+        <button type="button" onClick={onRetry} className="ml-2 min-h-10 underline">Retry</button></p>}
+      {state === "ask" && <StatementDayForm day={null} suggestedDay={suggestedDay} onSave={onSaveDay} />}
+      {state === "ready" && <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+        <label className="min-w-0 max-w-full">
+          <FieldLabel>Statement month</FieldLabel>
+          <span className="relative block">
+            <select className={`${controlClass} min-h-11 appearance-none pr-9`} value={active?.value ?? ""} onChange={e => onSelect(e.target.value)}>
+              <option value="">Calendar dates</option>
+              {periods.map(period => <option key={period.value} value={period.value}>{period.label}</option>)}
+            </select>
+            <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-mist/80">⌄</span>
+          </span>
+        </label>
+        {day !== null && <button type="button" aria-expanded={editing} onClick={() => setEditing(!editing)}
+          className="min-h-11 rounded-lg px-2 text-sm font-medium text-teal hover:bg-surface">{editing ? "Cancel" : "Edit closing day"}</button>}
+      </div>}
+      {state === "ready" && editing && <StatementDayForm day={day} suggestedDay={null} onSave={async value => {
+        const problem = await onSaveDay(value);
+        if (!problem) setEditing(false);
+        return problem;
+      }} />}
       {active && (
         <p className="text-xs text-mist/80" aria-live="polite">
-          {fmtDate(active.from)}{active.from !== active.to && ` to ${fmtDate(active.to)}`} · transaction dates in India
+          {fmtDate(active.from)}{active.from !== active.to && ` to ${fmtDate(active.to)}`} · by purchase date in India
         </p>
       )}
-      {error && <p className="text-xs text-ruby" role="alert">{error}</p>}
     </div>
   );
 }

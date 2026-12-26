@@ -150,8 +150,8 @@ export default function OverviewTab({
       <section className="space-y-3">
         <div className="section-heading">
           <div><h2 className="font-serif text-lg font-semibold text-mist">Your wallet</h2><p className="text-xs text-mist/60 mt-1">Spent this month · select a card to explore</p></div>
-          <button onClick={() => onNavigate("Cards", cards.length ? "year-spend" : undefined)}
-            className="text-xs text-mist/60 hover:text-gold transition-colors">{cards.length ? "Card year spend →" : "Manage cards →"}</button>
+          <button onClick={() => cards.length ? onNavigate("Spend", "cards") : onNavigate("Cards")}
+            className="text-xs text-mist/60 hover:text-gold transition-colors">{cards.length ? "Card years & statement months →" : "Manage cards →"}</button>
         </div>
 
         {cards.length === 0 ? (

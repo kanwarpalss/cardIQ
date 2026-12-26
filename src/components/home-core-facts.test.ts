@@ -23,7 +23,7 @@ it.each([1_799_999,1_800_000,1_800_001])("never turns recorded spend %s into ret
   fixture.transactions=[txn(amount)];
   const html=home();
   expect(html).not.toContain('aria-label="Infinia retention condition"');
-  expect(plain(html)).toContain("Card year spend");
+  expect(plain(html)).toContain("Card years &amp; statement months");
   expect(plain(html)).not.toMatch(/₹18 lakh|₹50 lakh/);
   expect(plain(html)).not.toMatch(/base-rate estimate|milestones reached|\d+% of|₹[\d,]+ to go/);
   expect(html).not.toContain('role="progressbar"');

@@ -155,7 +155,7 @@ export default function CardsTab({ section: controlledSection, onSectionChange }
 
       <div><p className="eyebrow mb-2">YOUR COLLECTION</p><h1 className="font-serif text-3xl font-semibold">Cards with possibilities.</h1></div>
       <div className="view-switch cards-view-switch" role="group" aria-label="Cards view">
-        {([['wallet', 'My cards'], ['year-spend', 'Card year spend'], ['benefits', 'Benefits'], ['settings', 'Settings']] as const).map(([key,label]) => <button type="button" key={key} aria-pressed={section === key} onClick={() => { setSection(key); onSectionChange?.(key); }}>{label}</button>)}
+        {([['wallet', 'My cards'], ['year-spend', 'Spend by card'], ['benefits', 'Benefits'], ['settings', 'Settings']] as const).map(([key,label]) => <button type="button" key={key} aria-pressed={section === key} onClick={() => { setSection(key); onSectionChange?.(key); }}>{label}</button>)}
       </div>
       {section === "year-spend" && <CardYearSpend />}
       <div hidden={section !== "wallet"} className="space-y-4">
