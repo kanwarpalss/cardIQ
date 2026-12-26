@@ -546,7 +546,7 @@ Verified against the real live database, not synthetic data: 3126 real transacti
 
 **Latest — Voucher wallet, 26 Dec 2026:** see §6 for the wallet and hide switch and §7 for source limits. Migration 028 is installed as `20261226070239`. Its readback preserved the purchased voucher count and order drawdowns and showed that no voucher was marked by the migration. The wallet uses the existing evidence and keeps manual decisions on the voucher.
 
-**Latest — Spend statement months, 25 Dec 2026:** behavior and source limits are in §6–§7. No migration or statement import is required. The Mac mini runtime needs the separate approved build and reload in §10.
+**Spend statement months, 25 Dec 2026:** behavior and source limits are in §6–§7. Both runtimes include it. Needs Your Yes item 21 was completed with the 26 Dec wallet release.
 
 **Latest — Card years, actionable alerts and purchase details, 25 Dec 2026:** migration 027 was applied once, and Vercel and the Mac mini serve `0edb027`. See §6 for behavior and the live matching preview, §7 for evidence gaps, and §10 for the mini reload and build readback. Preserve legacy human-confirmed links and keep refund activity out of Spend's purchase enrichment. Historical recovery and voucher reconciliation were not replayed.
 
@@ -760,7 +760,7 @@ Next session candidates: KP's visual click-through feedback (theme taste, expand
 
 ## §10 Deployment
 
-- **Voucher wallet schema, 2026-12-26:** migration 028 was applied once with KP's approval as `20261226070239`. Existing owner row protections remain enabled on both voucher tables. The Mac mini build uses the same source as Vercel and its reload also covers the Spend statement-month filter.
+- **Voucher wallet and alert controls, 2026-12-26:** application source `c4deaf7a9955ba32358055a95e619795202dd165` is on GitHub and Vercel production (`dpl_5kpubvXGY6ZjvpAH53G6bdeKSKEe`, canonical login HTTP 200). Migration 028 was applied once with KP's approval as `20261226070239`. Both voucher tables retain owner policies, and the voucher count and order drawdowns were unchanged. The Mac mini was built from the same source. Only PM2 `cardiq` was reloaded and PM2 state saved. PID `23221` listens on port 3901 with zero unstable restarts. The Tailscale login serves build `7qRIsSvQHrDc1YQ4aV2U8` and login health passes. Item 21 is closed. Local checks covered the full suite, production build, isolated PostgreSQL and complete phone and desktop wallet interactions. Signed-in production visuals remain pending.
 
 - **Card years and actionable review release, 2026-12-25:** canonical GitHub application source `0edb02713c30f1db7829102ccc05bcf25ba13951`, Vercel `dpl_4uyLDLtCp2qiYL7cYxzZoJ9zDg79` READY behind `https://card-iq-kanwarpalss-projects.vercel.app`, login HTTP 200. Migration 027 was installed and its two owner-scoped tables read back with RLS enabled. With KP's approval on item 8, reloaded only PM2 `cardiq` on the Mac mini and saved PM2 state. PID `78892` listens at port 3901 with zero unstable restarts. The Tailscale login page identifies build `dYxXYW1wl-L0G_HshWDYr`, its served manifest matches the compiled release, and login health passes through the Google OAuth handoff. All 1,515 preflight tests passed. The signed-in production screen check remains open. No change to the port, environment or scheduling.
 
