@@ -635,8 +635,8 @@ const STATUS_STYLE: Record<PerkVoucherRow["status"], string> = {
   archived: "border-rim text-mist/40 bg-hover",
 };
 
-function VouchersSection({ data, reload, setError }: {
-  data: RedemptionsData; reload: () => void; setError: (m: string | null) => void;
+function VouchersSection({ data, reload, setError, onWallet }: {
+  data: RedemptionsData; reload: () => void; setError: (m: string | null) => void; onWallet: () => void;
 }) {
   const supabase = createClient();
   const [form, setForm] = useState<VoucherForm | null>(null);
@@ -727,9 +727,10 @@ function VouchersSection({ data, reload, setError }: {
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <p className="text-sm text-mist/60 max-w-xl">
           Certificates and vouchers you&apos;ve been <em>granted</em> — free hotel nights,
-          flight vouchers, milestone gift cards. Vouchers you <em>bought</em> live in the
-          Vouchers tab under Money.
+          flight vouchers and milestone gift cards.
         </p>
+        <button type="button" className="min-h-11 rounded-xl border border-rim px-3 text-sm font-medium text-teal"
+          onClick={onWallet}>Open voucher wallet</button>
         <button onClick={() => { setForm(form ? null : { ...EMPTY_VOUCHER }); setError(null); }}
           disabled={data.vouchersTableMissing} className={btnPrimary}>
           {form ? "Close" : "+ Add voucher"}
@@ -967,7 +968,7 @@ export default function RedemptionsTab({
       {sub === "points" && (
         <PointsSection data={data} reload={reload} setError={setError} onNavigate={onNavigate} />
       )}
-      {sub === "vouchers" && <VouchersSection data={data} reload={reload} setError={setError} />}
+      {sub === "vouchers" && <VouchersSection data={data} reload={reload} setError={setError} onWallet={() => onNavigate("Vouchers")} />}
     </div>
   );
 }

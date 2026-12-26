@@ -59,6 +59,15 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+export function fullyDrawn(amount: number, faceValue: number): boolean {
+  return Number.isFinite(amount) && Number.isFinite(faceValue) && round2(faceValue) > 0 && round2(amount) >= round2(faceValue);
+}
+
+export function receiptOrManualDraw(amount: number, evidence: string | undefined): boolean {
+  // Refunds reduce proven use even if the restored balance is uncertain.
+  return amount < 0 || evidence === "email" || evidence === "manual";
+}
+
 /**
  * Summarize every voucher's drawdown from the orders that spent it.
  *

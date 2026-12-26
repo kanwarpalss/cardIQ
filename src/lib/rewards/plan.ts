@@ -3,7 +3,7 @@ import type { LoyaltyRow } from "../perks";
 import { ageHours, expiryDays, validDay, istDay } from "./dates";
 import { programName } from "./readers";
 import type { RewardAlert, RewardReading, RewardsState } from "./types";
-import { summarizeVoucherLedger, type LedgerOrder } from "../voucher-ledger";
+import { fullyDrawn, receiptOrManualDraw, summarizeVoucherLedger, type LedgerOrder } from "../voucher-ledger";
 
 export function newestReadings(readings: RewardReading[]): RewardReading[] {
   return [...readings].sort((a, b) => b.as_of.localeCompare(a.as_of) || b.source.at.localeCompare(a.source.at));
@@ -55,7 +55,7 @@ export function summarizeForAlerts(vouchers: Omit<VoucherForAlert, "confirmed_dr
   const total = summarizeVoucherLedger(bases, orders);
   // Refunds always restore the warning conservatively; only receipt/manual positive use can silence it.
   const confirmed = summarizeVoucherLedger(bases, orders.map((o) => ({ ...o,
-    draws: o.draws.filter((d) => d.amount < 0 || d.evidence === "email" || d.evidence === "manual") })));
+    draws: o.draws.filter((d) => receiptOrManualDraw(d.amount, d.evidence)) })));
   return vouchers.map((v) => ({ ...v, face_value: Number(v.face_value), confirmed_drawn: Math.max(0, confirmed.get(v.id)?.drawn ?? 0),
     inferred_drawn: Math.max(0, (total.get(v.id)?.drawn ?? 0) - (confirmed.get(v.id)?.drawn ?? 0)) }));
 }
@@ -107,7 +107,7 @@ export function buildRewardAlerts(state: RewardsState, loyalty: LoyaltyRow[], vo
       detail: `Latest balance evidence: ${balanceDay ?? "unknown"}. A successful daily check does not make this snapshot current.`, url: balance?.source.url });
   }
   for (const v of vouchers) {
-    if (!v.valid_till || v.confirmed_drawn >= v.face_value - 0.01) continue;
+    if (!v.valid_till || fullyDrawn(v.confirmed_drawn, v.face_value)) continue;
     addExpiry(`voucher:${v.id}:${v.valid_till}`, `${v.brand}: voucher expiry ${v.valid_till}`,
       `Issued face value ₹${num(v.face_value)}. ${v.confirmed_drawn > 0 ? `₹${num(v.confirmed_drawn)} has receipt-supported drawdowns. ` : ""}Unused balance is not confirmed.${v.inferred_drawn > 0 ? " Likely usage does not prove it has been used." : ""}`,
       v.valid_till, `https://mail.google.com/mail/u/0/#all/${v.gmail_message_id}`);

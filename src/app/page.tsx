@@ -54,8 +54,10 @@ export default function Home() {
       setSpendFocus(null);
       if (view === "card-year") { setTab("Cards"); setCardsSection("year-spend"); }
       else if (view === "spend") setTab("Spend");
+      else if (view === "vouchers") setTab("Vouchers");
+      else if (view === "rewards") setTab("Redemptions");
       else {
-        setTab(current => current === "Spend" ? "Overview" : current);
+        setTab(current => current === "Spend" || current === "Vouchers" || current === "Redemptions" ? "Overview" : current);
         setCardsSection(current => current === "year-spend" ? "wallet" : current);
       }
     }
@@ -64,7 +66,7 @@ export default function Home() {
     return () => window.removeEventListener("popstate", restoreView);
   }, []);
 
-  function setViewUrl(view: "card-year" | "spend" | null) {
+  function setViewUrl(view: "card-year" | "spend" | "vouchers" | "rewards" | null) {
     const url = new URL(window.location.href);
     if (url.searchParams.get("view") === view) return;
     if (view) url.searchParams.set("view", view);
@@ -104,7 +106,8 @@ export default function Home() {
     if (t === "Cards") setCardsSection(sub === "year-spend" || sub === "settings" ? sub : "wallet");
     if (t === "Review") setReviewFocus(undefined);
     setSpendFocus(null);
-    setViewUrl(t === "Spend" ? "spend" : t === "Cards" && sub === "year-spend" ? "card-year" : null);
+    setViewUrl(t === "Spend" ? "spend" : t === "Vouchers" ? "vouchers" : t === "Redemptions" ? "rewards"
+      : t === "Cards" && sub === "year-spend" ? "card-year" : null);
     setTab(t as Tab);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
@@ -130,11 +133,11 @@ export default function Home() {
       <AppNavigation tab={tab} onNavigate={navigate} onSignOut={signOut}
         reviewCount={reviewCount} expiringCount={expiringCount} />
       <main id="main-content" tabIndex={-1} className="workspace lg:ml-64 min-h-screen" data-section={tab}>
-        <RewardsWatch expanded={tab === "Redemptions"} onOpen={() => navigate("Redemptions")} />
+        <RewardsWatch expanded={tab === "Redemptions"} onOpen={() => navigate("Redemptions")} onVouchers={() => navigate("Vouchers")} />
         {tab === "Overview" && <OverviewTab onOpenSpend={openSpendForCard} onNavigate={navigate} />}
         {tab === "Spend"    && <SpendTab focusCard={spendFocus} />}
         {tab === "Orders"   && <OrdersTab onReview={focus => { navigate("Review"); setReviewFocus(focus); }} />}
-        {tab === "Vouchers" && <VouchersTab />}
+        {tab === "Vouchers" && <VouchersTab onChanged={refreshExpiringCount} />}
         {tab === "Review"   && <ReviewTab key={reviewFocus?.id} focus={reviewFocus} onChanged={refreshReviewCount} />}
         {tab === "Redemptions" && (
           <RedemptionsTab onNavigate={navigate} onExpiringChange={refreshExpiringCount}

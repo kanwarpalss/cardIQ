@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { isMissingTableError } from "@/lib/supabase/errors";
+import { isMissingColumnError, isMissingTableError } from "@/lib/supabase/errors";
 import { summarizeVoucherLedger, type LedgerOrder } from "@/lib/voucher-ledger";
 import { fetchAllPaginated, type PageResult } from "@/lib/paginate";
+import { optionalVoucherText, parseSavedVoucher, type SavedVoucher } from "@/lib/voucher-wallet";
 
 // GET /api/vouchers — the Gyftr voucher ledger (V2 feature C).
 //
@@ -22,6 +23,15 @@ import { fetchAllPaginated, type PageResult } from "@/lib/paginate";
 // drawdown detail (every voucher reads as full).
 
 const PAGE = 1000;
+const PURCHASE_COLUMNS = "id, code, brand, brand_key, face_value, purchased_at, valid_till, txn_id, funding_source, gmail_message_id";
+const PURCHASE_WALLET_COLUMNS = "wallet_starred,wallet_status,wallet_notes";
+const SAVED_COLUMNS = "id,brand,title,voucher_type,quantity,value_inr,expires_on,card_id,granted_by,code,status,notes,created_at,updated_at";
+const SAVED_WALLET_COLUMNS = "wallet_starred,wallet_reviewed";
+const respond = (body: unknown, status = 200) => NextResponse.json(body, {
+  status, headers: { "Cache-Control": "private, no-store" },
+});
+const uuid = (value: unknown): value is string =>
+  typeof value === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
 
 export async function GET() {
   const supabase = await createClient();
@@ -34,23 +44,34 @@ export async function GET() {
   // already applied to /api/transactions/all and /api/orders).
 
   // 1) Vouchers.
-  const fetchVoucherPage = (from: number, pageSize: number) =>
-    supabase
+  const fetchVouchers = (columns: string) => fetchAllPaginated((from, size) => supabase
       .from("vouchers")
-      .select(
-        "id, code, brand, brand_key, face_value, purchased_at, valid_till, txn_id, funding_source",
-        from === 0 ? { count: "exact" } : undefined
-      )
+      .select(columns, from === 0 ? { count: "exact" } : undefined)
       .eq("user_id", user.id)
       .order("purchased_at", { ascending: false })
-      .range(from, from + pageSize - 1) as unknown as Promise<PageResult<Record<string, unknown>>>;
+      .order("id")
+      .range(from, from + size - 1) as unknown as Promise<PageResult<Record<string, unknown>>>, PAGE);
+  const fetchSaved = (columns: string) => fetchAllPaginated((from, size) => supabase
+    .from("perk_vouchers").select(columns, from === 0 ? { count: "exact" } : undefined)
+    .eq("user_id", user.id).order("id").range(from, from + size - 1) as unknown as Promise<PageResult<SavedVoucher>>, PAGE);
 
-  const voucherResult = await fetchAllPaginated(fetchVoucherPage, PAGE);
+  let [voucherResult, savedResult] = await Promise.all([
+    fetchVouchers(`${PURCHASE_COLUMNS},${PURCHASE_WALLET_COLUMNS}`),
+    fetchSaved(`${SAVED_COLUMNS},${SAVED_WALLET_COLUMNS}`),
+  ]);
+  const walletReady = !PURCHASE_WALLET_COLUMNS.split(",").some(col => isMissingColumnError(voucherResult.error, col));
+  const savedWalletReady = !SAVED_WALLET_COLUMNS.split(",").some(col => isMissingColumnError(savedResult.error, col));
+  if (!walletReady) voucherResult = await fetchVouchers(PURCHASE_COLUMNS);
+  if (!savedWalletReady) savedResult = await fetchSaved(SAVED_COLUMNS);
   if (voucherResult.error) {
     if (isMissingTableError(voucherResult.error)) {
       return NextResponse.json({ error: "missing_vouchers_table", vouchers: [] }, { status: 400 });
     }
-    return NextResponse.json({ error: voucherResult.error.message }, { status: 500 });
+    return respond({ error: "Couldn’t load purchased vouchers. Please retry.", vouchers: [] }, 503);
+  }
+  const savedAvailable = !isMissingTableError(savedResult.error);
+  if (savedResult.error && savedAvailable) {
+    return respond({ error: "Couldn’t load saved vouchers. Please retry.", vouchers: [] }, 503);
   }
   const voucherRows = voucherResult.rows;
 
@@ -61,10 +82,14 @@ export async function GET() {
       .from("orders")
       .select("id, source, merchant_name, order_at, voucher_draws", from === 0 ? { count: "exact" } : undefined)
       .eq("user_id", user.id)
+      .order("id")
       .range(from, from + pageSize - 1) as unknown as Promise<PageResult<Record<string, unknown>>>;
 
   const orderDrawResult = await fetchAllPaginated(fetchOrderDrawPage, PAGE);
-  const orderRows = orderDrawResult.error ? [] : orderDrawResult.rows; // missing table/column/transient → no enrichment
+  if (orderDrawResult.error && !isMissingTableError(orderDrawResult.error) && !isMissingColumnError(orderDrawResult.error, "voucher_draws")) {
+    return respond({ error: "Couldn’t check voucher use. Please retry.", vouchers: [] }, 503);
+  }
+  const orderRows = orderDrawResult.rows;
 
   const ledgerOrders: LedgerOrder[] = orderRows.map((o) => ({
     id: String(o.id),
@@ -114,11 +139,72 @@ export async function GET() {
       remaining: s.remaining,
       likely,
       spends: s.spends,
+      wallet_starred: v.wallet_starred ?? false,
+      wallet_status: v.wallet_status ?? null,
+      wallet_notes: v.wallet_notes ?? null,
+      source_url: typeof v.gmail_message_id === "string" && /^[0-9a-f]+$/i.test(v.gmail_message_id)
+        ? `https://mail.google.com/mail/u/0/#all/${v.gmail_message_id}`
+        : null,
       funding_txn: txn
         ? { card_last4: txn.card_last4, amount_inr: Number(txn.amount_inr), txn_at: txn.txn_at }
         : null,
     };
   });
 
-  return NextResponse.json({ vouchers });
+  return respond({ vouchers, savedVouchers: savedResult.rows, walletReady, savedWalletReady, savedAvailable });
+}
+
+export async function POST(req: Request) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return respond({ error: "Sign in to add a voucher." }, 401);
+  const body = await req.json().catch(() => null);
+  const fields = parseSavedVoucher(body?.voucher);
+  const id = body?.id;
+  if (!uuid(id) || !fields) return respond({ error: "Check the voucher name, date, quantity and value." }, 400);
+  const { error } = await supabase.from("perk_vouchers").upsert(
+    { ...fields, id, user_id: user.id, source: "manual" },
+    { onConflict: "id", ignoreDuplicates: true },
+  );
+  if (error) return respond({ error: "Couldn’t add the voucher. Please retry." }, 503);
+  const saved = await supabase.from("perk_vouchers").select("id").eq("id", id).eq("user_id", user.id).maybeSingle();
+  return saved.data ? respond({ id }, 201) : respond({ error: "Couldn’t read the saved voucher. Please retry." }, 503);
+}
+
+export async function PATCH(req: Request) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return respond({ error: "Sign in to update a voucher." }, 401);
+  const body = await req.json().catch(() => null);
+  if (!uuid(body?.id) || (body.kind !== "purchased" && body.kind !== "saved")) {
+    return respond({ error: "Choose a voucher to update." }, 400);
+  }
+  const purchased = body.kind === "purchased";
+  let fields: Record<string, unknown> | null = null;
+  if (body.action === "star" && typeof body.value === "boolean") {
+    fields = { wallet_starred: body.value };
+  } else if (body.action === "usage" && (body.value === "used" || body.value === "unused" || purchased && body.value === null)) {
+    fields = purchased ? { wallet_status: body.value } : { status: body.value, wallet_reviewed: true };
+  } else if (body.action === "notes" && purchased && Object.hasOwn(body, "value")) {
+    const notes = optionalVoucherText(body.value, 500);
+    if (notes !== undefined) fields = { wallet_notes: notes };
+  } else if (body.action === "edit" && !purchased) {
+    fields = parseSavedVoucher(body.value);
+  }
+  if (!fields) return respond({ error: "Choose a valid change for this voucher." }, 400);
+  if (!purchased) fields.updated_at = new Date().toISOString();
+  const result = await supabase.from(purchased ? "vouchers" : "perk_vouchers").update(fields)
+    .eq("user_id", user.id).eq("id", body.id).select("id").maybeSingle();
+  if (result.error) return respond({ error: "Couldn’t save the voucher change. Please retry." }, 503);
+  return result.data ? respond({ id: result.data.id }) : respond({ error: "That voucher is no longer available." }, 404);
+}
+
+export async function DELETE(req: Request) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return respond({ error: "Sign in to remove a saved voucher." }, 401);
+  const id = new URL(req.url).searchParams.get("id");
+  if (!uuid(id)) return respond({ error: "Choose a saved voucher to remove." }, 400);
+  const { error } = await supabase.from("perk_vouchers").delete().eq("user_id", user.id).eq("id", id);
+  return error ? respond({ error: "Couldn’t remove the saved voucher. Please retry." }, 503) : respond({ ok: true });
 }

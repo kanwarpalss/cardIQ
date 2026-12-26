@@ -5,6 +5,7 @@ import { loadRewardsState, rewardsReport } from "@/lib/rewards/storage";
 import { rewardsHealth } from "@/lib/rewards/plan";
 import { rewardNotices, type NoticeDecision } from "@/lib/rewards/alert-decisions";
 import { isMissingTableError } from "@/lib/supabase/errors";
+import { alertsAfterWalletDecisions } from "@/lib/rewards/wallet-alerts";
 
 const headers = { "Cache-Control": "private, no-store" };
 
@@ -16,6 +17,7 @@ export async function GET() {
     // The caller cannot supply an owner ID. The private bucket has no public/read policies.
     const state = await loadRewardsState(rewardsAdminClient(), user.id);
     const report = rewardsReport(state);
+    report.alerts = await alertsAfterWalletDecisions(auth, user.id, report.alerts);
     const health = rewardsHealth(state, new Date());
     const notices = rewardNotices(report, health);
     const decisions = new Map<string, NoticeDecision>();

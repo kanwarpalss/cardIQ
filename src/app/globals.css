@@ -94,7 +94,7 @@ button:disabled { cursor: not-allowed; }
 .mobile-header .brand-mark { width: 34px; height: 34px; border-radius: 11px; }
 .profile-button { width: 40px; height: 40px; border-radius: 50%; border: 1px solid #d1c9e3; background: #eee9f8; color: #665187; font-size: 12px; font-weight: 600; }
 .mobile-nav { position: fixed; inset: auto 0 0; z-index: 45; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 7px max(8px, env(safe-area-inset-right)) calc(7px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); border-top: 1px solid #dce5dd; background: #fffffff5; backdrop-filter: blur(20px); box-shadow: 0 -8px 30px #174e4b06; }
-.mobile-nav > button { display: flex; flex-direction: column; gap: 4px; align-items: center; justify-content: center; min-height: 52px; font-size: 10px; font-weight: 500; color: #5e716b; border-radius: 14px; }
+.mobile-nav > button { display: flex; flex-direction: column; gap: 4px; align-items: center; justify-content: center; min-height: 52px; font-size: 11px; font-weight: 500; color: #5e716b; border-radius: 14px; }
 .mobile-nav > button[aria-current] { color: #174e4b; background: #e6f0e8; font-weight: 700; }
 .mobile-nav-icon { position: relative; display: block; }
 .mobile-nav-icon svg { width: 21px; height: 21px; }

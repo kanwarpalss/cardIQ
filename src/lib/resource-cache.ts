@@ -52,6 +52,7 @@ async function idbSet<T>(key: string, value: T): Promise<void> {
 export type CachedResource<T> = {
   useResource: () => { data: T | null; loading: boolean; error: string | null };
   refresh: () => Promise<void>;
+  refreshAfterMutation: () => Promise<void>;
   patch: (updater: (prev: T) => T) => void;
 };
 
@@ -76,7 +77,9 @@ export type CachedResource<T> = {
  * history on every mount) so Orders and Vouchers — which had the identical
  * problem — could reuse it instead of a third copy-paste (ARCH-04).
  */
-export function createCachedResource<T>(endpoint: string, cacheKey: string): CachedResource<T> {
+export function createCachedResource<T>(
+  endpoint: string, cacheKey: string, { persist = true }: { persist?: boolean } = {},
+): CachedResource<T> {
   let memoryData: T | null = null;
   let lastError: string | null = null;
   let inFlight: Promise<void> | null = null;
@@ -88,7 +91,8 @@ export function createCachedResource<T>(endpoint: string, cacheKey: string): Cac
     for (const listener of listeners) listener();
   }
 
-  function hydrateFromCache(): Promise<void> {
+  async function hydrateFromCache(): Promise<void> {
+    if (!persist) return;
     if (!hydrating) {
       hydrating = (async () => {
         const cached = await idbGet<T>(cacheKey);
@@ -111,7 +115,7 @@ export function createCachedResource<T>(endpoint: string, cacheKey: string): Cac
         lastError = null;
         lastFetchedAt = Date.now();
         notify();
-        await idbSet(cacheKey, json);
+        if (persist) await idbSet(cacheKey, json);
       } catch (e) {
         // Network failure / non-JSON response. Leave whatever's already
         // cached in place (stale data beats an error banner) — but if there's
@@ -135,11 +139,17 @@ export function createCachedResource<T>(endpoint: string, cacheKey: string): Cac
     refresh();
   }
 
+  async function refreshAfterMutation(): Promise<void> {
+    // A GET already in flight may still represent the state before the write.
+    await inFlight;
+    await refresh();
+  }
+
   function patch(updater: (prev: T) => T): void {
     if (!memoryData) return;
     memoryData = updater(memoryData);
     notify();
-    void idbSet(cacheKey, memoryData);
+    if (persist) void idbSet(cacheKey, memoryData);
   }
 
   function subscribe(onStoreChange: () => void): () => void {
@@ -171,5 +181,5 @@ export function createCachedResource<T>(endpoint: string, cacheKey: string): Cac
     return { data, loading: data === null && error === null, error };
   }
 
-  return { useResource, refresh, patch };
+  return { useResource, refresh, refreshAfterMutation, patch };
 }

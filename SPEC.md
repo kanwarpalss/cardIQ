@@ -2,7 +2,7 @@
 
 > Project brain. Updated every session.
 > Static architecture doc lives in ARCHITECTURE.md — don't duplicate it here.
-> Last updated: 2026-12-25
+> Last updated: 2026-12-26
 
 ---
 
@@ -99,6 +99,7 @@ A one-stop credit-card destination: syncs bank transaction emails from Gmail (Ax
 
 | Date | Decision | Rejected alternative | Why |
 |---|---|---|---|
+| 2026-12-26 | Manage imported and manually saved vouchers in Vouchers. Store the owner's usage choice and star alongside the existing record. Put likely full use in Review and past suggestions behind an explicit filter. Give Rewards a browser-local hide switch and group expiry notices and general email. | Inferring issuer balances from missing records, applying FIFO guesses as usage decisions, or closing every alert when the banner is hidden. | Voucher records, order evidence and user choices need to remain independently inspectable and reversible. |
 | 2026-12-25 | Spend offers statement months for a single selected card. Save its usual closing day in this browser and use inclusive transaction dates in India. | Guessing the closing day from the latest recorded purchase or applying one card's dates to several cards. | cardIQ has transaction history and some statement evidence, but no reliable statement calendar for every card. |
 | 2026-12-25 | Home links straight to Cards → Card year spend. Use billed INR and statement dates wherever available, otherwise use the reconciled transaction ledger. Use the saved anniversary or a labelled calendar-year estimate. User overrides are keyed by the exact date window. Move Infinia's terms to a closed disclosure in Benefits. | An ₹18L wallet tile, a single estimated qualifying-spend figure, or silently assuming complete statement coverage. | KP wants actual purchase, refund and net totals for a usable date range. Bank retention eligibility is a separate calculation. |
 | 2026-12-25 | Rewards alerts and check errors can be dismissed or marked resolved and reopened. Decisions are owner-scoped and keyed to the underlying evidence as opposed to a changing daily countdown. Review actions update both ledgers and Orders links directly to the matching decision. | Display-only warning banners and daily recreation of an acknowledged warning. | Acknowledging one warning should persist across devices while changed evidence still reaches KP. |
@@ -185,7 +186,9 @@ A one-stop credit-card destination: syncs bank transaction emails from Gmail (Ax
 | 2026-07-27 | Amazon Pay-funded gift cards require exact issuance evidence and are marked with a separate funding source | Infer Amazon Pay funding from a same-brand or same-value order | An evidence-only record keeps the Birkenstock ₹5,000 gift card separate from card-funded Gyftr vouchers and avoids fictional voucher drawdowns. |
 | 2026-11-10 | Offers tab removed; Live deals gets "Add a deal" (manual deals stored in `deals` with a `manual` source) | A separate hand-entered Offers list; a new table or migration for manual deals | Offers was empty while real offers lived in Live deals. One table means manual deals are scored, ranked, merged with found ones and need no migration (RLS already allows the owner to write). Manual rows are deletable only while nothing but KP vouches for them. |
 
-## §6 Current State (as of 2026-12-25)
+## §6 Current State (as of 2026-12-26)
+
+**Voucher wallet and quieter alerts — 26 Dec 2026:** Vouchers has Current, Starred, Review, History and All views, with search, brand and sort. Open a row to see the expiry, available source evidence and any note, then mark used or unused. Imported rows can return to recorded evidence. **Add voucher** saves entries with optional expiry and uses the existing certificate store, independently of the purchased-voucher ledger. Migration 028 only adds wallet fields and performs no backfill. **Hide in-app alerts** is reversible from Rewards and independent of browser notification delivery. A manual Used choice removes current voucher expiry alerts when the report is displayed, while the report retains its source.
 
 **Spend statement months — 25 Dec 2026:** Spend → Transactions offers **Statement month** when one saved card is selected. Set its monthly closing day to get **Since last statement** and past cycles through that card's earliest recorded activity. The prior closing date is excluded from the new cycle, and short months close on their last day if needed. Displayed dates, totals, breakdowns and transaction rows use the same India-date window. Card selection survives reload in the tab, and the closing day and statement choice are saved per card in the browser. Choosing calendar dates restores ordinary date filtering.
 
@@ -414,6 +417,8 @@ Moved here from the retired `HANDOFF.md` (2026-12-06); it was the one part of it
 
 ## §7 Known Issues
 
+**Voucher wallet evidence — 26 Dec 2026:** Missing use or expiry remains unknown. Full recorded use requires an exact receipt/manual-supported draw after refunds. FIFO and inferred splits can generate review suggestions and never save a manual decision. A signed-in real-account browser pass is pending. The isolated browser checks, owner isolation test and production schema readback are separate evidence.
+
 **Spend statement months — 25 Dec 2026:** Windows are calculated from the selected card's saved monthly closing day and recorded transaction dates. If a bank moves a closing date or posts a charge in a later cycle, these windows can differ from the actual bill. The closing day is local to a browser and site. Browser interaction and rendered rows were checked with synthetic boundary data. A signed-in production screen check remains pending.
 
 **Card Year Spend evidence — 25 Dec 2026:** the seven saved card rows had zero anniversaries before this change, so calendar-year dates are clearly labelled as estimates until edited. The database already contains 822 statement-added rows across the ledger. The private unlocked archive was unavailable on the checked Mac mini. To add billed date and amount evidence to existing alert rows when an authorised parsed archive is accessible, preview `node --import tsx scripts/statements-reconcile.ts --dir ~/.cardiq-statements --spend-evidence-only` before its explicit `--apply`. That mode annotates existing rows without importing or removing transactions. The shared screen checker reached Google sign-in on both widths. The authenticated production screen check therefore remains open, separate from the interactive fixture checks at 320, 390 and 1280 px.
@@ -535,9 +540,11 @@ Verified against the real live database, not synthetic data: 3126 real transacti
 | `GOOGLE_CLIENT_SECRET` | Server |
 | `ENCRYPTION_KEY` | Server (AES-256 for stored secrets) |
 
-## §9 Session Handoff Notes (2026-12-25)
+## §9 Session Handoff Notes (2026-12-26)
 
 ### Start Here — Current, Verified State
+
+**Latest — Voucher wallet, 26 Dec 2026:** see §6 for the wallet and hide switch and §7 for source limits. Migration 028 is installed as `20261226070239`. Its readback preserved the purchased voucher count and order drawdowns and showed that no voucher was marked by the migration. The wallet uses the existing evidence and keeps manual decisions on the voucher.
 
 **Latest — Spend statement months, 25 Dec 2026:** behavior and source limits are in §6–§7. No migration or statement import is required. The Mac mini runtime needs the separate approved build and reload in §10.
 
@@ -752,6 +759,8 @@ Inspect the dry-run count, dates, totals, and item sample before `--apply`. Then
 Next session candidates: KP's visual click-through feedback (theme taste, expand-row polish), /lead-review findings, the recategorize re-cook fix (§7), and live TEST-02 verification of order sync once Gmail is re-granted.
 
 ## §10 Deployment
+
+- **Voucher wallet schema, 2026-12-26:** migration 028 was applied once with KP's approval as `20261226070239`. Existing owner row protections remain enabled on both voucher tables. The Mac mini build uses the same source as Vercel and its reload also covers the Spend statement-month filter.
 
 - **Card years and actionable review release, 2026-12-25:** canonical GitHub application source `0edb02713c30f1db7829102ccc05bcf25ba13951`, Vercel `dpl_4uyLDLtCp2qiYL7cYxzZoJ9zDg79` READY behind `https://card-iq-kanwarpalss-projects.vercel.app`, login HTTP 200. Migration 027 was installed and its two owner-scoped tables read back with RLS enabled. With KP's approval on item 8, reloaded only PM2 `cardiq` on the Mac mini and saved PM2 state. PID `78892` listens at port 3901 with zero unstable restarts. The Tailscale login page identifies build `dYxXYW1wl-L0G_HshWDYr`, its served manifest matches the compiled release, and login health passes through the Google OAuth handoff. All 1,515 preflight tests passed. The signed-in production screen check remains open. No change to the port, environment or scheduling.
 

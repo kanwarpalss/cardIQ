@@ -153,6 +153,13 @@ describe("expiry and manual balance safety", () => {
     expect(buildRewardAlerts(s, [], [v], NOW)).toHaveLength(1);
     expect(buildRewardAlerts(s, [], [{ ...v, confirmed_drawn: 5000, inferred_drawn: 0 }], NOW)).toHaveLength(0);
   });
+  it("keeps the expiry when receipt-supported use is one paise short", () => {
+    const s = emptyRewardsState(UID);
+    const voucher = { id: "v1", brand: "Example", face_value: 100, valid_till: "2026-12-10", gmail_message_id: "mail-v",
+      confirmed_drawn: 99.99, inferred_drawn: 0.01 };
+    expect(buildRewardAlerts(s, [], [voucher], NOW)).toHaveLength(1);
+    expect(buildRewardAlerts(s, [], [{ ...voucher, confirmed_drawn: 100 }], NOW)).toHaveLength(0);
+  });
   it("puts an actionable upcoming deadline ahead of already-passed voucher deadlines", () => {
     const base = { brand: "Example", face_value: 1000, gmail_message_id: "abc", confirmed_drawn: 0, inferred_drawn: 0 };
     const alerts = buildRewardAlerts(emptyRewardsState(UID), [], [{ ...base, id: "past", valid_till: "2026-12-01" },

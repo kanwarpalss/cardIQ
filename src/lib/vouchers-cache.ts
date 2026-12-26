@@ -1,9 +1,14 @@
 "use client";
 
 import { createCachedResource } from "./resource-cache";
+import type { PurchasedVoucher, SavedVoucher } from "./voucher-wallet";
 
 export type VouchersAllPayload = {
-  vouchers: unknown[];
+  vouchers: PurchasedVoucher[];
+  savedVouchers?: SavedVoucher[];
+  walletReady?: boolean;
+  savedWalletReady?: boolean;
+  savedAvailable?: boolean;
   error?: string;
 };
 
@@ -14,11 +19,12 @@ export type VouchersAllPayload = {
  * every voucher (plus a second full re-fetch of every order, for drawdown
  * math) on every mount, no caching at all.
  */
-const vouchersAll = createCachedResource<VouchersAllPayload>("/api/vouchers", "vouchers-all");
+// Redeemable codes should stay in memory for the signed-in page session.
+const vouchersAll = createCachedResource<VouchersAllPayload>("/api/vouchers", "vouchers-all", { persist: false });
 
 /** Render whatever's cached instantly; refreshes in the background. */
 export const useVouchersAll = vouchersAll.useResource;
 
-/** Force a fresh fetch — VouchersTab is currently read-only, so nothing
- *  calls this yet, but it's here for parity/future use. */
 export const refreshVouchersAll = vouchersAll.refresh;
+export const refreshVouchersAfterChange = vouchersAll.refreshAfterMutation;
+export const voucherChangeEvent = "cardiq:vouchers-changed";

@@ -30,3 +30,20 @@ it("corrupt audit/source failures cannot produce a successful healthy response",
   const res = await GET();
   expect(res.status).toBe(503); expect(JSON.stringify(await res.json())).not.toContain("secret private");
 });
+it("removes only voucher alerts covered by the caller’s current used decision", async () => {
+  mocks.user = { id: "owner-A" };
+  const used = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
+  const open = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
+  const s = emptyRewardsState("owner-A");
+  s.alerts = [used, open].map(id => ({
+    id: `voucher:${id}:2026-12-31`, title: id, severity: "warning", detail: "Voucher expiry",
+  }));
+  mocks.load.mockResolvedValue(s);
+  const vouchers = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), in: vi.fn().mockResolvedValue({ data: [{ id: used }], error: null }) };
+  const decisions = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), in: vi.fn().mockResolvedValue({ data: [], error: null }) };
+  mocks.from.mockImplementation(table => table === "vouchers" ? vouchers : decisions);
+  const report = await (await GET()).json();
+  expect(report.report.alerts.map((row: { title: string }) => row.title)).toEqual([open]);
+  expect(vouchers.eq).toHaveBeenCalledWith("user_id", "owner-A");
+  expect(vouchers.eq).toHaveBeenCalledWith("wallet_status", "used");
+});

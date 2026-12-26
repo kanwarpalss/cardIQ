@@ -2,6 +2,7 @@
 import { loadRewardsEnv, rewardsAdminClient } from "../src/lib/rewards/runtime";
 import { loadRewardsState, rewardsReport } from "../src/lib/rewards/storage";
 import { rewardsHealth } from "../src/lib/rewards/plan";
+import { alertsAfterWalletDecisions } from "../src/lib/rewards/wallet-alerts";
 
 async function main() {
   const args = process.argv.slice(2);
@@ -14,6 +15,7 @@ async function main() {
   for (const u of users) {
     const state = await loadRewardsState(sb, u.user_id);
     const report = rewardsReport(state), health = rewardsHealth(state, new Date());
+    report.alerts = await alertsAfterWalletDecisions(sb, u.user_id, report.alerts);
     if (args.includes("--json")) console.log(JSON.stringify({ ...report, health }));
     else {
       console.log(`${health.ok ? "OK" : "ATTENTION"}: ${health.text}\n${report.summary}`);

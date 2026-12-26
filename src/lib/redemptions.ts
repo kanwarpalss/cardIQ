@@ -9,6 +9,7 @@
 // never re-derives expiry or sorting on its own (ARCH-04).
 
 import { daysUntil } from "./format";
+import { expiryDays } from "./rewards/dates";
 import type { LoyaltyRow, RewardBalanceRow } from "./perks";
 
 // ── Row shape (mirrors migration 021) ───────────────────────────────────────
@@ -52,7 +53,7 @@ export function effectiveVoucherStatus(
   v: Pick<PerkVoucherRow, "status" | "expires_on">,
   now: Date = new Date()
 ): PerkVoucherRow["status"] {
-  if (v.status === "unused" && v.expires_on && daysUntil(v.expires_on, now) < 0) {
+  if (v.status === "unused" && v.expires_on && (expiryDays(v.expires_on, now) ?? 0) < 0) {
     return "expired";
   }
   return v.status;
@@ -197,6 +198,8 @@ export function collectExpiring(
 
   for (const v of src.vouchers) {
     if (!v.expires_on) continue;
+    const days = expiryDays(v.expires_on, now);
+    if (days === null) continue;
     // Re-derive status so an 'unused' row past its date still counts as
     // expired here — but 'used'/'archived' rows are genuinely gone.
     const status = effectiveVoucherStatus(v, now);
@@ -207,7 +210,7 @@ export function collectExpiring(
       label: v.brand,
       detail: v.title ?? VOUCHER_TYPE_LABELS[v.voucher_type],
       expires_on: v.expires_on,
-      days: daysUntil(v.expires_on, now),
+      days,
       amount: v.quantity > 1 ? v.quantity : null,
       unit: null,
     });
