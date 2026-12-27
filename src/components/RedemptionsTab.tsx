@@ -358,7 +358,7 @@ export function MilesSection({ data, reload, setError }: {
                             <div className="mt-2 space-y-1">
                               {l.member_id && <p className="font-mono break-all">{l.member_id}</p>}
                               {l.linked_card && <p>Via {l.linked_card}</p>}
-                              {l.notes && <p>{l.notes}</p>}
+                              {l.notes && <p className="whitespace-pre-line break-words text-sm text-mist/85">{l.notes}</p>}
                             </div>
                           </details>}
 

@@ -140,11 +140,17 @@ export const PARTNER_GUIDES: Partial<Record<ProgramKey, PartnerGuide>> = {
   },
   qatar_avios: {
     pitch: "Search for Qsuites before topping up Avios",
-    use: "Check Qatar Business award space via Doha for all travellers. Compare dates and the cash surcharge, then inspect the scheduled aircraft and seat map. Linked British Airways and Qatar accounts can move Avios between the two programmes.",
-    watch: "Availability is the bottleneck for a family. Higher-priced awards, cash surcharges and aircraft changes can change the deal. With an alternative way to earn Avios, keep Axis points flexible until a route works.",
+    use: "Search Qatar Business via Doha for every traveller. Start with Classic awards, compare the cash charges and check the aircraft and seat map. Check HSBC Premier or TravelOne for a top-up. Linked Qatar and British Airways accounts can move Avios in either direction, and each airline prices its own awards.",
+    watch: "Flexi awards can cost twice the Classic price. Aircraft can change. Consider IndusInd Avios for a planned redemption or spend milestone. The ₹10,000 joining fee plus GST earns 20,000 welcome Avios and the ₹5,000 annual fee plus GST earns 5,000 renewal Avios. Check your offer for milestones and tier benefits. Choose Qatar if that’s where you usually book.",
     expiry: "Generally 36 months without eligible earning or spending activity. Check how the specific transaction will count before relying on it.",
     expiryType: "Activity",
-    sources: [source("Qatar Privilege Club Avios rules", "https://www.qatarairways.com/en/Privilege-Club/terms-and-conditions.html")],
+    sources: [
+      source("Qatar Privilege Club Avios rules", "https://www.qatarairways.com/en/Privilege-Club/terms-and-conditions.html"),
+      source("Move Avios between Qatar and British Airways", "https://www.britishairways.com/content/the-british-airways-club/avios/combine-avios"),
+      source("Qatar banking partners", "https://www.qatarairways.com/en/Privilege-Club/our-partners.html"),
+      source("IndusInd earn and renewal terms", "https://bank.indusind.bank.in/in/en/personal/cards/credit-card/avios-visa-infinite-credit-card.html"),
+      source("IndusInd schedule of fees", "https://bank.indusind.bank.in/content/dam/indusind-corporate/schedule-of-charges/credit-cards/MITC_Premium.pdf"),
+    ],
   },
   flying_blue: {
     pitch: "Compare Air France or KLM business to Europe",
@@ -238,9 +244,17 @@ export const PARTNER_GUIDES: Partial<Record<ProgramKey, PartnerGuide>> = {
     pitch: "Check Japan Airlines business for a trip to Japan",
     use: "Try JAL-operated business to Tokyo, showing the final points and cash cost. Compare against partner programmes that can book the same seat.",
     watch: "A waitlist or a costlier award is different from a bookable base-price seat. Check the actual quote before topping up.",
-    expiry: "Standard miles generally expire at the end of the month, 36 months after accrual.",
+    expiry: "Each standard batch is valid through the last day of the 36th month after the transaction month. The cutoff is midnight Japan time at the start of the following month, or 20:30 IST on the last day shown. Check JAL’s account for the exact transaction month and any tier exceptions.",
     expiryType: "Fixed term",
-    sources: [source("JAL mileage validity", "https://www.jal.co.jp/jp/en/jmb/validity/")],
+    examples: [
+      { title: "Delhi or Bengaluru → Tokyo · Business", detail: "Published base one-way price per traveller on JAL. Award Ticket PLUS may price higher. Check seats and fees.", points: 40000 },
+      { title: "Delhi or Bengaluru → Tokyo · Economy", detail: "Published base one-way price per traveller on JAL. Compare the award’s cash charges with the paid fare.", points: 17500 },
+    ],
+    sources: [
+      source("JAL mileage validity", "https://www.jal.co.jp/jp/en/jmb/validity/"),
+      source("JAL award chart and PLUS pricing", "https://www.jal.co.jp/jp/en/jalmile/use/jal/inter/routemiles.html"),
+      source("JAL tier exceptions", "https://www.jal.co.jp/jp/en/jalmile/flyon/status-service/miles/"),
+    ],
   },
   qantas: {
     pitch: "Compare Classic Rewards for Australia",

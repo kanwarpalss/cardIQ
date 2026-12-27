@@ -121,6 +121,7 @@ function GuideDetails({ guide, program, accounts, statement, onAccounts }: {
   guide: Guide; program: ProgramKey; accounts: LoyaltyRow[]; statement?: PartnerExpiry; onAccounts: () => void;
 }) {
   const unit = PROGRAMS[program].unit;
+  const accountNote = accounts.length === 1 ? accounts[0].notes?.trim() : null;
   const now = new Date();
   const hasPassedDate = accounts.some(row => {
     const date = recordedExpiry(row);
@@ -151,6 +152,10 @@ function GuideDetails({ guide, program, accounts, statement, onAccounts }: {
               <p className="mt-1 text-xs text-mist/75">Amounts reported for those dates in that statement.</p>
             </div>
           ) : null}
+          {accountNote && <div className="mt-3 border-t border-rim pt-3">
+            <p className="text-sm font-semibold text-mist">Your account notes</p>
+            <p className="mt-1 whitespace-pre-line break-words text-sm text-mist/85">{accountNote}</p>
+          </div>}
           {accounts.length > 1 && <p className="mt-2 text-xs text-mist/75">Accounts are shown separately. Check expiry and award coverage in the account you’ll use.</p>}
           <button type="button" onClick={onAccounts} className={`${action} -ml-3 mt-1`}>
             {accounts.length ? "Manage accounts →" : "Add a balance or expiry →"}
@@ -175,9 +180,9 @@ function GuideDetails({ guide, program, accounts, statement, onAccounts }: {
           })}
         </div>
       </section>}
-      <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-mist/70">
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 text-xs text-mist/70">
         <span>Guide checked {GUIDE_DATE}</span>
-        {guide.sources.map(link => <a key={link.url} href={link.url} target="_blank" rel="noreferrer" className="text-teal underline">{link.label}</a>)}
+        {guide.sources.map(link => <a key={link.url} href={link.url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-teal underline">{link.label}</a>)}
       </div>
     </div>
   );
