@@ -552,7 +552,7 @@ Verified against the real live database, not synthetic data: 3126 real transacti
 
 **Latest — Voucher wallet, 26 Dec 2026:** see §6 for the wallet and hide switch and §7 for source limits. Migration 028 is installed as `20261226070239`. Its readback preserved the purchased voucher count and order drawdowns and showed that no voucher was marked by the migration. The wallet uses the existing evidence and keeps manual decisions on the voucher.
 
-**Spend statement months, 25 Dec 2026:** behavior and source limits are in §6–§7. Both runtimes include it. Needs Your Yes item 21 was completed with the 26 Dec wallet release.
+**Latest — Spend by card, 27 Dec 2026:** card years and statement months are together in Spend → By card, with closing dates read from Gmail (§5, §6, limits in §7). Vercel and the Mac mini both run `678f7c4`. Still open: KP opens the screen signed in, confirms the one card no email names, and sets real card-year starts if wanted. Read dates from the emails; never ask for one an email gives.
 
 **Latest — Card years, actionable alerts and purchase details, 25 Dec 2026:** migration 027 was applied once, and Vercel and the Mac mini serve `0edb027`. See §6 for behavior and the live matching preview, §7 for evidence gaps, and §10 for the mini reload and build readback. Preserve legacy human-confirmed links and keep refund activity out of Spend's purchase enrichment. Historical recovery and voucher reconciliation were not replayed.
 
@@ -765,6 +765,8 @@ Inspect the dry-run count, dates, totals, and item sample before `--apply`. Then
 Next session candidates: KP's visual click-through feedback (theme taste, expand-row polish), /lead-review findings, the recategorize re-cook fix (§7), and live TEST-02 verification of order sync once Gmail is re-granted.
 
 ## §10 Deployment
+
+- **Spend by card and automatic statement dates, 2026-12-27:** application source `678f7c4` is on GitHub `main` and deployed by Vercel (deployment succeeded, login HTTP 200). With KP's go, the Mac mini fast-forwarded `4473b1a`→`678f7c4` straight from GitHub with no dependency or database changes; 1,606 tests, typecheck, lint and build passed there. Only PM2 `cardiq` was reloaded and PM2 state saved: PID `69100`, port 3901, zero unstable restarts, build `JVGIhL9V9qyS8RopSDfUC` served over Tailscale, login health passes. A read-only run on the mini with its own settings read the statement emails and dated six of the seven cards. Signed-in production visuals remain pending.
 
 - **Voucher wallet and alert controls, 2026-12-26:** application source `c4deaf7a9955ba32358055a95e619795202dd165` is on GitHub and Vercel production (`dpl_5kpubvXGY6ZjvpAH53G6bdeKSKEe`, canonical login HTTP 200). Migration 028 was applied once with KP's approval as `20261226070239`. Both voucher tables retain owner policies, and the voucher count and order drawdowns were unchanged. The Mac mini was built from the same source. Only PM2 `cardiq` was reloaded and PM2 state saved. PID `23221` listens on port 3901 with zero unstable restarts. The Tailscale login serves build `7qRIsSvQHrDc1YQ4aV2U8` and login health passes. Item 21 is closed. Local checks covered the full suite, production build, isolated PostgreSQL and complete phone and desktop wallet interactions. Signed-in production visuals remain pending.
 
