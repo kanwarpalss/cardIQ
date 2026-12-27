@@ -44,6 +44,7 @@ export async function loadVoucherLimits(sb: SupabaseClient, userId: string, now 
     sb.from("user_settings").select("last_gmail_sync_at").eq("user_id", userId).maybeSingle(),
   ]);
   if (cards.error) throw new VoucherLimitsError("Couldn’t load your cards. Please retry.");
+  if (settings.error) throw new VoucherLimitsError("Couldn’t check when card alerts last synced. Please retry.");
   const accounts = spendAccounts(cards.data ?? []);
   const tracked = accounts.filter(a => VOUCHER_LIMITS[a.card.product_key]);
   const others = accounts.filter(a => !VOUCHER_LIMITS[a.card.product_key])

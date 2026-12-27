@@ -99,11 +99,26 @@ describe("Emeralde's one-day limit", () => {
 describe("the amount box", () => {
   const u = use(infinia, [txn("2026-12-02", 15_000)], "2026-12"); // 1,000 of 3,000 left
   it("pays the bonus only up to the limit and says how much spills over", () => {
-    expect(estimatePurchase(infinia, u, 20_000, "2026-12-10")).toEqual({ base: 665, bonus: 1_000, total: 1_665, rupeesOver: 12_500 });
+    expect(estimatePurchase(infinia, u, 20_000, "2026-12-10")).toEqual({
+      base: 665, bonus: 1_000, total: 1_665,
+      spend: { fullRate: 7_500, partialRate: 0, baseRate: 12_450, noPoints: 50 },
+    });
   });
-  it("a part step past the last full one is not a spill", () => {
-    expect(estimatePurchase(infinia, u, 7_549, "2026-12-10").rupeesOver).toBe(0);
-    expect(estimatePurchase(infinia, u, 7_650, "2026-12-10").rupeesOver).toBe(150);
+  it.each([
+    [66_799.99, 1_998, 9_990, 66_600, 0, 0, 199.99],
+    [66_800, 2_004, 10_000, 66_600, 200, 0, 0],
+    [67_000.01, 2_010, 10_000, 66_600, 200, 200, 0.01],
+  ])("accounts for every paise at the daily-cap boundary, ₹%s", (amount, base, bonus, fullRate, partialRate, baseRate, noPoints) => {
+    const result = estimatePurchase(epm, use(epm, [], "2026-12"), amount, "2026-12-10");
+    expect(result).toEqual({ base, bonus, total: base + bonus, spend: { fullRate, partialRate, baseRate, noPoints } });
+    expect(Object.values(result.spend).reduce((sum, value) => sum + Math.round(value * 100), 0)).toBe(Math.round(amount * 100));
+  });
+  it("can still earn a partial bonus with zero room at the full rate", () => {
+    const partial = use(infinia, [txn("2026-12-02", 150 * 333, "pharmeasy via smartbuy")], "2026-12");
+    expect(voucherRoom(infinia, partial, "2026-12-10").todayRupees).toBe(0);
+    expect(estimatePurchase(infinia, partial, 150, "2026-12-10")).toEqual({
+      base: 5, bonus: 15, total: 20, spend: { fullRate: 0, partialRate: 150, baseRate: 0, noPoints: 0 },
+    });
   });
 });
 

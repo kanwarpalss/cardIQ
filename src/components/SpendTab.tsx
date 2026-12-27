@@ -78,8 +78,8 @@ function defaultRange() {
 // (identity change re-fires the effect even for the same card).
 export type SpendView = "transactions" | "cards" | "trends";
 
-export default function SpendTab({ focusCard, view, onViewChange }: {
-  focusCard?: { last4: string } | null; view: SpendView; onViewChange: (view: SpendView) => void;
+export default function SpendTab({ focusCard, view, onViewChange, onVoucherLimits }: {
+  focusCard?: { last4: string } | null; view: SpendView; onViewChange: (view: SpendView) => void; onVoucherLimits: () => void;
 }) {
   const [trendsOpened, setTrendsOpened] = useState(view === "trends");
   const [initialRange] = useState(defaultRange);
@@ -467,7 +467,9 @@ export default function SpendTab({ focusCard, view, onViewChange }: {
           <button type="button" aria-pressed={view === "cards"} onClick={() => onViewChange("cards")}>By card</button>
           <button type="button" aria-pressed={view === "trends"} onClick={() => { setTrendsOpened(true); onViewChange("trends"); }}>Trends</button>
         </div>
-        {view !== "cards" && <button type="button" className="manage-categories-button" aria-haspopup="dialog" onClick={() => setManagerOpen(true)}>
+        {view === "cards" ? <button type="button" className="manage-categories-button" onClick={onVoucherLimits}>
+          Voucher bonus limits
+        </button> : <button type="button" className="manage-categories-button" aria-haspopup="dialog" onClick={() => setManagerOpen(true)}>
           Manage categories
         </button>}
       </div>

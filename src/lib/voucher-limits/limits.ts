@@ -280,17 +280,27 @@ export type PurchaseEstimate = {
   base: number;
   bonus: number;
   total: number;
-  /** Rupees of this purchase that go past the limit and earn no bonus. */
-  rupeesOver: number;
+  spend: { fullRate: number; partialRate: number; baseRate: number; noPoints: number };
 };
 
 /** Points for buying vouchers worth `rupees` today, in one go. */
 export function estimatePurchase(spec: VoucherLimitSpec, usage: MonthUsage, rupees: number, today: string): PurchaseEstimate {
   const count = steps(spec, rupees);
   const base = count * spec.base;
-  const full = count * bonusPerStep(spec, spec.voucherTimes);
-  const bonus = Math.min(full, roomLeft(usage, today, true));
-  return { base, bonus, total: base + bonus, rupeesOver: bonus < full ? rupees - voucherRoom(spec, usage, today).todayRupees : 0 };
+  const perStep = bonusPerStep(spec, spec.voucherTimes);
+  const bonus = Math.min(count * perStep, roomLeft(usage, today, true));
+  const fullSteps = Math.floor(bonus / perStep);
+  const partialSteps = bonus > fullSteps * perStep ? 1 : 0;
+  const amount = Number.isFinite(rupees) && rupees > 0 ? paise(rupees) : 0;
+  return {
+    base, bonus, total: base + bonus,
+    spend: {
+      fullRate: fullSteps * spec.unit,
+      partialRate: partialSteps * spec.unit,
+      baseRate: (count - fullSteps - partialSteps) * spec.unit,
+      noPoints: (amount - count * spec.unit * 100) / 100,
+    },
+  };
 }
 
 /** Months to offer, newest first: this one back to the first with known rules. */

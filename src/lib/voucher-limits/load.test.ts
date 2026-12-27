@@ -21,7 +21,7 @@ function fake(rows: Rows, failing?: string) {
     const q: Record<string, unknown> = { then: (ok: (r: unknown) => unknown) => Promise.resolve(result).then(ok) };
     for (const method of ["select", "order", "range", "or", "ilike", "in", "gte"]) q[method] = (a: string, b: unknown) => { filters.push([table, method, b ?? a]); return q; };
     q.eq = (column: string, value: unknown) => { filters.push([table, `eq:${column}`, value]); return q; };
-    q.maybeSingle = async () => ({ data: rows[table]?.[0] ?? null, error: null });
+    q.maybeSingle = async () => ({ data: result.data?.[0] ?? null, error: result.error });
     return q;
   } };
   return { client: client as unknown as SupabaseClient, filters };
@@ -66,7 +66,7 @@ it("never sends email text, senders or voucher codes to the browser", async () =
   const sent = JSON.stringify(await loadVoucherLimits(fake(rows).client, "owner", now));
   for (const secret of ["debited", "REWARD360", "ishoprewards", "MADEUP1", "ISIMADEUP1", "raw_"]) expect(sent).not.toContain(secret);
 });
-it.each(["cards", "transactions", "gmail_seen_messages", "vouchers"])("fails out loud rather than showing room it can't be sure of: %s", async table => {
+it.each(["cards", "user_settings", "transactions", "gmail_seen_messages", "vouchers"])("fails out loud rather than showing room it can't be sure of: %s", async table => {
   await expect(loadVoucherLimits(fake(rows, table).client, "owner", now)).rejects.toThrow(/Please retry/);
 });
 it("a wallet with no voucher-earning card needs no purchase lookup", async () => {

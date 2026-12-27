@@ -3,6 +3,15 @@
 export const fmtINR = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
 export const fmtNum = (n: number) => Math.round(n).toLocaleString("en-IN");
 
+/** Convert a rupee amount to integer paise, including Indian comma grouping. */
+export function parseRupees(value: unknown): number | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  let text = String(value).trim().replace(/^₹\s*/, "");
+  if (/^\d{1,2}(?:,\d{2})*,\d{3}(?:\.\d{1,2})?$/.test(text)) text = text.replaceAll(",", "");
+  if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(text)) return null;
+  return Math.round(Number(text) * 100);
+}
+
 export const ymd = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 

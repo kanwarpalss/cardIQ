@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { parseRupees } from "@/lib/card-year-spend";
 import { CARD_REGISTRY } from "@/lib/cards/registry";
-import { fmtDate, fmtNum } from "@/lib/format";
+import { fmtDate, fmtNum, parseRupees } from "@/lib/format";
 import { istDay } from "@/lib/rewards/dates";
 import { refreshVoucherLimits, useVoucherLimits } from "@/lib/voucher-limits-cache";
 import {
@@ -38,16 +37,6 @@ function cardMonths(data: VoucherLimitsPayload | null, month: string): CardMonth
   });
 }
 
-/** The one-word answer. A third of the limit is where "a little" starts. */
-function verdict({ spec, usage }: CardMonth, today: string) {
-  const room = voucherRoom(spec, usage, today);
-  const cap = (usage.voucher ?? usage.total).cap;
-  if (room.rupees === 0) return { room, answer: "No, limit reached", tone: "bg-peach text-ruby" };
-  if (room.todayRupees === 0) return { room, answer: "Not today", tone: "bg-peach text-ruby" };
-  if (room.points <= cap / 3) return { room, answer: "Yes, a little", tone: "bg-peach text-amber" };
-  return { room, answer: "Yes, plenty", tone: "bg-sage text-emerald" };
-}
-
 function LimitBar({ label, meter, pace, tone }: { label: string; meter: Meter; pace: number | null; tone: string }) {
   const share = Math.min(1, meter.used / meter.cap);
   const full = meter.used >= meter.cap;
@@ -80,11 +69,11 @@ function Purchases({ usage }: { usage: MonthUsage }) {
           {c.refunded > 0 && ` · ${inr(c.refunded)} refunded`}
         </span>
         {c.note && <span className="block text-xs text-amber">{c.note}</span>}
-        {c.granted < c.bonus && <span className="block text-xs text-ruby">Limit reached: {fmtNum(c.bonus - c.granted)} points missed</span>}
+        {c.granted < c.bonus && <span className="block text-xs text-ruby">Limit cut {fmtNum(c.bonus - c.granted)} bonus points</span>}
       </span>
       <span className="shrink-0 text-right tabular-nums">
         <span className="block font-medium">{inr(c.amount)}</span>
-        <span className="block text-xs text-mist/80">+{fmtNum(c.granted)} bonus</span>
+        <span className="block text-xs text-mist/80">+{fmtNum(c.granted)} estimated bonus</span>
       </span>
     </li>)}
   </ul>;
@@ -94,30 +83,28 @@ function CardRoom({ item, today, current, open, onToggle }: {
   item: CardMonth; today: string; current: boolean; open: boolean; onToggle: () => void;
 }) {
   const { card, spec, usage } = item;
-  const { room, answer, tone } = verdict(item, today);
+  const room = voucherRoom(spec, usage, today);
   const pace = current ? monthPace(today) : null;
   const count = usage.charges.length;
   const unused = Math.min(usage.voucher ? usage.voucher.cap - usage.voucher.used : Infinity, usage.total.cap - usage.total.used);
-  const oneDay = room.todayRupees > 0 && room.todayRupees < room.rupees;
   return <article aria-label={nameOf(card)} className="min-w-0 space-y-4 rounded-2xl border border-rim bg-surface p-4 shadow-card">
     <div className="flex items-center gap-3">
       <span className="flex h-9 shrink-0 items-center"><CardFace productKey={card.product_key} /></span>
-      <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{nameOf(card)} <span className="font-normal text-mist/80">••{card.last4}</span></h3>
-      {current && <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${tone}`}>{answer}</span>}
+      <h3 className="min-w-0 flex-1 break-words text-sm font-semibold">{nameOf(card)} <span className="font-normal text-mist/80">••{card.last4}</span></h3>
     </div>
     {current ? <div>
-      <p className="text-3xl font-semibold tracking-tight tabular-nums text-mist">{inr(room.rupees)}</p>
+      <p className="text-3xl font-semibold tracking-tight tabular-nums text-mist">{inr(room.todayRupees)}</p>
       <p className="mt-0.5 text-sm text-mist">
-        {room.rupees === 0 ? `Vouchers earn only ordinary points until 1 ${monthName(addMonths(usage.month, 1), "short")}.`
-          : `more in ${spec.shop} still earns ${spec.voucherTimes}X.`}
-        {oneDay && ` Up to ${inr(room.todayRupees)} of it today.`}
-        {room.rupees > 0 && room.todayRupees === 0 && " Today’s limit is used up, so wait until tomorrow."}
+        at the full {spec.voucherTimes}X rate today on eligible {spec.shop}.
       </p>
-      {room.rupees > 0 && <p className="mt-0.5 text-xs text-mist/85">No bonus on {spec.except}.</p>}
+      {room.rupees !== room.todayRupees && <p className="mt-1 text-sm text-mist/85">
+        {inr(room.rupees)} of monthly room before the daily limit.
+      </p>}
+      <p className="mt-0.5 text-xs text-mist/85">No bonus on {spec.except}.</p>
     </div> : <div>
       <p className="text-3xl font-semibold tracking-tight tabular-nums text-mist">{fmtNum(usage.total.used)}</p>
-      <p className="mt-0.5 text-sm text-mist">bonus points earned. {usage.lost > 0
-        ? `The limit cost you another ${fmtNum(usage.lost)}.` : `Room for ${fmtNum(unused)} more on vouchers went unused.`}</p>
+      <p className="mt-0.5 text-sm text-mist">estimated bonus points. {usage.lost > 0
+        ? `Limits cut ${fmtNum(usage.lost)} bonus points.` : `${fmtNum(unused)} voucher bonus points went unused.`}</p>
     </div>}
     <div className="space-y-3">
       {usage.voucher && <LimitBar label="Voucher bonus" meter={usage.voucher} pace={pace} tone="#174e4b" />}
@@ -126,7 +113,7 @@ function CardRoom({ item, today, current, open, onToggle }: {
     {count === 0 ? <p className="text-sm text-mist/80">No {spec.portal} purchases this month.</p> : <div>
       <button type="button" aria-expanded={open} onClick={onToggle}
         className="flex min-h-11 w-full items-center justify-between rounded-lg text-left text-sm font-medium text-teal hover:underline">
-        {plural(count, "purchase")} counted <span aria-hidden="true">{open ? "▴" : "▾"}</span>
+        {plural(count, "portal purchase")} counted <span aria-hidden="true">{open ? "▴" : "▾"}</span>
       </button>
       {open && <Purchases usage={usage} />}
     </div>}
@@ -157,10 +144,12 @@ function AmountBox({ items, today, text, onText }: { items: CardMonth[]; today: 
             <span className="min-w-0 truncate text-sm font-semibold">{nameOf(card)}{best === card.id && <span className="ml-2 text-xs font-semibold text-emerald">Most points</span>}</span>
             <span className="shrink-0 text-sm"><strong className="text-xl font-semibold tabular-nums">{fmtNum(points.total)}</strong> points</span>
           </div>
-          <p className="mt-1 text-xs text-mist/85">{points.total === 0 ? `Nothing below ${inr(spec.unit)} earns points.`
-            : points.rupeesOver === 0 ? `All of it earns ${spec.voucherTimes}X.`
-              : points.bonus === 0 ? "Ordinary points only: no bonus room today."
-                : `${inr(rupees - points.rupeesOver)} earns ${spec.voucherTimes}X. The other ${inr(points.rupeesOver)} earns ordinary points.`}</p>
+          <p className="mt-1 text-xs text-mist/85">{[
+            points.spend.fullRate > 0 && `${inr(points.spend.fullRate)} at ${spec.voucherTimes}X`,
+            points.spend.partialRate > 0 && `${inr(points.spend.partialRate)} with a partial bonus`,
+            points.spend.baseRate > 0 && `${inr(points.spend.baseRate)} at the ordinary rate`,
+            points.spend.noPoints > 0 && `${inr(points.spend.noPoints)} earns no points`,
+          ].filter(Boolean).join(" · ") || `Points are earned in steps of ${inr(spec.unit)}.`}</p>
         </li>)}</ul>}
   </div>;
 }
@@ -190,12 +179,11 @@ function Rules({ items, others }: { items: CardMonth[]; others: VoucherLimitsPay
   </details>;
 }
 
-/** "Can I buy more?" at the top of Vouchers. */
-export default function VoucherRoom() {
+export default function VoucherRoom({ openCurrent = false }: { openCurrent?: boolean }) {
   const { data, loading, error: fetchError } = useVoucherLimits();
   const today = istDay(new Date());
   const thisMonth = monthOf(today);
-  const [month, setMonth] = useState(thisMonth);
+  const [month, setMonth] = useState<string | null>(null);
   const [amount, setAmount] = useState("10,000");
   const [open, setOpen] = useState<string | null>(null);
 
@@ -204,12 +192,15 @@ export default function VoucherRoom() {
       const saved: unknown = JSON.parse(sessionStorage.getItem(viewKey) ?? "null");
       if (!saved || typeof saved !== "object") return;
       const { month: m, amount: a, open: o } = saved as Record<string, unknown>;
-      if (typeof m === "string" && /^\d{4}-\d{2}$/.test(m) && m <= monthOf(istDay(new Date()))) setMonth(m);
+      if (openCurrent) {
+        setMonth(null);
+        sessionStorage.setItem(viewKey, JSON.stringify({ month: null, amount: a, open: o }));
+      } else if (typeof m === "string" && /^\d{4}-\d{2}$/.test(m)) setMonth(m);
       if (typeof a === "string") setAmount(a);
       if (typeof o === "string") setOpen(o);
     } catch (e) { console.warn("Couldn’t restore the voucher limits view.", e); }
-  }, []);
-  function change(update: Partial<{ month: string; amount: string; open: string | null }>) {
+  }, [openCurrent]);
+  function change(update: Partial<{ month: string | null; amount: string; open: string | null }>) {
     if (update.month !== undefined) setMonth(update.month);
     if (update.amount !== undefined) setAmount(update.amount);
     if (update.open !== undefined) setOpen(update.open);
@@ -219,26 +210,24 @@ export default function VoucherRoom() {
 
   const error = data?.error ?? fetchError;
   const months = limitMonths((data?.cards ?? []).flatMap(c => VOUCHER_LIMITS[c.product_key] ?? []), today);
-  const shown = months.includes(month) ? month : thisMonth;
+  const shown = month && months.includes(month) ? month : thisMonth;
   const items = cardMonths(data, shown);
   const current = shown === thisMonth;
   const reset = daysToReset(today);
   const stale = current && !!data?.last_sync && istDay(new Date(data.last_sync)) < today;
-  // Nothing to say for a wallet with no voucher-earning card.
-  if (data && !error && data.cards.length === 0) return null;
 
   return <section aria-labelledby="voucher-room-heading" className="space-y-3">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
         <h2 id="voucher-room-heading" className="font-serif text-xl font-semibold">Can I buy more?</h2>
-        {items.length > 0 && <p className="mt-0.5 text-sm text-mist/85">
-          {current && `Limits reset on 1 ${monthName(addMonths(thisMonth, 1), "short")}, ${reset === 1 ? "tomorrow" : `in ${reset} days`}. `}
-          {data?.last_sync ? <span className={stale ? "font-medium text-amber" : ""}>Counts purchases up to {syncedAt(data.last_sync)}.</span>
-            : "No card alerts have been read yet."}
-        </p>}
+        {items.length > 0 && <div className="mt-0.5 text-sm text-mist/85">
+          <p>Estimates use calendar months in India.{current && ` Monthly reset on 1 ${monthName(addMonths(thisMonth, 1), "short")}, ${reset === 1 ? "tomorrow" : `in ${reset} days`}.`}</p>
+          <p className={stale ? "font-medium text-amber" : ""}>{data?.last_sync
+            ? `Last card alert sync ${syncedAt(data.last_sync)} IST.` : "Card alert sync time unavailable."}</p>
+        </div>}
       </div>
       {months.length > 0 && <span className="relative block">
-        <select aria-label="Month" value={shown} onChange={e => change({ month: e.target.value })} className={`${control} appearance-none pr-9`}>
+        <select aria-label="Limit month" value={shown} onChange={e => change({ month: e.target.value === thisMonth ? null : e.target.value })} className={`${control} appearance-none pr-9`}>
           {months.map(m => <option key={m} value={m}>{monthName(m)}</option>)}
         </select>
         <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center">⌄</span>
@@ -247,7 +236,10 @@ export default function VoucherRoom() {
     {error ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ruby/30 bg-surface p-3 text-sm">
       {error}
       <button type="button" className="min-h-11 rounded-lg border border-rim px-3 py-2 text-sm font-medium text-teal hover:bg-raised" onClick={() => void refreshVoucherLimits()}>Retry</button>
-    </div> : loading && !data ? <p role="status" className="text-sm">Working out your limits…</p> : <>
+    </div> : loading && !data ? <p role="status" className="text-sm">Working out your limits…</p> : data?.cards.length === 0 ? <>
+      <p className="rounded-xl border border-rim bg-surface p-4 text-sm">There are no voucher bonus limits to show for your current cards.</p>
+      <Rules items={[]} others={data.others} />
+    </> : <>
       <div className="grid items-start gap-3 md:grid-cols-2">
         {items.map(item => <CardRoom key={item.card.id} item={item} today={today} current={current}
           open={open === item.card.id} onToggle={() => change({ open: open === item.card.id ? null : item.card.id })} />)}
@@ -269,9 +261,9 @@ export function VoucherRoomLine({ onOpen }: { onOpen: () => void }) {
   if (items.length === 0) return null;
   return <button type="button" onClick={onOpen}
     className="flex min-h-11 w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-2xl border border-rim bg-sage px-4 py-3 text-left text-sm text-mist shadow-card hover:border-teal/40">
-    <span className="font-medium">Vouchers you can still buy at full points</span>
+    <span className="font-medium">Estimated voucher spend at full bonus today</span>
     <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      {items.map(({ card, spec, usage }) => <span key={card.id}>{nameOf(card)} <strong className="font-semibold tabular-nums">{inr(voucherRoom(spec, usage, today).rupees)}</strong></span>)}
+      {items.map(({ card, spec, usage }) => <span key={card.id}>{nameOf(card)} <strong className="font-semibold tabular-nums">{inr(voucherRoom(spec, usage, today).todayRupees)}</strong></span>)}
       <span aria-hidden="true" className="text-teal">→</span>
     </span>
   </button>;

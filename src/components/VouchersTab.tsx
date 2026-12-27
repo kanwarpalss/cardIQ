@@ -157,7 +157,24 @@ function WalletDetails({ item, enabled, busy, onPatch, onEdit, onRemove }: {
   );
 }
 
-export default function VouchersTab({ onChanged }: { onChanged?: () => void }) {
+export type VoucherView = "wallet" | "limits";
+
+export default function VouchersTab({ view, openCurrent, onViewChange, onChanged }: {
+  view: VoucherView; openCurrent: boolean; onViewChange: (view: VoucherView) => void; onChanged?: () => void;
+}) {
+  return <div className="max-w-5xl mx-auto px-4 sm:px-6 py-7 space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h1 className="font-serif text-3xl font-semibold">Vouchers</h1>
+      <div className="view-switch" role="group" aria-label="Vouchers section">
+        <button type="button" aria-pressed={view === "wallet"} onClick={() => onViewChange("wallet")}>Wallet</button>
+        <button type="button" aria-pressed={view === "limits"} onClick={() => onViewChange("limits")}>Bonus limits</button>
+      </div>
+    </div>
+    {view === "wallet" ? <VoucherWallet onChanged={onChanged} /> : <VoucherRoom openCurrent={openCurrent} />}
+  </div>;
+}
+
+function VoucherWallet({ onChanged }: { onChanged?: () => void }) {
   const { data, loading, error: fetchError } = useVouchersAll();
   const [view, setView] = useState<View>("Current");
   const [search, setSearch] = useState("");
@@ -258,14 +275,11 @@ export default function VouchersTab({ onChanged }: { onChanged?: () => void }) {
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-7 space-y-4">
-      <h1 className="font-serif text-3xl font-semibold">Vouchers</h1>
-      <VoucherRoom />
-      <header className="flex flex-wrap items-center justify-between gap-3 pt-4">
-        <h2 className="font-serif text-xl font-semibold">My vouchers</h2>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <button type="button" className={primary} disabled={data?.savedAvailable !== true || busy}
           onClick={() => { setError(null); setForm({ id: newVoucherId(), initial: blank, existing: false }); }}>Add voucher</button>
-      </header>
+      </div>
       {error && <div role="alert" className="rounded-xl border border-ruby/30 bg-peach p-3 text-sm text-ruby">{error}</div>}
       {form && <VoucherEditor key={form.id} initial={form.initial} existing={form.existing} busy={busy} onClose={() => { setForm(null); setError(null); }} onSave={saveForm} />}
       {data && data.walletReady === false && <p className="rounded-xl border border-rim bg-surface p-3 text-sm">Voucher decisions and stars will be available once the wallet database update is installed.</p>}

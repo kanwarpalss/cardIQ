@@ -1,4 +1,4 @@
-import { parseRupees } from "@/lib/card-year-spend";
+import { parseRupees } from "@/lib/format";
 import { validDay } from "@/lib/rewards/dates";
 import { VOUCHER_TYPE_LABELS, type PerkVoucherRow } from "@/lib/redemptions";
 import { fullyDrawn, receiptOrManualDraw, type LedgerSpend } from "@/lib/voucher-ledger";

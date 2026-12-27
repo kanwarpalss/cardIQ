@@ -1,5 +1,7 @@
 import { validDay, istDay } from "./rewards/dates";
 import { reissuedCards } from "./private-details";
+import { parseRupees } from "./format";
+export { parseRupees } from "./format";
 
 export type SpendCard = {
   id: string;
@@ -65,14 +67,6 @@ export function yearEndFor(start: string, anniversary: string | null) {
   const year = Number(start.slice(0, 4)) + 1;
   const next = yearStartFor(`${year}-12-31`, anniversary);
   return new Date(Date.parse(next) - DAY_MS).toISOString().slice(0, 10);
-}
-
-export function parseRupees(value: unknown): number | null {
-  if (typeof value !== "string" && typeof value !== "number") return null;
-  let text = String(value).trim().replace(/^₹\s*/, "");
-  if (/^\d{1,2}(?:,\d{2})*,\d{3}(?:\.\d{1,2})?$/.test(text)) text = text.replaceAll(",", "");
-  if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(text)) return null;
-  return Math.round(Number(text) * 100);
 }
 
 /** Each known account appears just once, even if its old card remains registered. */

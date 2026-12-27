@@ -147,7 +147,7 @@ export default function OverviewTab({
           </div>
         </section>
 
-      <VoucherRoomLine onOpen={() => onNavigate("Vouchers")} />
+      <VoucherRoomLine onOpen={() => onNavigate("Vouchers", "limits")} />
 
       {/* ── Card tiles ──────────────────────────────────────────────────── */}
       <section className="space-y-3">

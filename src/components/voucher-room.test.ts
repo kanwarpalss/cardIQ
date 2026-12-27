@@ -27,31 +27,27 @@ beforeEach(() => { vi.useFakeTimers({ now: new Date("2026-12-27T06:00:00Z") }); 
 afterEach(() => { vi.useRealTimers(); });
 
 describe("Can I buy more?", () => {
-  it("leads with the rupees left, the verdict and when it resets", () => {
+  it("leads with the rupees left today and identifies a separate monthly cap", () => {
     const text = show(payload([charge("a", "2026-12-05", 2_000)]));
-    expect(text).toContain("₹7,500 more in Gyftr vouchers on SmartBuy still earns 5X.");
-    expect(text).toContain("Yes, a little");
-    expect(text).toContain("₹1,20,000 more in iShop vouchers still earns 6X. Up to ₹66,600 of it today.");
-    expect(text).toContain("Yes, plenty");
+    expect(text).toContain("₹7,500 at the full 5X rate today on eligible Gyftr vouchers on SmartBuy.");
+    expect(text).toContain("₹66,600 at the full 6X rate today on eligible iShop vouchers. ₹1,20,000 of monthly room before the daily limit.");
     expect(text).toContain("No bonus on InstaDeals.");
     expect(text).toContain("No bonus on Amazon Pay, Swiggy, Kalyan Jewellers, Tanishq and Reliance Jewels.");
-    expect(text).toContain("Limits reset on 1 Jan, in 5 days. Counts purchases up to 27 Dec, 10:30 am.");
+    expect(text).toContain("Estimates use calendar months in India. Monthly reset on 1 Jan, in 5 days. Last card alert sync 27 Dec, 10:30 am IST.");
     expect(text).toMatch(/Voucher bonus 2,000 of 3,000 .*All SmartBuy bonus 2,000 of 15,000 .*All iShop bonus 0 of 18,000/);
   });
-  it("says no at the limit, and never offers a rupee amount that earns nothing", () => {
+  it("shows zero at the full rate when a monthly limit is reached", () => {
     const text = show(payload([charge("a", "2026-12-05", 3_000)]));
-    expect(text).toContain("No, limit reached");
-    expect(text).toContain("₹0 Vouchers earn only ordinary points until 1 Jan.");
+    expect(text).toContain("₹0 at the full 5X rate today on eligible Gyftr vouchers on SmartBuy.");
   });
-  it("says wait when only today's limit is used up", () => {
+  it("shows zero today alongside positive monthly room on the same card", () => {
     const text = show(payload([], [charge("a", "2026-12-27", 10_000, { times: 6 })]));
-    expect(text).toContain("Not today");
-    expect(text).toContain("Today’s limit is used up, so wait until tomorrow.");
+    expect(text).toContain("EPM ••0002 ₹0 at the full 6X rate today on eligible iShop vouchers. ₹53,200 of monthly room before the daily limit.");
   });
   it("compares cards for the amount in the box and names the better one", () => {
     const text = show(payload([charge("a", "2026-12-05", 2_900)])); // room for ₹750; the box starts at 10,000
-    expect(text).toMatch(/EPM Most points 1,800 points All of it earns 6X\./);
-    expect(text).toMatch(/Infinia 430 points ₹750 earns 5X\. The other ₹9,250 earns ordinary points\./);
+    expect(text).toMatch(/EPM Most points 1,800 points ₹10,000 at 6X/);
+    expect(text).toMatch(/Infinia 430 points ₹750 at 5X · ₹9,150 at the ordinary rate · ₹100 earns no points/);
   });
   it("explains cards that earn nothing on vouchers", () => {
     expect(show(payload([]))).toContain("Magnus: gift cards have earned no points since 28 August 2026.");
@@ -60,15 +56,22 @@ describe("Can I buy more?", () => {
     const text = show({ error: "Couldn’t load your voucher purchases. Please retry." });
     expect(text).toBe("Can I buy more? Couldn’t load your voucher purchases. Please retry. Retry");
   });
-  it("shows no made-up room while loading, and nothing for a wallet without such cards", () => {
+  it("shows no made-up room while loading and explains an empty Limits view", () => {
     expect(show(null)).toBe("Can I buy more? Working out your limits…");
-    expect(show({ cards: [], others: [], last_sync: null })).toBe("");
+    expect(show({ cards: [], others: [], last_sync: null })).toContain("There are no voucher bonus limits to show for your current cards.");
   });
 });
 
 describe("the line on Home", () => {
   it("matches the Vouchers screen", () => {
-    expect(show(payload([charge("a", "2026-12-05", 2_000)]), VoucherRoomLine)).toBe("Vouchers you can still buy at full points Infinia ₹7,500 EPM ₹1,20,000 →");
+    expect(show(payload([charge("a", "2026-12-05", 2_000)]), VoucherRoomLine)).toBe("Estimated voucher spend at full bonus today Infinia ₹7,500 EPM ₹66,600 →");
+  });
+  it("uses today's limit before and after midnight in India", () => {
+    const data = payload([], [charge("a", "2026-12-27", 10_000, { times: 6 })]);
+    vi.setSystemTime(new Date("2026-12-27T18:29:59.999Z"));
+    expect(show(data, VoucherRoomLine)).toContain("EPM ₹0");
+    vi.setSystemTime(new Date("2026-12-27T18:30:00.000Z"));
+    expect(show(data, VoucherRoomLine)).toContain("EPM ₹53,200");
   });
   it("stays silent without an answer", () => {
     expect(show(null, VoucherRoomLine)).toBe("");
