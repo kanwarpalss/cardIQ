@@ -5,6 +5,7 @@ import { CARD_REGISTRY } from "../cards/registry";
 import { PROGRAMS } from "../transfer-partners/programs";
 import { matchProgram } from "../transfer-partners/math";
 import { normalizeBrand } from "../voucher-bridge";
+import { isRepeat, withoutRepeats } from "../voucher-repeats";
 import { readRewardEmail, rewardBody, REWARD_PROGRAM_SENDERS, programName, fromDomain } from "./readers";
 import { readPurchasedVouchers, redactVoucherPins } from "./vouchers";
 import { buildRewardAlerts, newestReadings, planLoyaltyFields, readingIsUsable, selectBalanceReadings, summarizeForAlerts, sortRewardAlerts } from "./plan";
@@ -18,7 +19,8 @@ import { reconcileOrderWorkflow } from "../order-workflow-store";
 export const READER_VERSION = 2;
 export type RewardCard = { id: string; last4: string; product_key: string };
 export type RewardBalance = { id: string; card_id: string; balance: number; as_of: string; notes: string | null; source: string; created_at: string };
-type VoucherRow = { id: string; brand: string; code: string; face_value: number; valid_till: string | null; gmail_message_id: string };
+type VoucherRow = { id: string; brand: string; brand_key: string; code: string; face_value: number; valid_till: string | null; purchased_at: string; gmail_message_id: string };
+const VOUCHER_COLUMNS = "id,brand,brand_key,code,face_value,valid_till,purchased_at,gmail_message_id";
 type DrawOrder = { id: string; merchant_name: string; source: string; order_at: string; voucher_draws: { voucherId: string; amount: number; evidence?: string }[] };
 type GrantedVoucher = { id: string; brand: string; title: string | null; expires_on: string | null; status: string };
 
@@ -82,7 +84,7 @@ export function rewardsSearchQuery(after: Date): string {
   return `-in:spam -in:trash after:${afterSeconds} {${domains.join(" ")} from:gyftr.com from:ishoprewards.com {from:axis.bank.in subject:"eDGE Reward Points"} {after:${discoveryAfter} {subject:points subject:miles subject:voucher subject:certificate subject:loyalty subject:reward subject:BluChips} {subject:expire subject:expires subject:expiring subject:expiry subject:balance subject:renewal subject:earned subject:waiting subject:ready}}}`;
 }
 
-async function saveVouchers(sb: SupabaseClient, uid: string, msg: NormalizedMessage, body: string,
+export async function saveVouchers(sb: SupabaseClient, uid: string, msg: NormalizedMessage, body: string,
   existing: VoucherRow[], apply: boolean, preview?: (row: object) => void): Promise<number> {
   const parsed = readPurchasedVouchers(msg.from, msg.subject, body);
   let added = 0;
@@ -98,12 +100,15 @@ async function saveVouchers(sb: SupabaseClient, uid: string, msg: NormalizedMess
       }
       continue;
     }
+    // A resent confirmation, or a support reply quoting it, is not a new voucher.
+    if (isRepeat({ code: v.code, brand_key: normalizeBrand(v.brand), face_value: v.faceValue,
+      purchased_at: new Date(msg.internalDate).toISOString() }, existing)) continue;
     preview?.({ brand: v.brand, face_value: v.faceValue, expiry: v.validTill ?? "unknown", source: msg.id });
     if (apply) {
       const { data, error } = await sb.from("vouchers").upsert({ user_id: uid, gmail_message_id: msg.id,
         brand: v.brand, brand_key: normalizeBrand(v.brand), face_value: v.faceValue, code: v.code,
         valid_till: v.validTill ?? null, purchased_at: new Date(msg.internalDate).toISOString(), raw_subject: msg.subject,
-      }, { onConflict: "user_id,gmail_message_id,code", ignoreDuplicates: true }).select("id,brand,code,face_value,valid_till,gmail_message_id");
+      }, { onConflict: "user_id,gmail_message_id,code", ignoreDuplicates: true }).select(VOUCHER_COLUMNS);
       if (error) throw new Error(`Voucher save: ${error.message}`);
       existing.push(...(data ?? []) as VoucherRow[]);
     }
@@ -173,7 +178,7 @@ export async function syncRewards(opts: { sb: SupabaseClient; imap: ImapSource; 
     allRows<RewardCard>(sb, "cards", "id,last4,product_key", uid),
     allRows<LoyaltyRow>(sb, "loyalty_accounts", "*", uid),
     allRows<RewardBalance>(sb, "reward_balances", "id,card_id,balance,as_of,notes,source,created_at", uid),
-    allRows<VoucherRow>(sb, "vouchers", "id,brand,code,face_value,valid_till,gmail_message_id", uid),
+    allRows<VoucherRow>(sb, "vouchers", VOUCHER_COLUMNS, uid),
     allRows<DrawOrder>(sb, "orders", "id,merchant_name,source,order_at,voucher_draws", uid),
     allRows<GrantedVoucher>(sb, "perk_vouchers", "id,brand,title,expires_on,status", uid),
   ]);
@@ -263,7 +268,7 @@ export async function syncRewards(opts: { sb: SupabaseClient; imap: ImapSource; 
     state.coverage.push({ name: `${CARD_REGISTRY[card.product_key]?.display_name ?? card.product_key} ••${card.last4}`,
       as_of: latest?.as_of ?? null, message: latest ? "Latest saved card-point snapshot; encrypted/locked statements require an unlocked source." : "No readable card-point balance source; balance remains unknown." });
   }
-  const forAlert = summarizeForAlerts(vouchers, alertOrders.map((o) => ({ id: o.id, merchant: o.merchant_name || o.source,
+  const forAlert = summarizeForAlerts(withoutRepeats(vouchers), alertOrders.map((o) => ({ id: o.id, merchant: o.merchant_name || o.source,
     orderAt: o.order_at, draws: o.voucher_draws ?? [] })));
   state.alerts = buildRewardAlerts(state, loyalty, forAlert, now);
   for (const c of state.coverage.filter((c) => c.name.includes("••"))) {

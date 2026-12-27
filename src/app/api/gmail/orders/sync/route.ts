@@ -8,6 +8,7 @@ import { parseOrderEmail, ORDER_DISCOVERY_CLAUSES } from "@/lib/parsers/orders/r
 import { parseGyftrVouchers, isGyftrSender } from "@/lib/parsers/orders/gyftr";
 import { parseAmazonPayGiftCardEmail } from "@/lib/amazon-pay-gift-card";
 import { normalizeBrand } from "@/lib/voucher-bridge";
+import { isRepeat } from "@/lib/voucher-repeats";
 import { reconcileOrderWorkflow } from "@/lib/order-workflow-store";
 
 /**
@@ -331,6 +332,17 @@ export async function POST(req: Request) {
                 if (vouchers.length === 0) {
                   result.skipped++;
                 } else {
+                  // Gyftr sometimes resends an email. A code already saved
+                  // from an earlier one is the same voucher, not a new one. If
+                  // this check fails, save anyway: every reader hides repeats,
+                  // but this email is never fetched again.
+                  const { data: known, error: knownErr } = await supabase
+                    .from("vouchers")
+                    .select("code, brand_key, face_value, purchased_at")
+                    .eq("user_id", user!.id)
+                    .neq("gmail_message_id", msgId)
+                    .in("code", vouchers.flatMap((vch) => vch.code ?? []));
+                  if (knownErr) console.error("[gmail/orders] WARN: couldn't check for repeated vouchers", knownErr.message);
                   const rows = vouchers.map((vch) => ({
                     user_id: user!.id,
                     gmail_message_id: msgId,
@@ -341,8 +353,8 @@ export async function POST(req: Request) {
                     purchased_at: new Date(msgInternalDate).toISOString(),
                     valid_till: vch.validTill ?? null,
                     raw_subject: subject,
-                  }));
-                  const { error: vErr } = await supabase
+                  })).filter((row) => !isRepeat(row, known ?? []));
+                  const { error: vErr } = rows.length === 0 ? { error: null } : await supabase
                     .from("vouchers")
                     .upsert(rows, { onConflict: "user_id,gmail_message_id,code" });
                   if (vErr) {

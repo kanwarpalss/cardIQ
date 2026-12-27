@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isMissingColumnError, isMissingTableError } from "@/lib/supabase/errors";
 import { summarizeVoucherLedger, type LedgerOrder } from "@/lib/voucher-ledger";
 import { fetchAllPaginated, type PageResult } from "@/lib/paginate";
+import { withoutRepeats, type RepeatableVoucher } from "@/lib/voucher-repeats";
 import { optionalVoucherText, parseSavedVoucher, type SavedVoucher } from "@/lib/voucher-wallet";
 
 // GET /api/vouchers — the Gyftr voucher ledger (V2 feature C).
@@ -73,7 +74,7 @@ export async function GET() {
   if (savedResult.error && savedAvailable) {
     return respond({ error: "Couldn’t load saved vouchers. Please retry.", vouchers: [] }, 503);
   }
-  const voucherRows = voucherResult.rows;
+  const voucherRows = withoutRepeats(voucherResult.rows as (Record<string, unknown> & RepeatableVoucher)[]);
 
   // 2) Orders that drew from vouchers (for the drawdown math + "spent at").
   //    Missing orders table just means no drawdown detail — degrade to [].

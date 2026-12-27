@@ -3,6 +3,7 @@ import { isOrderTxnPairCompatible, matchOrderToTxn, matchSplitOrderToTxn, orderM
 import { planDedup } from "./order-dedup";
 import { compatibleVoucherKeys, isInferredFifoEligible, normalizeBrand, reconcileWithInferred, type Draw, type VoucherPaidOrder, type VoucherPurchase } from "./voucher-bridge";
 import { matchVoucherBatchToCharge } from "./voucher-match";
+import { withoutRepeats } from "./voucher-repeats";
 import { isObsoleteAmazonDeliveryOrder } from "./imports/order-upload";
 import type { OrderSource } from "./parsers/orders/types";
 
@@ -17,11 +18,11 @@ export type WorkflowOrder = {
   voucher_draws: Array<Draw & { evidence?: string }> | null;
 };
 export type WorkflowVoucher = {
-  id: string; gmail_message_id: string; brand_key: string; face_value: number;
+  id: string; gmail_message_id: string; code?: string | null; brand_key: string; face_value: number;
   purchased_at: string; txn_id: string | null; match_confidence: MatchConfidence | null;
 };
 export const WORKFLOW_ORDER_COLUMNS = "id,source,kind,gmail_message_id,merchant_name,order_ref,total_amount,card_paid_amount,voucher_paid_amount,voucher_brand_key,payment_evidence,order_at,items,txn_id,review_status,match_confidence,duplicate_of,voucher_draws";
-export const WORKFLOW_VOUCHER_COLUMNS = "id,gmail_message_id,brand_key,face_value,purchased_at,txn_id,match_confidence";
+export const WORKFLOW_VOUCHER_COLUMNS = "id,gmail_message_id,code,brand_key,face_value,purchased_at,txn_id,match_confidence";
 const MARKETPLACE = new Set(["swiggy", "zomato", "bigbasket", "amazon", "blinkit"]);
 export const orderBrandKey = (o: { source: string; merchant_name: string | null }) =>
   normalizeBrand(MARKETPLACE.has(o.source) ? o.source : o.merchant_name ?? o.source);
@@ -32,7 +33,8 @@ const userReviewed = (o: WorkflowOrder) => o.review_status === "confirmed" &&
 
 export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: WorkflowVoucher[]; txns: TxnLite[] }) {
   const orders = input.orders.map(o => ({ ...o }));
-  const vouchers = input.vouchers.map(v => ({ ...v }));
+  // A resent or quoted email repeats a voucher. Only its first row is money.
+  const vouchers = withoutRepeats(input.vouchers).map(v => ({ ...v }));
   const active = orders.filter(o => !isObsoleteAmazonDeliveryOrder(o));
   const stats = { matched: 0, autoConfirmed: 0, promoted: 0, pending: 0, duplicates: 0, voucherFunding: 0, splits: 0, likelyVoucher: 0, invalidReleased: 0 };
   for (const o of active) {
@@ -75,7 +77,7 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
     }
   }
   const used = new Set([
-    ...orders.map(o => o.txn_id), ...vouchers.map(v => v.txn_id),
+    ...orders.map(o => o.txn_id), ...input.vouchers.map(v => v.txn_id),
   ].filter((id): id is string => !!id));
   const batches = new Map<string, WorkflowVoucher[]>();
   for (const v of vouchers) batches.set(v.gmail_message_id, [...batches.get(v.gmail_message_id) ?? [], v]);

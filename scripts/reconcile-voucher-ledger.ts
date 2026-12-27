@@ -19,6 +19,7 @@ import { parseOrderEmail, type OrderSource } from "../src/lib/parsers/orders/reg
 import { type TxnLite } from "../src/lib/order-match";
 import { matchVoucherBatchToCharge } from "../src/lib/voucher-match";
 import { normalizeBrand } from "../src/lib/voucher-bridge";
+import { isRepeat, withoutRepeats } from "../src/lib/voucher-repeats";
 import { planOrderWorkflow, WORKFLOW_ORDER_COLUMNS, type WorkflowOrder } from "../src/lib/order-workflow";
 import { reconcileOrderWorkflow } from "../src/lib/order-workflow-store";
 
@@ -67,8 +68,14 @@ async function main() {
         brand: v.brand, brand_key: normalizeBrand(v.brand), face_value: v.faceValue,
         purchased_at: b.purchasedAt, valid_till: v.validTill ?? null, raw_subject: b.subject,
       })));
-    for (let i = 0; i < parsedRows.length; i += 200) {
-      const { error } = await s.from("vouchers").upsert(parsedRows.slice(i, i + 200), { onConflict: "user_id,gmail_message_id,code" });
+    // Refresh rows this email already owns, and add only codes nobody has saved.
+    const stored = (await pages(s, "vouchers", "user_id, gmail_message_id, code, brand_key, face_value, purchased_at")).filter((v) => v.user_id === userId);
+    const ownRows = new Set(stored.map((v) => `${v.gmail_message_id}|${v.code}`));
+    const firstRows = withoutRepeats(parsedRows.map((row, i) => ({ ...row, id: String(i) })))
+      .map((row) => parsedRows[Number(row.id)])
+      .filter((row) => ownRows.has(`${row.gmail_message_id}|${row.code}`) || !isRepeat(row, stored));
+    for (let i = 0; i < firstRows.length; i += 200) {
+      const { error } = await s.from("vouchers").upsert(firstRows.slice(i, i + 200), { onConflict: "user_id,gmail_message_id,code" });
       if (error) throw new Error(`voucher upsert batch ${i}: ${error.message}`);
     }
   }
@@ -80,7 +87,8 @@ async function main() {
         code: v.code, brand_key: normalizeBrand(v.brand), face_value: v.faceValue,
         purchased_at: b.purchasedAt, txn_id: null,
       })));
-  voucherRows = voucherRows.filter((v) => v.user_id === userId);
+  // Resent emails repeat a voucher; only its first row is spendable money.
+  voucherRows = withoutRepeats(voucherRows.filter((v) => v.user_id === userId));
   const parsedKeys = new Set(parsedBatches.flatMap((b) => b.vouchers.map((v) => `${b.messageId}\u0000${v.code ?? ""}`)));
   const staleMalformed = voucherRows.filter((v) =>
     /clickhere|redemptionsteps/i.test(v.brand_key ?? "") &&
