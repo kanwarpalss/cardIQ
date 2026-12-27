@@ -11,7 +11,7 @@ import { getCardArt } from "@/lib/card-art";
 import { latestBalanceByCard } from "@/lib/perks";
 import type { RedemptionsData } from "@/lib/redemptions-data";
 import { PROGRAMS, groupOf, type Alliance, type ProgramKey, type Ratio } from "@/lib/transfer-partners/programs";
-import { TRANSFER_SPECS, type TransferSpec } from "@/lib/transfer-partners/cards";
+import { transferSpecFor, type TransferSpec } from "@/lib/transfer-partners/cards";
 import { fmtRatio, matchProgram, strength, type Strength } from "@/lib/transfer-partners/math";
 
 export type WalletCard = {
@@ -42,7 +42,7 @@ export function buildWallet(data: RedemptionsData): WalletCard[] {
   const latest = latestBalanceByCard(data.rewards);
   const byProduct = new Map<string, WalletCard>();
   for (const c of data.cards) {
-    const spec = TRANSFER_SPECS[c.product_key];
+    const spec = transferSpecFor(c.product_key);
     const reg = CARD_REGISTRY[c.product_key];
     if (!spec || !reg) continue;
     let w = byProduct.get(c.product_key);
@@ -94,7 +94,7 @@ export const GROUP_STYLE: Record<Alliance | "hotel", { bg: string; fg: string; r
 export function Monogram({ program, size = "md" }: { program: ProgramKey; size?: "sm" | "md" | "lg" }) {
   const p = PROGRAMS[program];
   const g = GROUP_STYLE[groupOf(p)];
-  const dims = size === "sm" ? "w-7 h-7 text-[9px]" : size === "lg" ? "w-12 h-12 text-xs" : "w-9 h-9 text-[10px]";
+  const dims = size === "sm" ? "w-7 h-7 text-[9px]" : size === "lg" ? "w-12 h-12 text-xs" : "w-9 h-9 text-[11px]";
   return (
     <span aria-hidden
       className={`${dims} shrink-0 rounded-full inline-flex items-center justify-center font-bold tracking-wide`}

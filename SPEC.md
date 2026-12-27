@@ -62,7 +62,8 @@ A one-stop credit-card destination: syncs bank transaction emails from Gmail (Ax
 | `src/components/SpendFilterPanel.tsx` | Single compact Spend search/filter workspace |
 | `src/components/SpendBreakdowns.tsx` | Lower, switchable category/merchant breakdown |
 | `src/lib/spend-filter.ts` | Canonical Spend filtering, enrichment-search context, and result summaries |
-| `src/components/RewardsTab.tsx` | Per-card point balance snapshots + history |
+| `src/components/RedemptionsTab.tsx` | Per-card point balance snapshots and history, live deals and certificates |
+| `src/components/PartnersTab.tsx` | Airline and hotel guides, expiry evidence, transfers and loyalty accounts |
 | `src/components/OffersTab.tsx` | REMOVED 2026-11-10 (Offers tab deleted; deals live in Rewards → Live deals) |
 | `src/components/RedemptionsTab.tsx` | Airline/hotel program tiers, member ids, expiry warnings |
 | `src/components/MerchantPanel.tsx` | By-merchant panel with inline name + category editing |
@@ -106,6 +107,7 @@ A one-stop credit-card destination: syncs bank transaction emails from Gmail (Ax
 
 | Date | Decision | Rejected alternative | Why |
 |---|---|---|---|
+| 2026-12-27 | Put airline and hotel programmes in Partners. Reuse the loyalty wallet and transfer calculator and keep programme rules separate from dated account data. | Hard-code personal balances, or copy the old Rewards sections and maintain two sets of transfer rates. | Balances and expiry dates can change independently. The same stored accounts and dated bank terms should feed every view. |
 | 2026-12-27 | Home and Bonus limits headline the full-rate amount available today. Show the monthly remainder separately when a daily cap reduces today's room. Vouchers has separate Wallet and Bonus limits views, and Spend by card links to the current limits. | Using the monthly remainder as today's answer or putting the limits calculator above the wallet. | A daily cap can be used up while monthly room is still available. Buying and managing a voucher are distinct tasks. |
 | 2026-12-27 | Voucher room is worked out from card charges: every SmartBuy or iShop purchase that shares the limit, by India calendar month, bonus points only, minus refunds. A refund frees room only in the month of the purchase it reverses. Rules carry sources and dated periods. | Counting saved vouchers only; a limit KP types in; treating an unmatched refund as free room. | Flights and Myntra use up the same limit. KP was doing this by hand before every purchase, and every doubt should be settled against overspending. |
 | 2026-12-27 | Repeated vouchers are hidden when read and no longer saved. The earliest email's row is kept. | Deleting the extra rows. | Hiding gives the same result and can be undone. |
@@ -200,6 +202,8 @@ A one-stop credit-card destination: syncs bank transaction emails from Gmail (Ax
 | 2026-11-10 | Offers tab removed; Live deals gets "Add a deal" (manual deals stored in `deals` with a `manual` source) | A separate hand-entered Offers list; a new table or migration for manual deals | Offers was empty while real offers lived in Live deals. One table means manual deals are scored, ranked, merged with found ones and need no migration (RLS already allows the owner to write). Manual rows are deletable only while nothing but KP vouches for them. |
 
 ## §6 Current State (as of 2026-12-27)
+
+**Partners — 27 Dec 2026:** Partners has a searchable, sortable redemption guide, the existing transfer search and calculator, and the loyalty account editor. It compares example awards with a single saved balance when one is available. It shows saved expiry dates and amounts from the latest usable email statement separately. The private expiry route exposes dated batches to the signed-in owner only and omits mailbox, account and storage identifiers. Axis Magnus for Burgundy transfer rates switch to the published group terms at midnight IST on 1 January 2027. Card balances are dated snapshots. Current per-customer Axis transfer room comes from the issuer's signed-in portal.
 
 **Can I buy more? — 27 Dec 2026:** Home and Vouchers → Bonus limits show how much more can earn the full rate today on Infinia (SmartBuy) and Emeralde Private Metal (iShop). When a daily cap reduces today's room, the monthly room appears separately. Home and Spend → By card → Voucher bonus limits open the current India calendar month. The detailed view has limit bars, counted purchases and up to 12 past months. The calculator shows which portion earns the full rate, a partial bonus, ordinary points or zero points. Vouchers opens the Wallet by default. Cards with no voucher bonus are listed with the reason under **The rules behind this**. `GET /api/vouchers/limits` reads bank charge text and iShop booking emails on the server. A failed read shows an error with a Retry button. The limits and purchase breakdown were checked read-only against synced data. HDFC bonus points for November and December 2026 also match the statements.
 
@@ -436,6 +440,8 @@ Moved here from the retired `HANDOFF.md` (2026-12-06); it was the one part of it
 
 ## §7 Known Issues
 
+**Partners evidence gaps:** examples are published prices or labeled planning illustrations. Seat availability, resort award inventory, current Axis quota and partner-specific exceptions need the booking or issuer screen. A saved expiry date can still be older than the partner account's current expiry. Where the statement supplies no batch, the guide gives the programme rule and asks the account holder to check the personal deadline.
+
 **Voucher limits: sources and freshness — 27 Dec 2026:** ICICI publishes its monthly and daily limits. Its calendar month and bonus-only counting come from one card guide. HDFC's rules come from guides that agree, and match KP's statements. cardIQ can't see gold or silver inside a Myntra order, which earns no bonus, so that order would show slightly less room than there is. Emeralde statements were unavailable to check. The room is only as fresh as the last card alert sync, which the screen states. The Home, Spend and Vouchers flows were checked in a browser with made-up purchases on phone and laptop. A signed-in production visual check remains pending.
 
 **Voucher wallet evidence — 26 Dec 2026:** Missing use or expiry remains unknown. Full recorded use requires an exact receipt/manual-supported draw after refunds. FIFO and inferred splits can generate review suggestions and never save a manual decision. A signed-in real-account browser pass is pending. The isolated browser checks, owner isolation test and production schema readback are separate evidence.
@@ -566,6 +572,8 @@ Verified against the real live database, not synthetic data: 3126 real transacti
 ## §9 Session Handoff Notes (2026-12-27)
 
 ### Start Here — Current, Verified State
+
+**Latest — Partners, 27 Dec 2026:** see §6. Open Partners directly on desktop or through More on a phone. Existing Rewards shortcuts to Miles & status lead to Partners → My accounts. Maintain guidance and expiry sources in `src/lib/transfer-partners/partner-guides.ts` and bank rates in `src/lib/transfer-partners/cards.ts`. No schema changes or personal-balance edits are needed for the new tab.
 
 **Latest — Can I buy more? and repeated vouchers, 27 Dec 2026:** see §5 and §6 for the shared daily answer, Wallet and Bonus limits views, and links from Home and Spend. See §7 for the limits of the evidence and §10 for where it runs. No migration or data change for the UX update. If a bank changes a limit, add a period in `src/lib/voucher-limits/rules.ts`. KP's signed-in visual pass remains open. Fifteen Shell and BigBasket vouchers from the 1 May order KP raised with iShop still count as unspent; KP can mark them used if they never worked.
 

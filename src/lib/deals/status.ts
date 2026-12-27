@@ -4,7 +4,7 @@
 // Everything here is pure; the script only fetches rows and prints.
 
 import { CARD_REGISTRY } from "@/lib/cards/registry";
-import { TRANSFER_SPECS } from "@/lib/transfer-partners/cards";
+import { transferSpecFor } from "@/lib/transfer-partners/cards";
 import { assessDeal, rankDeals, type Assessment, type ScoreCard } from "./score";
 import type { DealRun, StoredDeal } from "./types";
 
@@ -81,7 +81,7 @@ export function scoreWallet(productKeys: string[]): { cards: ScoreCard[]; skippe
   const cards: ScoreCard[] = [];
   const skipped: string[] = [];
   for (const k of [...new Set(productKeys)]) {
-    const spec = TRANSFER_SPECS[k];
+    const spec = transferSpecFor(k);
     const reg = CARD_REGISTRY[k];
     if (!spec || !reg) { skipped.push(k); continue; }
     cards.push({ product_key: k, short: reg.display_name, issuer: reg.issuer, spec });

@@ -84,7 +84,7 @@ button:disabled { cursor: not-allowed; }
 .brand-mark svg { width: 24px; height: 24px; }
 .brand-word { font-size: 25px; font-weight: 600; letter-spacing: -1.2px; line-height: 1.2; }
 .brand-word > span { font-weight: 400; }
-.brand-word small { display: block; font-size: 9px; font-weight: 400; letter-spacing: 0.03em; margin-top: 6px; opacity: 0.7; }
+.brand-word small { display: block; font-size: 11px; font-weight: 400; letter-spacing: 0.03em; margin-top: 6px; opacity: 0.7; }
 .brand-inverse { color: #fffaf0; }
 .brand-inverse .brand-mark { background: #d5e7c4; color: #174e4b; }
 .app-sidebar { display: none; }
@@ -158,7 +158,7 @@ body:has(.more-drawer[open]) { overflow: hidden; }
   .app-sidebar { position: fixed; inset: 0 auto 0 0; z-index: 40; display: flex; flex-direction: column; width: 256px; background: #174e4b; color: #f6f5e8; }
   .sidebar-brand { padding: 30px 24px 26px; }
   .sidebar-groups { display: flex; flex-direction: column; gap: 24px; padding: 10px 16px; flex: 1; overflow-y: auto; }
-  .nav-eyebrow { color: #c3d6ca; text-transform: uppercase; font-size: 9px; letter-spacing: 0.18em; padding: 0 14px 10px; }
+  .nav-eyebrow { color: #c3d6ca; text-transform: uppercase; font-size: 11px; letter-spacing: 0.18em; padding: 0 14px 10px; }
   .sidebar-link { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 14px; min-height: 44px; margin: 3px 0; border-radius: 12px; font-size: 13px; text-align: left; color: #e0e9df; }
   .sidebar-link > svg { width: 19px; height: 19px; flex-shrink: 0; opacity: 0.8; }
   .sidebar-link:hover { background: #ffffff0d; color: #fff; }
@@ -167,7 +167,7 @@ body:has(.more-drawer[open]) { overflow: hidden; }
   .sidebar-footer { padding: 10px 16px 16px; border-top: 1px solid #ffffff14; }
   .sidebar-link.sign-out { color: #c3d6ca; }
   .sign-out > span:first-child { width: 19px; text-align: center; font-size: 19px; }
-  .sidebar-note { display: flex; align-items: center; gap: 10px; border: 1px solid #ffffff14; border-radius: 12px; padding: 14px 12px; margin-top: 15px; font-size: 10px; color: #d4e0cc; }
+  .sidebar-note { display: flex; align-items: center; gap: 10px; border: 1px solid #ffffff14; border-radius: 12px; padding: 14px 12px; margin-top: 15px; font-size: 11px; color: #d4e0cc; }
   .sidebar-note > span { color: #dfb296; font-size: 22px; }
 }
 @media (max-width: 1023px) {
