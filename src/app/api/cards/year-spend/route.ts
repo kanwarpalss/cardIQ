@@ -1,12 +1,10 @@
 import { NextResponse } from "next/server";
-import { cardYearSpend, parseRupees, spendAccounts, yearEndFor, yearStartFor, type CardYearTxn } from "@/lib/card-year-spend";
-import { fetchAllPaginated, type PageResult } from "@/lib/paginate";
+import { loadSpendTransactions, SPEND_CARD_COLUMNS as CARD_COLUMNS } from "@/lib/card-spend-data";
+import { cardYearSpend, parseRupees, spendAccounts, yearEndFor, yearStartFor } from "@/lib/card-year-spend";
 import { istDay, validDay } from "@/lib/rewards/dates";
 import { createClient } from "@/lib/supabase/server";
-import { isMissingColumnError, isMissingTableError } from "@/lib/supabase/errors";
+import { isMissingTableError } from "@/lib/supabase/errors";
 
-const CARD_COLUMNS = "id, product_key, nickname, last4, anniversary_date";
-const TXN_COLUMNS = "card_last4, txn_at, txn_type, amount_inr, gmail_message_id";
 const OVERRIDE_COLUMNS = "card_id, year_start, year_end, purchases_inr, refunds_inr";
 const respond = (body: unknown, status = 200) => NextResponse.json(body, {
   status, headers: { "Cache-Control": "private, no-store" },
@@ -29,15 +27,7 @@ export async function GET() {
   const last4s = spendAccounts(inputCards).flatMap(account => account.last4s);
   if (!last4s.length) return respond({ accounts: [], editsAvailable });
 
-  const fetchTransactions = (columns: string) => fetchAllPaginated<CardYearTxn>((from, size) => {
-    const page = sb.from("transactions").select(columns, from === 0 ? { count: "exact" } : undefined)
-      .eq("user_id", user.id).in("card_last4", last4s).order("id").range(from, from + size - 1);
-    return page as unknown as Promise<PageResult<CardYearTxn>>;
-  });
-  let transactions = await fetchTransactions(TXN_COLUMNS + ", statement_amount_inr, statement_txn_on");
-  if (transactions.error && isMissingColumnError(transactions.error, "statement_amount_inr")) {
-    transactions = await fetchTransactions(TXN_COLUMNS);
-  }
+  const transactions = await loadSpendTransactions(sb, user.id, last4s);
   if (transactions.error) return respond({ error: "Couldn't load your recorded spending. Please retry." }, 503);
   return respond({ accounts: cardYearSpend(inputCards, transactions.rows, adjustments.data ?? []), editsAvailable });
 }

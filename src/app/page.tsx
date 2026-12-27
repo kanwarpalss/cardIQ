@@ -8,6 +8,7 @@ import { loadRedemptions } from "@/lib/redemptions-data";
 import { countExpiringSoon } from "@/lib/redemptions";
 import type { Sub as RedemptionSub } from "@/components/RedemptionsTab";
 import type { CardsSection } from "@/components/CardsTab";
+import type { SpendView } from "@/components/SpendTab";
 import type { ReviewFocus } from "@/components/ReviewTab";
 import OverviewTab from "@/components/OverviewTab";
 import AutoSync from "@/components/AutoSync";
@@ -35,6 +36,7 @@ const CardsTab       = dynamic(() => import("@/components/CardsTab"), { loading:
 export default function Home() {
   const [tab, setTab] = useState<Tab>("Overview");
   const [cardsSection, setCardsSection] = useState<CardsSection>("wallet");
+  const [spendView, setSpendView] = useState<SpendView>("transactions");
   // New object identity per click so re-clicking the same card re-applies the filter.
   const [spendFocus, setSpendFocus] = useState<{ last4: string } | null>(null);
   // Same pattern for deep-linking into a Redemptions sub-section.
@@ -53,7 +55,8 @@ export default function Home() {
       const view = new URL(window.location.href).searchParams.get("view");
       setSpendFocus(null);
       if (view === "card-year") { setTab("Cards"); setCardsSection("year-spend"); }
-      else if (view === "spend") setTab("Spend");
+      else if (view === "spend") { setTab("Spend"); setSpendView("transactions"); }
+      else if (view === "spend-by-card") { setTab("Spend"); setSpendView("cards"); }
       else if (view === "vouchers") setTab("Vouchers");
       else if (view === "rewards") setTab("Redemptions");
       else {
@@ -66,7 +69,7 @@ export default function Home() {
     return () => window.removeEventListener("popstate", restoreView);
   }, []);
 
-  function setViewUrl(view: "card-year" | "spend" | "vouchers" | "rewards" | null) {
+  function setViewUrl(view: "card-year" | "spend" | "spend-by-card" | "vouchers" | "rewards" | null) {
     const url = new URL(window.location.href);
     if (url.searchParams.get("view") === view) return;
     if (view) url.searchParams.set("view", view);
@@ -104,9 +107,10 @@ export default function Home() {
     if (!(TABS as readonly string[]).includes(t)) return;
     if (t === "Redemptions" && sub) setRedemptionFocus({ sub: sub as RedemptionSub });
     if (t === "Cards") setCardsSection(sub === "year-spend" || sub === "settings" ? sub : "wallet");
+    if (t === "Spend") setSpendView(sub === "cards" ? "cards" : "transactions");
     if (t === "Review") setReviewFocus(undefined);
     setSpendFocus(null);
-    setViewUrl(t === "Spend" ? "spend" : t === "Vouchers" ? "vouchers" : t === "Redemptions" ? "rewards"
+    setViewUrl(t === "Spend" ? (sub === "cards" ? "spend-by-card" : "spend") : t === "Vouchers" ? "vouchers" : t === "Redemptions" ? "rewards"
       : t === "Cards" && sub === "year-spend" ? "card-year" : null);
     setTab(t as Tab);
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -135,7 +139,9 @@ export default function Home() {
       <main id="main-content" tabIndex={-1} className="workspace lg:ml-64 min-h-screen" data-section={tab}>
         <RewardsWatch expanded={tab === "Redemptions"} onOpen={() => navigate("Redemptions")} onVouchers={() => navigate("Vouchers")} />
         {tab === "Overview" && <OverviewTab onOpenSpend={openSpendForCard} onNavigate={navigate} />}
-        {tab === "Spend"    && <SpendTab focusCard={spendFocus} />}
+        {tab === "Spend"    && <SpendTab focusCard={spendFocus} view={spendView} onViewChange={view => {
+          setSpendView(view); setViewUrl(view === "cards" ? "spend-by-card" : "spend");
+        }} />}
         {tab === "Orders"   && <OrdersTab onReview={focus => { navigate("Review"); setReviewFocus(focus); }} />}
         {tab === "Vouchers" && <VouchersTab onChanged={refreshExpiringCount} />}
         {tab === "Review"   && <ReviewTab key={reviewFocus?.id} focus={reviewFocus} onChanged={refreshReviewCount} />}

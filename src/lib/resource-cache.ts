@@ -51,8 +51,9 @@ async function idbSet<T>(key: string, value: T): Promise<void> {
 
 export type CachedResource<T> = {
   useResource: () => { data: T | null; loading: boolean; error: string | null };
-  refresh: () => Promise<void>;
-  refreshAfterMutation: () => Promise<void>;
+  /** Both resolve to false when fresh data couldn't be loaded. */
+  refresh: () => Promise<boolean>;
+  refreshAfterMutation: () => Promise<boolean>;
   patch: (updater: (prev: T) => T) => void;
 };
 
@@ -78,11 +79,16 @@ export type CachedResource<T> = {
  * problem — could reuse it instead of a third copy-paste (ARCH-04).
  */
 export function createCachedResource<T>(
-  endpoint: string, cacheKey: string, { persist = true }: { persist?: boolean } = {},
+  endpoint: string | (() => string), cacheKey: string,
+  { persist = true, keepOnError = false }: {
+    persist?: boolean;
+    /** Treat an error response like a network failure: keep the last good data. */
+    keepOnError?: boolean;
+  } = {},
 ): CachedResource<T> {
   let memoryData: T | null = null;
   let lastError: string | null = null;
-  let inFlight: Promise<void> | null = null;
+  let inFlight: Promise<boolean> | null = null;
   let lastFetchedAt = 0;
   let hydrating: Promise<void> | null = null;
   const listeners = new Set<() => void>();
@@ -105,17 +111,19 @@ export function createCachedResource<T>(
     return hydrating;
   }
 
-  function refresh(): Promise<void> {
+  function refresh(): Promise<boolean> {
     if (inFlight) return inFlight;
     inFlight = (async () => {
       try {
-        const res = await fetch(endpoint);
+        const res = await fetch(typeof endpoint === "string" ? endpoint : endpoint());
         const json = (await res.json()) as T;
+        if (keepOnError && !res.ok) throw new Error((json as { error?: string }).error || "Couldn't load this. Try again.");
         memoryData = json;
         lastError = null;
         lastFetchedAt = Date.now();
         notify();
         if (persist) await idbSet(cacheKey, json);
+        return true;
       } catch (e) {
         // Network failure / non-JSON response. Leave whatever's already
         // cached in place (stale data beats an error banner) — but if there's
@@ -126,6 +134,7 @@ export function createCachedResource<T>(
           lastError = e instanceof Error ? e.message : "Couldn't reach the server. Try again.";
           notify();
         }
+        return false;
       } finally {
         inFlight = null;
       }
@@ -139,10 +148,10 @@ export function createCachedResource<T>(
     refresh();
   }
 
-  async function refreshAfterMutation(): Promise<void> {
+  async function refreshAfterMutation(): Promise<boolean> {
     // A GET already in flight may still represent the state before the write.
     await inFlight;
-    await refresh();
+    return refresh();
   }
 
   function patch(updater: (prev: T) => T): void {

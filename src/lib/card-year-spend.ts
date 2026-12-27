@@ -94,6 +94,29 @@ export function spendAccounts(cards: SpendCard[]) {
   });
 }
 
+export type SpendEntry = {
+  day: string;
+  /** Null when the transaction has no rupee amount yet. */
+  paise: number | null;
+  refund: boolean;
+  statement: boolean;
+};
+
+/** Every countable transaction, on the day and at the price its statement gives where there is one. */
+export function spendEntries(transactions: CardYearTxn[], now: Date): SpendEntry[] {
+  const today = istDay(now);
+  return transactions.flatMap(txn => {
+    const time = Date.parse(txn.txn_at);
+    const billedDay = txn.statement_txn_on && validDay(txn.statement_txn_on) ? txn.statement_txn_on : null;
+    const billedPaise = billedDay ? parseRupees(txn.statement_amount_inr) : null;
+    const statement = Boolean(billedPaise) || txn.gmail_message_id.startsWith("stmt:");
+    if (!Number.isFinite(time) || (!statement && time > now.getTime())) return [];
+    const day = billedDay && billedPaise ? billedDay : new Date(time + INDIA_OFFSET).toISOString().slice(0, 10);
+    if (day > today) return [];
+    return [{ day, paise: billedPaise || parseRupees(txn.amount_inr) || null, refund: txn.txn_type !== "debit", statement }];
+  });
+}
+
 /** Billed amounts and dates take priority where there is statement evidence.
  * The underlying ledger fills gaps and an explicit year override takes priority in the view.
  */
@@ -101,12 +124,6 @@ export function cardYearSpend(
   cards: SpendCard[], transactions: CardYearTxn[], overrides: CardYearOverride[], now = new Date(),
 ): CardYearAccount[] {
   const today = istDay(now);
-  const byCard = new Map<string, CardYearTxn[]>();
-  for (const txn of transactions) {
-    const list = byCard.get(txn.card_last4) ?? [];
-    list.push(txn);
-    byCard.set(txn.card_last4, list);
-  }
   return spendAccounts(cards).map(({ card, last4s }) => {
     const years = new Map<string, CardYear>();
     function year(start: string): CardYear {
@@ -120,22 +137,14 @@ export function cardYearSpend(
     }
     const current = yearStartFor(today, card.anniversary_date);
     year(current);
-    for (const txn of last4s.flatMap(last4 => byCard.get(last4) ?? [])) {
-      const time = Date.parse(txn.txn_at);
-      const billedDay = txn.statement_txn_on && validDay(txn.statement_txn_on) ? txn.statement_txn_on : null;
-      const billedPaise = billedDay ? parseRupees(txn.statement_amount_inr) : null;
-      const hasStatement = Boolean(billedPaise) || txn.gmail_message_id.startsWith("stmt:");
-      if (!Number.isFinite(time) || (!hasStatement && time > now.getTime())) continue;
-      const day = billedDay && billedPaise ? billedDay : new Date(time + INDIA_OFFSET).toISOString().slice(0, 10);
-      if (day > today) continue;
+    for (const { day, paise, refund, statement } of spendEntries(transactions.filter(txn => last4s.includes(txn.card_last4)), now)) {
       const row = year(yearStartFor(day, card.anniversary_date));
       row.firstActivity = row.firstActivity && row.firstActivity < day ? row.firstActivity : day;
       row.lastActivity = row.lastActivity && row.lastActivity > day ? row.lastActivity : day;
-      const paise = billedPaise || parseRupees(txn.amount_inr);
       if (!paise) { row.unpricedEntries++; continue; }
-      if (txn.txn_type === "debit") row.purchases += paise;
-      else row.refunds += paise;
-      if (hasStatement) row.statementEntries++;
+      if (refund) row.refunds += paise;
+      else row.purchases += paise;
+      if (statement) row.statementEntries++;
       else row.otherEntries++;
     }
     for (const override of overrides) {
