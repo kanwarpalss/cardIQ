@@ -137,7 +137,7 @@ Page, app window, dashboard, chart or report: these eleven rules apply. Each one
 is a correction KP had to repeat in 2026. This project's own rules win if they differ.
 
 1. **Leave me in control.** Filter, sort and search sit together on every list. Date choices include 1D and a custom range. What KP can see, he can add, edit and delete.
-2. **Lead with what matters, fold the rest.** The key number first and on the left, its change on the right, big movers visible without a click.
+2. **Answer my question first, fold the rest.** The first view says in plain words what I came to find out and what I can do next. The key number comes first and on the left, its change on the right, big movers visible without a click. A new view is linked from where I'd look for it.
 3. **Never bland.** A real theme, tinted cards, colour that means something, a little play.
 4. **Say each thing once.** No total, label or heading repeated on the same screen.
 5. **Same kind of thing, same look.** One style per control across the whole app. Reuse the existing one before making another.
@@ -149,7 +149,10 @@ is a correction KP had to repeat in 2026. This project's own rules win if they d
 11. **Remember where I was.** Tab, filters, dates and scroll survive a reload and the back button.
 
 **Before you call a screen done:** run `python3 ~/"AI HQ/System/bin/screen-check" <url>`,
-fix what it finds, and look at the phone and laptop pictures it saves. Rules 2, 3, 4, 6
-and 10 need your eyes; the script cannot judge them.
+fix what it finds, then open the phone and laptop pictures it saves and judge them as KP
+seeing the page cold. The script sees only rules 7, 8 and 9; most corrections are about the
+others. Record what you saw: `screen-check --judge <url> --question "<what he opens it to
+find out?>" --answer "<what the first view tells him>" --next "<what he can do from here>"`.
+If the first view doesn't answer the question, fix the screen.
 
 <!-- END:hq-screens -->
