@@ -148,6 +148,17 @@ is a correction KP had to repeat in 2026. This project's own rules win if they d
 10. **Errors are one plain line with a button that fixes it,** and they clear once it is fixed.
 11. **Remember where I was.** Tab, filters, dates and scroll survive a reload and the back button.
 
+**Big change? Rough picture first. Small tweak? Just do it.**
+
+- **Big** means a new screen, tab or section, a redesign, or moving or replacing the main parts
+  of a page. Before writing any screen code, show KP one low-fidelity picture: plain boxes, the
+  real headings, his real numbers where you have them, phone and laptop side by side. Say in one
+  line what question the page answers, then ask one thing: build this? His yes covers the whole build.
+- **Small** means everything else: wording, colour, size, spacing, a filter or sort, one control or
+  column, a bug fix, or anything he described exactly. Never stop for a picture. **If unsure, it's small.**
+- He already approved a picture or plan for it, or nobody is there to answer (a scheduled run)?
+  Don't ask. In a scheduled run, leave the big change unbuilt and save the picture for him.
+
 **Before you call a screen done:** run `python3 ~/"AI HQ/System/bin/screen-check" <url>`,
 fix what it finds, then open the phone and laptop pictures it saves and judge them as KP
 seeing the page cold. The script sees only rules 7, 8 and 9; most corrections are about the
