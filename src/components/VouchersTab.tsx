@@ -5,6 +5,7 @@ import { fmtDate } from "@/lib/format";
 import { VOUCHER_TYPE_LABELS } from "@/lib/redemptions";
 import { istDay } from "@/lib/rewards/dates";
 import { refreshVouchersAfterChange, refreshVouchersAll, useVouchersAll, voucherChangeEvent } from "@/lib/vouchers-cache";
+import VoucherRoom from "./VoucherRoom";
 import { voucherWalletItems, walletItemIsUsed, walletItemNeedsReview, type SavedVoucher, type WalletItem } from "@/lib/voucher-wallet";
 
 const PAGE = 12;
@@ -258,8 +259,10 @@ export default function VouchersTab({ onChanged }: { onChanged?: () => void }) {
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-7 space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-serif text-3xl font-semibold">Vouchers</h1>
+      <h1 className="font-serif text-3xl font-semibold">Vouchers</h1>
+      <VoucherRoom />
+      <header className="flex flex-wrap items-center justify-between gap-3 pt-4">
+        <h2 className="font-serif text-xl font-semibold">My vouchers</h2>
         <button type="button" className={primary} disabled={data?.savedAvailable !== true || busy}
           onClick={() => { setError(null); setForm({ id: newVoucherId(), initial: blank, existing: false }); }}>Add voucher</button>
       </header>

@@ -12,6 +12,7 @@ import {
 } from "@/lib/perks";
 import { CardFace } from "./CardVisual";
 import MissingTableNotice from "./MissingTableNotice";
+import { VoucherRoomLine } from "./VoucherRoom";
 import { loadDeals } from "@/lib/deals/load";
 import { rankLive, scoreWallet } from "@/lib/deals/status";
 import { figureOf, kindLine, timeLeft } from "@/lib/deals/display";
@@ -145,6 +146,8 @@ export default function OverviewTab({
             <button onClick={() => onNavigate("Spend")}>Explore spending ↗</button>
           </div>
         </section>
+
+      <VoucherRoomLine onOpen={() => onNavigate("Vouchers")} />
 
       {/* ── Card tiles ──────────────────────────────────────────────────── */}
       <section className="space-y-3">
