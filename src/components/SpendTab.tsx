@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 const SpendTrends = dynamic(() => import("./InsightsTab"), { loading: () => <p className="text-sm text-mist/60 py-8">Loading trends…</p> });
 import { useTransactionsAll, refreshTransactionsAll, patchTransactionsAll } from "@/lib/transactions-cache";
+import { refreshVoucherLimits } from "@/lib/voucher-limits-cache";
 import { CARD_REGISTRY } from "@/lib/cards/registry";
 import {
   aliasKey,
@@ -646,7 +647,7 @@ export default function SpendTab({ focusCard, view, onViewChange }: {
               </button>
             </div>
             <div className="mt-4">
-              <SyncPanel onSyncComplete={refreshTransactionsAll} />
+              <SyncPanel onSyncComplete={() => { void refreshTransactionsAll(); void refreshVoucherLimits(); }} />
             </div>
             {recat && (
               <div className={`mt-3 text-xs px-3 py-2 rounded-lg border ${

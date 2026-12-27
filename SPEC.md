@@ -2,7 +2,7 @@
 
 > Project brain. Updated every session.
 > Static architecture doc lives in ARCHITECTURE.md — don't duplicate it here.
-> Last updated: 2026-12-26
+> Last updated: 2026-12-27
 >
 > **This repo is public, so personal details here are made up (26 Dec 2026).** Card endings, rupee amounts, points
 > balances, names, addresses and order numbers in this file, the tests and the comments are stand-ins, swapped
@@ -51,6 +51,9 @@ A one-stop credit-card destination: syncs bank transaction emails from Gmail (Ax
 |---|---|
 | `src/app/api/gmail/sync/route.ts` | Gmail sync — fetch + parse + upsert |
 | `src/app/api/merchant-mappings/route.ts` | Rename merchant / change category (bulk) |
+| `src/lib/voucher-limits/` | Voucher bonus limits: `rules.ts` (limits and sources), `limits.ts` (maths), `load.ts` (reads charges) |
+| `src/components/VoucherRoom.tsx` | "Can I buy more?" on Vouchers, and its one line on Home |
+| `src/lib/voucher-repeats.ts` | One voucher code is one voucher, however many emails mention it |
 | `src/app/api/transactions/[id]/route.ts` | PATCH single transaction category |
 | `src/app/api/transactions/all/route.ts` | Fetch all transactions for client-side filtering |
 | `src/app/api/recategorize/route.ts` | Re-run categorization on all stored transactions |
@@ -103,6 +106,8 @@ A one-stop credit-card destination: syncs bank transaction emails from Gmail (Ax
 
 | Date | Decision | Rejected alternative | Why |
 |---|---|---|---|
+| 2026-12-27 | Voucher room is worked out from card charges: every SmartBuy or iShop purchase that shares the limit, by India calendar month, bonus points only, minus refunds. A refund frees room only in the month of the purchase it reverses. Rules carry sources and dated periods. | Counting saved vouchers only; a limit KP types in; treating an unmatched refund as free room. | Flights and Myntra use up the same limit. KP was doing this by hand before every purchase, and every doubt should be settled against overspending. |
+| 2026-12-27 | Repeated vouchers are hidden when read and no longer saved. The earliest email's row is kept. | Deleting the extra rows. | Hiding gives the same result and can be undone. |
 | 2026-12-26 | Manage imported and manually saved vouchers in Vouchers. Store the owner's usage choice and star alongside the existing record. Put likely full use in Review and past suggestions behind an explicit filter. Give Rewards a browser-local hide switch and group expiry notices and general email. | Inferring issuer balances from missing records, applying FIFO guesses as usage decisions, or closing every alert when the banner is hidden. | Voucher records, order evidence and user choices need to remain independently inspectable and reversible. |
 | 2026-12-26 | cardIQ stays public on GitHub. Personal details in its files are made up, and the few values the code needs (replaced-card chains, two statement defaults, import mailboxes) are locked with `ENCRYPTION_KEY` in `src/lib/private-details.ts` | Make the repo private; keep the values in new Vercel and Mac settings; guess the chains when the key is missing | KP chose public, then asked for the swap. `ENCRYPTION_KEY` is already set everywhere cardIQ runs, so nothing new to set up. The Mini and the laptop were confirmed to hold the same key; for Vercel, opening Card Year Spend while signed in is the check. A wrong key stops Card Year Spend with an error, because guessing would split one card into three. Older saved versions on GitHub still hold the originals; history was not rewritten. |
 | 2026-12-26 | Statement closing dates are read from the statement emails in Gmail. KP is asked for a day only when no statement email names that card. This replaces the 25 Dec design, where every card needed a closing day typed in. | Asking for every card's closing day, guessing it from purchases, opening the locked PDFs, or treating a Gmail failure as "no statement" and asking anyway. | The emails already state the date: exact in the file name for HDFC and HSBC, exact in the subject for ICICI, and one day before the email for Axis, checked against unlocked statements. |
@@ -192,7 +197,11 @@ A one-stop credit-card destination: syncs bank transaction emails from Gmail (Ax
 | 2026-07-27 | Amazon Pay-funded gift cards require exact issuance evidence and are marked with a separate funding source | Infer Amazon Pay funding from a same-brand or same-value order | An evidence-only record keeps the Birkenstock ₹5,000 gift card separate from card-funded Gyftr vouchers and avoids fictional voucher drawdowns. |
 | 2026-11-10 | Offers tab removed; Live deals gets "Add a deal" (manual deals stored in `deals` with a `manual` source) | A separate hand-entered Offers list; a new table or migration for manual deals | Offers was empty while real offers lived in Live deals. One table means manual deals are scored, ranked, merged with found ones and need no migration (RLS already allows the owner to write). Manual rows are deletable only while nothing but KP vouches for them. |
 
-## §6 Current State (as of 2026-12-26)
+## §6 Current State (as of 2026-12-27)
+
+**Can I buy more? — 27 Dec 2026:** Vouchers opens with the rupees of vouchers that still earn the full rate this month on Infinia (SmartBuy) and Emeralde Private Metal (iShop), with a verdict, limit bars with an even-pace mark, the purchases counted, and up to 12 past months. An amount box compares the points each card would earn today, including the part past a monthly or one-day limit. Home shows the same room in one line. Cards with no voucher bonus are listed with the reason under **The rules behind this**. `GET /api/vouchers/limits` reads the bank's charge text and iShop booking emails on the server and never sends them to the browser. A failed read shows an error, never a number. Checked read-only against KP's real charges: bonus points for November and December 2026 match the HDFC statements exactly.
+
+**Repeated vouchers — 27 Dec 2026:** 100 of 869 saved vouchers were the same code arriving again in a resent email or a quoted support reply, mostly Shell and BigBasket. Vouchers, the order matcher, expiry alerts and the repair script now use each code once. No rows were deleted, and none of the hidden rows had a star, mark, note, draw or linked charge.
 
 **Voucher wallet and quieter alerts — 26 Dec 2026:** Vouchers has Current, Starred, Review, History and All views, with search, brand and sort. Open a row to see the expiry, available source evidence and any note, then mark used or unused. Imported rows can return to recorded evidence. **Add voucher** saves entries with optional expiry and uses the existing certificate store, independently of the purchased-voucher ledger. Migration 028 only adds wallet fields and performs no backfill. **Hide in-app alerts** is reversible from Rewards and independent of browser notification delivery. A manual Used choice removes current voucher expiry alerts when the report is displayed, while the report retains its source.
 
@@ -423,6 +432,8 @@ Moved here from the retired `HANDOFF.md` (2026-12-06); it was the one part of it
 
 ## §7 Known Issues
 
+**Voucher limits: what is reported rather than published — 27 Dec 2026:** ICICI publishes its monthly and daily limits. Its calendar month and bonus-only counting come from one card guide. HDFC's rules come from guides that agree, and match KP's statements. cardIQ can't see gold or silver inside a Myntra order, which earns no bonus, so that order would show slightly less room than there is. Emeralde statements were not available to check. The room is only as fresh as the last card alert read, which the screen states. A signed-in check of the new screen is pending; layout was checked with made-up purchases on phone and laptop.
+
 **Voucher wallet evidence — 26 Dec 2026:** Missing use or expiry remains unknown. Full recorded use requires an exact receipt/manual-supported draw after refunds. FIFO and inferred splits can generate review suggestions and never save a manual decision. A signed-in real-account browser pass is pending. The isolated browser checks, owner isolation test and production schema readback are separate evidence.
 
 **Statement months versus the bank's bill — 26 Dec 2026:** a statement month counts charges by purchase date in India. Three of the six unlocked statements compared matched exactly. The others differed because charges made on or just before closing day were billed the next month, foreign rates settled slightly differently, and hotel or car-hire holds settled at another amount. The screen says this. One saved card has no statement email naming it, so it asks for a day; that day is local to a browser and site. If Gmail can't be read, the screen says so and offers Retry.
@@ -546,9 +557,11 @@ Verified against the real live database, not synthetic data: 3126 real transacti
 | `GOOGLE_CLIENT_SECRET` | Server |
 | `ENCRYPTION_KEY` | Server (AES-256 for stored secrets) |
 
-## §9 Session Handoff Notes (2026-12-26)
+## §9 Session Handoff Notes (2026-12-27)
 
 ### Start Here — Current, Verified State
+
+**Latest — Can I buy more? and repeated vouchers, 27 Dec 2026:** see §5 and §6 for behaviour, §7 for what is not published by the banks, §10 for where it runs. No migration and no data change. If a bank changes a limit, add a period in `src/lib/voucher-limits/rules.ts`. Still open: KP opens Vouchers signed in and confirms the room matches their own count. Fifteen Shell and BigBasket vouchers from the 1 May order KP raised with iShop still count as unspent; KP can mark them used if they never worked.
 
 **Latest — Voucher wallet, 26 Dec 2026:** see §6 for the wallet and hide switch and §7 for source limits. Migration 028 is installed as `20261226070239`. Its readback preserved the purchased voucher count and order drawdowns and showed that no voucher was marked by the migration. The wallet uses the existing evidence and keeps manual decisions on the voucher.
 
