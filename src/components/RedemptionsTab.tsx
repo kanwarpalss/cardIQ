@@ -19,15 +19,12 @@ import {
   type RedemptionsData, type RedemptionCard,
 } from "@/lib/redemptions-data";
 import MissingTableNotice from "./MissingTableNotice";
-import TransferPartners from "./redemptions/TransferPartners";
 import LiveDeals from "./redemptions/LiveDeals";
 
 // ── Sub-section chrome ──────────────────────────────────────────────────────
 
 const SUBS = [
-  { key: "partners", label: "Transfer partners", hint: "Where each card's points can go, and the best routes" },
   { key: "deals",    label: "Live deals",     hint: "Points sales and transfer bonuses found in your mail and on points blogs" },
-  { key: "miles",    label: "Miles & status", hint: "Airline and hotel programs" },
   { key: "points",   label: "Card points",    hint: "Point balances per card" },
   { key: "vouchers", label: "Vouchers",       hint: "Certificates you've been granted" },
 ] as const;
@@ -67,10 +64,10 @@ const KIND_LABEL: Record<ExpiringItem["kind"], string> = {
 };
 
 function ExpiringStrip({ items, onJump }: {
-  items: ExpiringItem[]; onJump: (sub: Sub) => void;
+  items: ExpiringItem[]; onJump: (sub: Sub | "miles") => void;
 }) {
   if (items.length === 0) return null;
-  const jumpFor = (k: ExpiringItem["kind"]): Sub =>
+  const jumpFor = (k: ExpiringItem["kind"]): Sub | "miles" =>
     k === "miles" ? "miles" : k === "points" ? "points" : "vouchers";
 
   return (
@@ -138,13 +135,15 @@ const EMPTY_LOYALTY: LoyaltyForm = {
   points_balance: "", tier_expires_on: "", points_expire_on: "", linked_card: "", notes: "",
 };
 
-function MilesSection({ data, reload, setError }: {
+export function MilesSection({ data, reload, setError }: {
   data: RedemptionsData; reload: () => void; setError: (m: string | null) => void;
 }) {
   const supabase = createClient();
   const [form, setForm] = useState<LoyaltyForm | null>(null);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
+  const [accountKind, setAccountKind] = useState("all");
+  const [accountSort, setAccountSort] = useState("name");
 
   const rows = data.loyalty;
 
@@ -159,16 +158,16 @@ function MilesSection({ data, reload, setError }: {
 
   const grouped = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const src = q
-      ? rows.filter((r) =>
-          `${r.program_name} ${r.tier ?? ""} ${r.member_id ?? ""} ${r.notes ?? ""}`
-            .toLowerCase().includes(q))
-      : rows;
+    const src = rows.filter(r => (accountKind === "all" || r.program_type === accountKind) &&
+      `${r.program_name} ${r.tier ?? ""} ${r.member_id ?? ""} ${r.notes ?? ""}`.toLowerCase().includes(q));
+    if (accountSort === "expiry") {
+      src.sort((a, b) => (a.points_expire_on ?? "9999").localeCompare(b.points_expire_on ?? "9999"));
+    }
     const m = new Map<string, LoyaltyRow[]>();
     for (const g of GROUPS) m.set(g.type, []);
     for (const r of src) (m.get(r.program_type) ?? m.get("other")!).push(r);
     return m;
-  }, [rows, search]);
+  }, [rows, search, accountKind, accountSort]);
 
   const set = <K extends keyof LoyaltyForm>(k: K, v: LoyaltyForm[K]) =>
     setForm((f) => (f ? { ...f, [k]: v } : f));
@@ -189,11 +188,14 @@ function MilesSection({ data, reload, setError }: {
     if (!form.program_name.trim()) { setError("Program name is required."); return; }
     const points = form.points_balance.trim()
       ? Number(form.points_balance.replace(/[,\s]/g, "")) : null;
-    if (points !== null && !isFinite(points)) { setError("Points balance must be a number."); return; }
+    if (points !== null && (!Number.isSafeInteger(points) || points < 0)) {
+      setError("Enter a whole points balance of zero or more.");
+      return;
+    }
 
     setSaving(true); setError(null);
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) { setSaving(false); return; }
+    if (!user) { setSaving(false); setError("Sign in again to save this account."); return; }
 
     const payload = {
       program_name: form.program_name.trim(), program_type: form.program_type,
@@ -308,12 +310,21 @@ function MilesSection({ data, reload, setError }: {
           body="Add your airline and hotel programs to see every status, balance and expiry date in one place." />
       ) : (
         <>
-          {rows.length > 1 && (
-            <input value={search} onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search programs — name, tier, member #…"
-              className={`w-full sm:max-w-sm ${inputCls}`} />
-          )}
-          {search.trim() && [...grouped.values()].every((l) => l.length === 0) && (
+          {rows.length > 1 && <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+            <input type="search" aria-label="Search saved accounts" value={search} onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, tier or member number" className="record-select min-h-11 !text-sm" />
+            <select aria-label="Filter saved accounts" value={accountKind} onChange={e => setAccountKind(e.target.value)}
+              className="record-select min-h-11 !text-sm">
+              <option value="all">All account types</option>
+              {GROUPS.map(group => <option key={group.type} value={group.type}>{group.label}</option>)}
+            </select>
+            <select aria-label="Sort saved accounts" value={accountSort} onChange={e => setAccountSort(e.target.value)}
+              className="record-select min-h-11 !text-sm">
+              <option value="name">Name A–Z</option>
+              <option value="expiry">Earliest expiry in each group</option>
+            </select>
+          </div>}
+          {(search.trim() || accountKind !== "all") && [...grouped.values()].every((l) => l.length === 0) && (
             <div className="text-sm text-mist/55 py-4">No programs match your search.</div>
           )}
           {GROUPS.map(({ type, label, icon }) => {
@@ -896,7 +907,7 @@ function VouchersSection({ data, reload, setError, onWallet }: {
 export default function RedemptionsTab({
   onNavigate, onExpiringChange, focusSub,
 }: {
-  onNavigate: (tab: string) => void;
+  onNavigate: (tab: string, sub?: string) => void;
   /** Keeps the sidebar badge in step after an edit on this page. */
   onExpiringChange?: () => void;
   /**
@@ -908,7 +919,7 @@ export default function RedemptionsTab({
    */
   focusSub?: { sub: Sub } | null;
 }) {
-  const [sub, setSub] = useState<Sub>("partners");
+  const [sub, setSub] = useState<Sub>("deals");
   const [data, setData] = useState<RedemptionsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -933,15 +944,22 @@ export default function RedemptionsTab({
   }
 
   return (
-    <div className={`${sub === "partners" ? "max-w-5xl" : "max-w-4xl"} mx-auto px-4 sm:px-6 py-8 space-y-4 pb-6`}>
-      <header>
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-4 pb-6">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div>
         <h1 className="font-serif text-2xl font-semibold text-mist">Redemptions</h1>
         <p className="text-sm text-mist/60 mt-1">
-          Make more of what you hold.
+          Deals, card points and certificates.
         </p>
+        </div>
+        <button type="button" className="min-h-11 rounded-lg px-3 text-sm font-semibold text-teal hover:bg-raised"
+          onClick={() => onNavigate("Partners")}>Airline &amp; hotel partners →</button>
       </header>
 
-      <ExpiringStrip items={data.expiring} onJump={setSub} />
+      <ExpiringStrip items={data.expiring} onJump={target => {
+        if (target === "miles") onNavigate("Partners", "accounts");
+        else setSub(target);
+      }} />
 
       {data.perksTableMissing && <MissingTableNotice feature="Redemptions" />}
       {error && (
@@ -962,9 +980,7 @@ export default function RedemptionsTab({
         ))}
       </nav>
 
-      {sub === "partners" && <TransferPartners data={data} onAddCard={() => onNavigate("Cards")} />}
       {sub === "deals" && <LiveDeals data={data} />}
-      {sub === "miles" && <MilesSection data={data} reload={reload} setError={setError} />}
       {sub === "points" && (
         <PointsSection data={data} reload={reload} setError={setError} onNavigate={onNavigate} />
       )}

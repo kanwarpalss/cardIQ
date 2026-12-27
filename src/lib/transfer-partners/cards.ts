@@ -53,13 +53,16 @@ const r = (from: number, to: number): Ratio => ({ from, to });
 // (24 Sep 2026), Magnify (Apr–Sep 2026). 2 Apr 2026 removed Marriott, Accor
 // and Qatar; Qatar came back in July and Accor in September, both at 5:2.
 // Marriott and ITC have NOT returned.
-const AXIS_GROUP_DISPUTE =
-  "CardExpress and Magnify put this in Group A (moved from B in Sep 2026); PointsMath still shows Group B. The ratio is the same either way";
 const AXIS_A = "Group A";
 const AXIS_B = "Group B";
 
+export const AXIS_TRANSFER_CUTOVER = Date.parse("2026-12-31T18:30:00Z");
+export const AXIS_TRAVEL_EDGE_TERMS = "https://traveledge.axis.bank.in/travel/common/termsandcondition";
+export const AXIS_BURGUNDY_REVISION = "https://www.axis.bank.in/docs/default-source/default-document-library/terms-and-conditions-for-revision-of-magnus-burgundy-credit-card.pdf";
+
 const AXIS_MAGNUS_BURGUNDY: TransferSpec = {
   product_key: "axis_magnus_burgundy",
+  min: 300,
   partners: [
     { program: "krisflyer", ratio: r(5, 4), group: AXIS_A },
     { program: "aeroplan", ratio: r(5, 4), group: AXIS_A },
@@ -67,16 +70,15 @@ const AXIS_MAGNUS_BURGUNDY: TransferSpec = {
     { program: "turkish", ratio: r(5, 4), group: AXIS_A },
     { program: "thai", ratio: r(5, 4), group: AXIS_A },
     { program: "ethiopian", ratio: r(5, 4), group: AXIS_A },
-    { program: "air_india", ratio: r(5, 4), group: AXIS_A, disputed: AXIS_GROUP_DISPUTE },
+    { program: "air_india", ratio: r(5, 4), group: AXIS_A },
     { program: "miles_and_more", ratio: r(5, 4), group: AXIS_B,
       note: "Added Sep 2026. Own cap: 2,00,000 Miles & More miles a year, minimum 3,000 miles per transfer" },
     { program: "jal", ratio: r(5, 4), group: AXIS_A },
-    { program: "qantas", ratio: r(5, 4), group: AXIS_A, disputed: AXIS_GROUP_DISPUTE },
-    { program: "flying_blue", ratio: r(5, 4), group: AXIS_A, disputed: AXIS_GROUP_DISPUTE },
+    { program: "qantas", ratio: r(5, 4), group: AXIS_A },
+    { program: "flying_blue", ratio: r(5, 4), group: AXIS_A },
     { program: "etihad", ratio: r(5, 4), group: AXIS_A },
     { program: "qatar_avios", ratio: r(5, 2), group: AXIS_A,
-      note: "Returned Jul 2026 at the lower ratio",
-      disputed: "Only PointsMath states the 5:2 figure; other guides confirm the return but not the ratio" },
+      note: "Returned Jul 2026 at the lower ratio" },
     { program: "ba_avios", ratio: r(5, 2), group: AXIS_A, note: "Added Apr 2026" },
     { program: "finnair", ratio: r(5, 2), group: AXIS_A, note: "Added Apr 2026" },
     { program: "asia_miles", ratio: r(5, 2), group: AXIS_A, note: "Added Sep 2026" },
@@ -84,7 +86,7 @@ const AXIS_MAGNUS_BURGUNDY: TransferSpec = {
     { program: "airasia", ratio: r(5, 4), group: AXIS_B },
     { program: "spicejet", ratio: r(5, 4), group: AXIS_B },
     { program: "indigo", ratio: r(5, 2), group: AXIS_B,
-      note: "Axis has run a better introductory rate it can withdraw; 5:2 is the standard rate" },
+      note: "The introductory transfer offer ended in December 2026" },
     { program: "accor", ratio: r(5, 2), group: AXIS_A, note: "Returned Sep 2026 at the lower ratio" },
     { program: "wyndham", ratio: r(5, 4), group: AXIS_A },
     { program: "hilton", ratio: r(5, 4), group: AXIS_B, note: "Added Sep 2026" },
@@ -101,11 +103,29 @@ const AXIS_MAGNUS_BURGUNDY: TransferSpec = {
     "Marriott and ITC are no longer partners",
   ],
   sources: [
+    { label: "Axis Travel EDGE partner table", url: AXIS_TRAVEL_EDGE_TERMS },
+    { label: "Axis Magnus for Burgundy revision", url: AXIS_BURGUNDY_REVISION, date: "2026-12-01" },
+    { label: "December partner ratios and IndiGo change", url: "https://www.pickmycard.in/blog/axis-bank-credit-card-devaluation-2026", date: "2026-12-23" },
     { label: "CardExpress — Axis Group A & B", url: "https://cardexpress.in/articles/axis-edge-transfer-partners-group-a-group-b", date: "2026-09-23" },
     { label: "PointsMath — Axis transfer partners", url: "https://pointsmath.com/axis-bank-transfer-partners/", date: "2026-09-24" },
     { label: "Magnify — Accor returns, Miles & More added", url: "https://magnify.club/guides/axis-accor-returns-miles-and-more-september-2026/", date: "2026-09-23" },
   ],
-  checked_on: "2026-11-08",
+  checked_on: "2026-12-27",
+};
+
+const AXIS_MAGNUS_BURGUNDY_2027: TransferSpec = {
+  ...AXIS_MAGNUS_BURGUNDY,
+  partners: AXIS_MAGNUS_BURGUNDY.partners.map(partner => ({
+    ...partner,
+    ratio: r(5, partner.group === AXIS_A ? 2 : 3),
+  })),
+  rules: [
+    "Calendar-year caps per customer ID: 1,50,000 EDGE points in Group A and 6,00,000 in Group B",
+    "The 1 January 2027 outage runs 00:00–23:59 IST",
+    "Magnus for Burgundy points stop pooling with other Axis products on 1 April 2027",
+    ...AXIS_MAGNUS_BURGUNDY.rules.slice(1),
+  ],
+  caveat: "Axis published these rates by group. Check the signed-in transfer preview for partner exceptions, exact amounts and remaining allowance.",
 };
 
 // ── HSBC TravelOne and HSBC Premier (identical lists) ───────────────────────
@@ -266,3 +286,10 @@ export const TRANSFER_SPECS: Record<string, TransferSpec> = Object.fromEntries(
   [AXIS_MAGNUS_BURGUNDY, HSBC_TRAVELONE, HSBC_PREMIER, HDFC_INFINIA, ICICI_EPM,
     AMEX_PLATINUM_TRAVEL, HDFC_SWIGGY].map((s) => [s.product_key, s])
 );
+
+export function transferSpecFor(productKey: string, now: Date = new Date()): TransferSpec | undefined {
+  if (productKey === AXIS_MAGNUS_BURGUNDY.product_key && now.getTime() >= AXIS_TRANSFER_CUTOVER) {
+    return AXIS_MAGNUS_BURGUNDY_2027;
+  }
+  return Object.hasOwn(TRANSFER_SPECS, productKey) ? TRANSFER_SPECS[productKey] : undefined;
+}
