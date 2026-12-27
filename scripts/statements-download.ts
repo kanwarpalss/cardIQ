@@ -6,7 +6,9 @@
  * The mailbox is opened read-only; nothing is marked as read. Files already on
  * disk are skipped, so re-running is harmless. Writes manifest.json beside them.
  *
- * Run:  npx tsx scripts/statements-download.ts --dir ~/.cardiq-statements
+ * --family axis and --subject XX01,XX02 narrow it to one bank and the cards named.
+ *
+ * Run:  npx tsx scripts/statements-download.ts --dir ~/.cardiq-statements [--family axis] [--subject XX01]
  */
 import { createHash } from "crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
@@ -51,10 +53,14 @@ async function main() {
   const dirIdx = process.argv.indexOf("--dir");
   if (dirIdx < 0) throw new Error("Pass --dir <folder>");
   const dir = process.argv[dirIdx + 1];
+  const option = (name: string) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null);
+  const only = option("--family");
+  const names = option("--subject")?.split(",") ?? [];
   const inventory: Row[] = JSON.parse(readFileSync(join(dir, "inventory.json"), "utf8"));
   const wanted = inventory.flatMap((r) => {
     const family = familyOf(r);
-    return family ? [{ ...r, family }] : [];
+    if (!family || (only && family !== only) || (names.length && !names.some((n) => (r.subject ?? "").includes(n)))) return [];
+    return [{ ...r, family }];
   });
   const counts: Record<string, number> = {};
   for (const w of wanted) counts[w.family] = (counts[w.family] ?? 0) + 1;
@@ -80,11 +86,12 @@ async function main() {
   const lock = await client.getMailboxLock("[Gmail]/All Mail", { readOnly: true });
   const manifestPath = join(dir, "manifest.json");
   const manifest: Record<string, unknown>[] = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, "utf8")) : [];
-  const done = new Set(manifest.map((m) => m.uid));
+  // Mailbox numbers can change; the message's own id can't.
+  const done = new Set(manifest.flatMap((m) => [m.uid, m.gmail_id]).filter(Boolean));
   const failures: { uid: number; error: string }[] = [];
   try {
     for (const w of wanted) {
-      if (done.has(w.uid)) continue;
+      if (done.has(w.uid) || done.has(w.gmail_id)) continue;
       try {
         const raw = await client.fetchOne(String(w.uid), { uid: true, source: true }, { uid: true });
         if (!raw || !raw.source) throw new Error("no source");

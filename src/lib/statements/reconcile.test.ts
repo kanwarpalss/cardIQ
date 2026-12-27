@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StatementLine } from "./parse";
-import { alertSpans, amountAgreement, emiNamesPurchase, followCovered, matchLines, merchantsAgree, numberInUse, planRemovals, secondPass, statementLineKey, type DbTxn, type RemovalCandidate, type StmtLineRef } from "./reconcile";
+import { alertSpans, amountAgreement, bankFeeRows, emiNamesPurchase, familiarMerchant, followCovered, isBankFeeRow, matchLines, merchantsAgree, numberInUse, planRemovals, releasedHolds, secondPass, statementLineKey, statementMerchant, statementsWaiting, type DbTxn, type RemovalCandidate, type StmtLineRef } from "./reconcile";
 
 const line = (over: Partial<StmtLineRef> & { key: string }): StmtLineRef => ({
   date: "2026-10-04",
@@ -203,5 +203,121 @@ describe("emiNamesPurchase", () => {
     expect(emiNamesPurchase("Swiggy", "M-RAZORPAY PAYMENTS ,P:01,0000976")).toBe(false);
     expect(emiNamesPurchase("Razorpay Payments", "OFFUS EMI,PRIN NB:01,00000095837424")).toBe(false);
     expect(emiNamesPurchase(null, "M-RAZORPAY PAYMENTS ,P:01,0000976")).toBe(false);
+  });
+});
+
+// Made-up amounts. Each case is a way the December 2026 statements would have been read wrongly.
+describe("one alert the bank bills in parts", () => {
+  const usd = (key: string, amount: number, inr: number, over: Partial<StmtLineRef> = {}) =>
+    line({ key, description: "SKYWAY AIR,AUSTIN AIRLINES", amount: inr, foreign: { currency: "USD", amount }, ...over });
+  const alert = txn({ id: "t", amount_inr: 15000, original_currency: "USD", original_amount: 160 });
+
+  it("adds neither part, and doesn't call one a repriced hold", () => {
+    const r = secondPass([usd("a", 90, 8500), usd("b", 70, 6600)], [alert], () => "Skyway");
+    expect(r.unmatchedLines).toEqual([]);
+    expect(r.repriced).toEqual([]);
+    expect(r.splitBilled[0].lines.map((l) => l.key)).toEqual(["a", "b"]);
+  });
+  it("leaves a third, separate ticket to be added", () => {
+    const r = secondPass([usd("a", 90, 8500), usd("x", 45, 4300), usd("b", 70, 6600)], [alert], () => "Skyway");
+    expect(r.unmatchedLines.map((l) => l.key)).toEqual(["x"]);
+  });
+  it.each([
+    ["the parts don't add up", usd("b", 71, 6700), "Skyway"],
+    ["the parts are on different days", usd("b", 70, 6600, { date: "2026-10-05" }), "Skyway"],
+    ["the merchant is someone else", usd("b", 70, 6600), "Harbour Books"],
+    ["a part was refunded", usd("b", 70, 6600, { direction: "credit" }), "Skyway"],
+  ])("doesn't join lines when %s", (_, second, merchant) => {
+    expect(secondPass([usd("a", 90, 8500), second], [alert], () => merchant).splitBilled).toEqual([]);
+  });
+});
+
+describe("a hold that was given back", () => {
+  const hold = txn({ id: "hold", amount_inr: 3300, original_currency: "USD", original_amount: 35 });
+  const release = txn({ id: "back", amount_inr: 3310, txn_type: "credit", day: "2026-10-06", original_currency: "USD", original_amount: 35 });
+  const bill = line({ key: "bill", description: "LOCKERBOX,AUSTIN", amount: 2400, foreign: { currency: "USD", amount: 25 } });
+
+  it("leaves the final bill to be added, because the pair nets to zero", () => {
+    const r = secondPass([bill], [hold, release], () => "Lockerbox");
+    expect(r.unmatchedLines.map((l) => l.key)).toEqual(["bill"]);
+    expect(r.repriced).toEqual([]);
+  });
+  it("still treats an unreleased hold as the same purchase", () => {
+    expect(secondPass([bill], [hold], () => "Lockerbox").unmatchedLines).toEqual([]);
+  });
+  it("needs the credit afterwards, within a week, in the same money and on the same card", () => {
+    expect([...releasedHolds([hold, release])].sort()).toEqual(["back", "hold"]);
+    for (const over of [{ day: "2026-10-03" }, { day: "2026-10-12" }, { original_amount: 34 }, { card_last4: "1111" }, { original_currency: "INR" }])
+      expect(releasedHolds([hold, { ...release, ...over }]).size).toBe(0);
+  });
+  it("uses one credit for one hold", () => {
+    expect(releasedHolds([hold, { ...hold, id: "hold2" }, release]).size).toBe(2);
+  });
+});
+
+describe("bank fees become one row a month", () => {
+  const fee = (over: Partial<StatementLine>) => ({ ...line({ key: "", kind: "fee", description: "FOREIGN CURRENCY TRANSACTION FEE", amount: 10.1 }), ...over, cardLast4: "7301" });
+
+  it("adds up each calendar month to the paisa, dated on its last fee", () => {
+    const rows = bankFeeRows("m1", [fee({}), fee({ date: "2026-10-31", amount: 20.2, description: "GST" }), fee({ date: "2026-11-02", amount: 5 })]);
+    expect(rows.map(({ day, amount, direction }) => ({ day, amount, direction }))).toEqual([
+      { day: "2026-10-31", amount: 30.3, direction: "debit" }, { day: "2026-11-02", amount: 5, direction: "debit" }]);
+    expect(rows[0].items).toHaveLength(2);
+  });
+  it("ignores purchases, payments and cashback", () => {
+    expect(bankFeeRows("m1", (["purchase", "refund", "payment", "cashback", "emi", "other_credit"] as const).map((kind) => fee({ kind })))).toEqual([]);
+  });
+  it("takes off a fee the bank reversed, and adds nothing when they cancel out", () => {
+    const back = fee({ kind: "fee_reversal", direction: "credit", amount: 4.1 });
+    expect(bankFeeRows("m1", [fee({}), back])[0]).toMatchObject({ amount: 6, direction: "debit" });
+    expect(bankFeeRows("m1", [fee({ amount: 4.1 }), back])).toEqual([]);
+    expect(bankFeeRows("m1", [back])[0]).toMatchObject({ amount: 4.1, direction: "credit" });
+  });
+  it("gives the same key every run, so running twice adds nothing", () => {
+    const key = bankFeeRows("m1", [fee({})])[0].key;
+    expect(bankFeeRows("m1", [fee({}), fee({ date: "2026-10-09" })])[0].key).toBe(key);
+    expect(bankFeeRows("m2", [fee({})])[0].key).not.toBe(key);
+    expect(isBankFeeRow(key)).toBe(true);
+    expect(isBankFeeRow(statementLineKey("m1", fee({}), 1))).toBe(false);
+  });
+});
+
+describe("a new statement waiting to be added", () => {
+  const now = new Date("2027-01-25T06:00:00Z");
+  const rows = [{ card_last4: "7301", gmail_message_id: "stmt:dec:fees:7301:2026-12" }, { card_last4: "7301", gmail_message_id: "stmt:nov:ab12" }];
+  const mail = (id: string, over = {}) => ({ id, ending: "01", receivedAt: "2027-01-19T06:00:00Z", ...over });
+  const ids = (mails: ReturnType<typeof mail>[], held = rows) => statementsWaiting(mails, held, now).map((m) => m.id);
+
+  it("names only the one not added yet", () => {
+    expect(ids([mail("jan"), mail("dec", { receivedAt: "2026-12-19T06:00:00Z" }), mail("nov", { receivedAt: "2026-12-01T06:00:00Z" })])).toEqual(["jan"]);
+  });
+  it("goes quiet once any of its lines are in", () => {
+    expect(ids([mail("jan")], [...rows, { card_last4: "7301", gmail_message_id: "stmt:jan:cd34" }])).toEqual([]);
+  });
+  it("leaves alone cards nobody tracks, old statements and undated mail", () => {
+    expect(ids([mail("a", { ending: "77" }), mail("b", { receivedAt: "2026-11-19T06:00:00Z" }), mail("c", { receivedAt: null })])).toEqual([]);
+    expect(ids([mail("jan")], [{ card_last4: "7301", gmail_message_id: "stmt:nov:ab12" }])).toEqual([]);
+  });
+});
+
+describe("a statement line takes the name cardIQ already uses", () => {
+  const stored = [
+    { merchant: "Best Western", day: "2026-10-04", category: "Travel" },
+    { merchant: "Best Buy", day: "2026-09-01", category: "Old" },
+    { merchant: "Best Buy", day: "2026-10-02", category: "Shopping" },
+    { merchant: "India Services", day: "2026-10-04", category: "x" },
+    { merchant: null, day: "2026-10-04", category: "x" },
+  ];
+  it("drops the city Axis prints after a comma", () => {
+    expect(statementMerchant("BEST BUY,AUSTIN")).toBe("BEST BUY");
+    expect(statementMerchant("SPOTIFY")).toBe("SPOTIFY");
+    expect(statementMerchant(",AUSTIN")).toBe(",AUSTIN");
+  });
+  it("needs every distinctive word, and takes the nearest day", () => {
+    expect(familiarMerchant("BEST BUY,AUSTIN", "2026-10-04", stored)?.category).toBe("Shopping");
+  });
+  it("doesn't match on a city, or on words every company uses", () => {
+    expect(familiarMerchant("HARBOUR BOOKS,WESTERN", "2026-10-04", stored)).toBeNull();
+    expect(familiarMerchant("UBER INDIA SERVICES", "2026-10-04", stored)).toBeNull();
   });
 });

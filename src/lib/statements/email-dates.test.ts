@@ -1,6 +1,6 @@
 // The wording and file-name layouts are real. Card endings and dates are made up.
-import { expect, it } from "vitest";
-import { readStatementDates, STATEMENT_MAIL_QUERY, type StatementCard, type StatementMail } from "./email-dates";
+import { describe, expect, it } from "vitest";
+import { axisStatement, readStatementDates, STATEMENT_MAIL_QUERY, type StatementCard, type StatementMail } from "./email-dates";
 
 const magnus: StatementCard = { id: "magnus", product_key: "axis_magnus_burgundy", last4: "7301" };
 const magnus2: StatementCard = { id: "magnus2", product_key: "axis_magnus_burgundy", last4: "7108" };
@@ -76,4 +76,15 @@ it.each([
 it("searches only the statement senders", () => {
   expect(STATEMENT_MAIL_QUERY).toContain("from:cc.statements@axis.bank.in");
   expect(STATEMENT_MAIL_QUERY).toMatch(/^newer_than:2y subject:statement \{from:/);
+});
+
+describe("axisStatement", () => {
+  const mail = (subject: string, from = "Axis Bank cc.statements@axis.bank.in") => ({ from, subject, sentAt: null, files: [] });
+  it("reads the card ending and month", () => {
+    expect(axisStatement(mail("Your Axis Bank Magnus Burgundy Credit Card Statement ending XX01 - January 2027"))).toEqual({ ending: "01", month: "January 2027" });
+  });
+  it("ignores other banks and other Axis mail", () => {
+    expect(axisStatement(mail("Statement ending XX01 - January 2027", "x@hdfcbank.net"))).toBeNull();
+    expect(axisStatement(mail("Your account statement"))).toBeNull();
+  });
 });

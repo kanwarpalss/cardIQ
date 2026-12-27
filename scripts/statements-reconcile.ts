@@ -3,9 +3,9 @@
  *
  * Uses <dir>/parsed.json from statements-parse.ts. Only statements that balance
  * against their own printed totals are used. Purchases and refunds the statement
- * shows but cardIQ lacks are added; bank fees, tax, interest, bill payments and
- * cashback are reported but never added, since alert-based Spend has never
- * counted them. Every added row's gmail_message_id starts with "stmt:", so they
+ * shows but cardIQ lacks are added. For the banks in FEES_SINCE their fees are added
+ * too, as one row a month (KP, 27 Dec 2026). Interest, bill payments and cashback
+ * are reported but never added. Every added row's gmail_message_id starts with "stmt:", so they
  * can be found or removed as a group.
  *
  * With --remove-unbilled it also removes cardIQ rows a balanced statement proves
@@ -14,9 +14,13 @@
  * their emails recorded in excluded_messages (migration 023) first, so no
  * reprocess, backfill or wipe re-creates them.
  *
+ * --family axis reads only that bank's statements.
+ *
  * READ-ONLY by default; writes <dir>/reconcile-report.json.
  * Use --spend-evidence-only [--apply] to attach billed amounts and days to
  * already-reconciled alerts, without adding or removing transaction rows.
+ * Add --settled to include tips and holds billed at another figure. It lists
+ * them; read the list before --apply, since those pairs rest on the merchant's name.
  * Run:  npx tsx scripts/statements-reconcile.ts --dir ~/.cardiq-statements [--remove-unbilled] [--apply]
  */
 import { readFileSync, writeFileSync } from "fs";
@@ -32,7 +36,7 @@ import { cleanMerchant } from "../src/lib/merchant-clean";
 import type { ParsedStatement, StatementLine } from "../src/lib/statements/parse";
 import { BANK_EMAIL_SENDERS } from "../src/lib/cards/registry";
 import { privateDetails, reissuedCards } from "../src/lib/private-details";
-import { alertSpans, emiNamesPurchase, followCovered, matchLines, merchantsAgree, numberInUse, planRemovals, secondPass, statementLineKey, type DbTxn, type RemovalCandidate, type StmtLineRef } from "../src/lib/statements/reconcile";
+import { alertSpans, bankFeeRows, emiNamesPurchase, familiarMerchant, isBankFeeRow, followCovered, matchLines, merchantsAgree, numberInUse, planRemovals, secondPass, statementLineKey, statementMerchant, type DbTxn, type RemovalCandidate, type StmtLineRef } from "../src/lib/statements/reconcile";
 
 type Parsed = ParsedStatement & { uid: number; gmail_id: string; family: string; subject: string; date: string; file: string };
 
@@ -47,12 +51,18 @@ const dir = process.argv[dirIdx + 1];
 // Citi statements never print the card number, and IDFC's 2023 ones omit it.
 const FAMILY_DEFAULT_CARD: Record<string, string> = privateDetails().statementDefaults;
 const ADDABLE = new Set(["purchase", "refund"]);
+// Banks whose fees count as spend, from the first statement that does. Earlier
+// statements stay as they were, so past years don't change.
+const FEES_SINCE: Record<string, { since: string; merchant: string }> = { axis: { since: "2026-11-01", merchant: "Axis Bank Fees" } };
+const familyIdx = process.argv.indexOf("--family");
+const FAMILY = familyIdx < 0 ? null : process.argv[familyIdx + 1];
 
 const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const istDay = (iso: string) => new Date(Date.parse(iso) + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 
 async function main() {
-  const statements: Parsed[] = JSON.parse(readFileSync(join(dir, "parsed.json"), "utf8"));
+  const statements = (JSON.parse(readFileSync(join(dir, "parsed.json"), "utf8")) as Parsed[]).filter((s) => !FAMILY || s.family === FAMILY);
+  if (!statements.length) throw new Error(`No ${FAMILY ?? "card"} statements in ${dir}`);
   const unreconciled = statements.filter((s) => !s.tie.ok);
 
   // A forwarded copy of a statement already received directly would double every line.
@@ -79,13 +89,13 @@ async function main() {
   for (let from = 0; ; from += 1000) {
     const { data, error } = await sb
       .from("transactions")
-      .select("id, card_last4, amount_inr, txn_type, txn_at, original_currency, original_amount, merchant, gmail_message_id" +
+      .select("id, card_last4, amount_inr, txn_type, txn_at, original_currency, original_amount, merchant, category, subcategory, gmail_message_id" +
         (SPEND_EVIDENCE_ONLY ? ", statement_amount_inr, statement_txn_on" : ""))
       .eq("user_id", uid)
       .order("id")
       .range(from, from + 999);
     if (error) throw new Error(error.message);
-    rows.push(...((data as unknown as Record<string, unknown>[] | null) ?? []));
+    rows.push(...((data as unknown as Record<string, unknown>[] | null) ?? []).filter((r) => !isBankFeeRow(String(r.gmail_message_id))));
     if (!data || data.length < 1000) break;
   }
   // Who sent each alert: when a bank alert and a merchant receipt both fit one
@@ -125,9 +135,16 @@ async function main() {
   const accountOf = (last4: string) => find(last4);
   const members = (last4: string) => [...new Set([last4, ...[...parent.keys()].filter((k) => find(k) === find(last4))])];
   const spans = alertSpans(txns);
+  const cardsRes = await sb.from("cards").select("id, last4").eq("user_id", uid);
+  if (cardsRes.error) throw new Error(cardsRes.error.message);
+  const registered = new Set((cardsRes.data ?? []).map((c) => c.last4 as string));
+  // Some statements print a number no alert ever uses (HDFC Swiggy). Every line on
+  // one would look missing and be added a second time, so they are only reported.
+  const known = (printed: string) => members(printed).some((n) => registered.has(n) || spans.has(n));
 
   const lines: (StmtLineRef & { statement: Parsed; printedCard: string })[] = [];
   const noCard: string[] = [];
+  const unknownCards = new Map<string, number>();
   const otherKinds = new Map<string, { n: number; total: number }>();
   for (const s of used) {
     const occurrences = new Map<string, number>();
@@ -142,6 +159,10 @@ async function main() {
         noCard.push(`${s.subject}: ${l.date} ${l.description} ${l.amount}`);
         continue;
       }
+      if (!known(printed)) {
+        unknownCards.set(printed, (unknownCards.get(printed) ?? 0) + 1);
+        continue;
+      }
       // The key uses the printed number so it never changes as cardIQ's data does.
       const base = [printed, l.date, l.direction, l.amount.toFixed(2), l.description].join("|");
       const n = (occurrences.get(base) ?? 0) + 1;
@@ -150,6 +171,15 @@ async function main() {
       lines.push({ ...l, cardLast4, printedCard: printed, key: statementLineKey(s.gmail_id, { ...l, cardLast4: printed }, n), statement: s });
     }
   }
+  const fees = used.flatMap((s) => {
+    const rule = FEES_SINCE[s.family];
+    if (!rule || s.date.slice(0, 10) < rule.since) return [];
+    const billed = (s.lines as StatementLine[]).flatMap((l) => {
+      const printed = l.cardLast4 ?? FAMILY_DEFAULT_CARD[s.family];
+      return printed && known(printed) ? [{ ...l, cardLast4: numberInUse(members(printed), l.date, spans, printed) }] : [];
+    });
+    return bankFeeRows(s.gmail_id, billed).map((f) => ({ ...f, merchant: rule.merchant, statement: s }));
+  });
   const accounts = new Map<string, Set<string>>();
   for (const k of new Set([...parent.keys(), ...[...parent.keys()].map(find)])) accounts.set(find(k), new Set([...(accounts.get(find(k)) ?? []), k]));
   console.log(`Reissued-card accounts: ${[...accounts.values()].filter((a) => a.size > 1).map((a) => [...a].join("/")).join(", ")}`);
@@ -164,7 +194,9 @@ async function main() {
   if (SPEND_EVIDENCE_ONLY) {
     // Amount-only approximate FX and speculative hold repricing cannot
     // establish a billed amount for this particular alert.
-    const updates = matches.filter(({ txn, line, how }) => {
+    const settled = process.argv.includes("--settled") ? second.repriced.map((r) => ({ ...r, how: "settled" as const })) : [];
+    for (const { txn, line } of settled) console.log(`  settled: ${txn.day} ${rowById.get(txn.id)?.merchant} ${inr(txn.amount_inr)} -> ${line.date} ${line.description.slice(0, 40)} ${inr(line.amount)}`);
+    const updates = [...matches, ...settled].filter(({ txn, line, how }) => {
       const row = rowById.get(txn.id)!;
       return how !== "foreign_inr_approx" && !String(row.gmail_message_id).startsWith("stmt:") &&
         row.statement_amount_inr == null && row.statement_txn_on == null &&
@@ -210,6 +242,7 @@ async function main() {
   const how: Record<string, number> = {};
   for (const m of matches) how[m.how] = (how[m.how] ?? 0) + 1;
   console.log(`  matched by: ${JSON.stringify(how)} (+${second.latePosted.length} posted 4–10 days after the alert)`);
+  console.log(`  one alert billed in parts: ${second.splitBilled.length} — not added.`);
   console.log(`  same purchase, bank settled a different amount (holds, tips): ${second.repriced.length} — not added, listed for review.`);
 
   const byCard = new Map<string, { lines: number; matched: number; missing: number; missingDebit: number; missingCredit: number; from: string; to: string }>();
@@ -231,7 +264,11 @@ async function main() {
   for (const [card, c] of [...byCard].sort((a, b) => a[1].from.localeCompare(b[1].from))) {
     console.log(`  ${card}  ${c.from} → ${c.to}  ${String(c.lines).padStart(5)} lines  ${String(c.matched).padStart(5)} present  ${String(c.missing).padStart(5)} missing  (+${inr(c.missingDebit)} spend, ${inr(c.missingCredit)} refunds)`);
   }
-  console.log("\nNot added (reported only):");
+  console.log("\nBank fees, one row a month:");
+  for (const f of fees) console.log(`  ${f.cardLast4}  ${f.day}  ${inr(f.amount)}${f.direction === "credit" ? " back" : ""}  (${f.items.length} lines)`);
+  if (!fees.length) console.log("  none");
+  for (const [printed, n] of unknownCards) console.log(`\n⚠ Statement card ${printed} isn't a card cardIQ knows: its ${n} lines were NOT compared or added.`);
+  console.log("\nOther lines, by kind (fees are only added as the monthly rows above):");
   for (const [kind, k] of otherKinds) console.log(`  ${kind.padEnd(13)} ${String(k.n).padStart(5)} lines  ${inr(k.total)}`);
   if (noCard.length) console.log(`  no card number on statement: ${noCard.length} lines`);
   const sum = (ts: DbTxn[]) => inr(ts.reduce((s, t) => s + t.amount_inr, 0));
@@ -333,22 +370,22 @@ async function main() {
   }
 
   // ── Apply ──────────────────────────────────────────────────────────────
-  const [cardsRes, mappingsRes] = await Promise.all([
-    sb.from("cards").select("id, last4").eq("user_id", uid),
-    sb.from("merchant_mappings").select("raw_name, normalized_name, category, subcategory").eq("user_id", uid),
-  ]);
-  if (cardsRes.error) throw new Error(cardsRes.error.message);
+  const mappingsRes = await sb.from("merchant_mappings").select("raw_name, normalized_name, category, subcategory").eq("user_id", uid);
   if (mappingsRes.error) throw new Error(mappingsRes.error.message);
   const cardByLast4 = new Map((cardsRes.data ?? []).map((c) => [c.last4 as string, c.id as string]));
   const merchantMap = new Map((mappingsRes.data ?? []).map((m) => [String(m.raw_name).toLowerCase(), m]));
   const categoryAliases = await loadCategoryAliases(sb, uid);
 
+  const alerts = rows.filter((r) => !String(r.gmail_message_id).startsWith("stmt:")).map((r) => ({
+    merchant: r.merchant as string | null, day: istDay(r.txn_at as string), category: r.category as string | null, subcategory: r.subcategory as string | null,
+  }));
   const payload = missing.map((l) => {
     const rawKey = l.merchant.toLowerCase();
-    const cleaned = cleanMerchant(l.merchant);
+    const cleaned = cleanMerchant(statementMerchant(l.merchant));
+    const familiar = familiarMerchant(l.merchant, l.date, alerts);
     const mapping = merchantMap.get(rawKey) ?? (cleaned ? merchantMap.get(cleaned.toLowerCase()) : undefined);
-    const merchant = (mapping?.normalized_name as string | undefined) ?? cleaned ?? l.merchant;
-    const resolved = resolveTxnCategory(
+    const merchant = (mapping?.normalized_name as string | undefined) ?? familiar?.merchant ?? cleaned ?? l.merchant;
+    const resolved = !mapping && familiar?.category ? { category: familiar.category, subcategory: familiar.subcategory } : resolveTxnCategory(
       mapping as { category?: string | null; subcategory?: string | null } | undefined,
       categorizeFull(merchant),
       categoryAliases,
@@ -373,6 +410,23 @@ async function main() {
     };
   });
 
+  for (const f of fees) {
+    const resolved = resolveTxnCategory(merchantMap.get(f.merchant.toLowerCase()) as { category?: string | null; subcategory?: string | null } | undefined, categorizeFull(f.merchant), categoryAliases);
+    payload.push({
+      user_id: uid, card_id: cardByLast4.get(f.cardLast4) ?? null, card_last4: f.cardLast4,
+      amount_inr: f.amount, original_currency: "INR", original_amount: f.amount, low_confidence: false,
+      merchant: f.merchant, category: resolved.category, subcategory: resolved.subcategory, txn_type: f.direction,
+      txn_at: new Date(`${f.day}T12:00:00+05:30`).toISOString(),
+      gmail_message_id: f.key,
+      raw_subject: `Card statement: ${f.statement.subject}`,
+      raw_body: [`${f.items.length} bank charges from the card statement emailed ${f.statement.date.slice(0, 10)}`,
+        ...f.items.map((l) => `${l.date} | ${l.description} | ${l.amount.toFixed(2)} ${l.direction === "credit" ? "Cr" : "Dr"}`)].join("\n"),
+    });
+  }
+
+  const heldRows = () => sb.from("transactions").select("id", { count: "exact", head: true }).eq("user_id", uid).like("gmail_message_id", "stmt:%");
+  const before = await heldRows();
+  if (before.error) throw new Error(before.error.message);
   let written = 0;
   for (let i = 0; i < payload.length; i += 200) {
     const chunk = payload.slice(i, i + 200);
@@ -380,9 +434,9 @@ async function main() {
     if (error) throw new Error(`Write failed after ${written} rows: ${error.message}`);
     written += chunk.length;
   }
-  const { count, error: cErr } = await sb.from("transactions").select("id", { count: "exact", head: true }).eq("user_id", uid).like("gmail_message_id", "stmt:%");
+  const { count, error: cErr } = await heldRows();
   if (cErr) throw new Error(cErr.message);
-  console.log(`\nWrote ${written} rows. cardIQ now holds ${count} statement-sourced rows.`);
+  console.log(`\nAdded ${(count ?? 0) - (before.count ?? 0)} new rows. cardIQ now holds ${count} statement-sourced rows.`);
 
   if (!removalPlan || removalPlan.remove.length === 0) return;
   // The exclusion list must exist first, or reprocess would re-create every removed row.

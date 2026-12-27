@@ -47,7 +47,7 @@ export const SUBCATEGORIES: Record<KnownCategory, readonly string[]> = {
   "Healthcare":         ["Pharmacy", "Diagnostics", "Hospitals & Clinics"],
   "Education":          ["Online Courses"],
   "Pets":               ["Food & Supplies", "Vet & Grooming"],
-  "Financial":          ["Insurance", "Investments", "EMI", "CRED Payments"],
+  "Financial":          ["Insurance", "Investments", "EMI", "CRED Payments", "Bank Fees"],
   "Vouchers & Rewards": ["Gift Cards", "Reward Credits"],
   "Uncategorized":      [],
 };

@@ -5,7 +5,7 @@
  * names are fetched, so nothing is downloaded or marked as read.
  * Writes one JSON file per run to --out, outside the repo.
  *
- * Run:  npx tsx scripts/statements-inventory.ts --out <file.json>
+ * Run:  npx tsx scripts/statements-inventory.ts --out <file.json> [--newer 70d]
  */
 import { writeFileSync } from "fs";
 import { config } from "dotenv";
@@ -33,6 +33,9 @@ function attachmentNames(part: Part | undefined): string[] {
 async function main() {
   const outIdx = process.argv.indexOf("--out");
   if (outIdx < 0) throw new Error("Pass --out <file.json>");
+  const newerIdx = process.argv.indexOf("--newer");
+  const newer = newerIdx < 0 ? "" : ` newer_than:${process.argv[newerIdx + 1]}`;
+  if (newer && !/^ newer_than:\d+[dmy]$/.test(newer)) throw new Error("--newer needs a length such as 70d");
   // Same credential the live sync and import-hsbc-alerts.ts use.
   const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
   const { data: s, error } = await sb
@@ -51,7 +54,7 @@ async function main() {
   const rows = new Map<string, Record<string, unknown>>();
   try {
     for (const q of QUERIES) {
-      const uids = (await client.search({ gmailraw: q }, { uid: true })) || [];
+      const uids = (await client.search({ gmailraw: q + newer }, { uid: true })) || [];
       console.log(`${q}: ${uids.length}`);
       if (!uids.length) continue;
       for await (const m of client.fetch(uids, { uid: true, envelope: true, bodyStructure: true, internalDate: true }, { uid: true })) {

@@ -225,6 +225,11 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
   },
   {
     category: "Financial",
+    subcategory: "Bank Fees",
+    keywords: ["bank fees"],
+  },
+  {
+    category: "Financial",
     subcategory: "Insurance",
     keywords: ["insurance", "lic", "hdfc life", "icici pru", "sbi life"],
   },

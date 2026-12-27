@@ -150,9 +150,65 @@ export function merchantsAgree(stored: string | null, statementDescription: stri
     .some((tok) => tok.length >= 4 && !STOP.has(tok) && haystack.includes(tok));
 }
 
+/** The two stored rows are for the same money: the original currency where both have one, else rupees. */
+function sameMoney(a: DbTxn, b: DbTxn): boolean {
+  const currency = (t: DbTxn) => (t.original_currency ?? "INR").toUpperCase();
+  if (currency(a) !== currency(b)) return false;
+  return currency(a) !== "INR" && a.original_amount != null && b.original_amount != null
+    ? Math.abs(Number(a.original_amount) - Number(b.original_amount)) <= 0.005
+    : Math.abs(Number(a.amount_inr) - Number(b.amount_inr)) <= 0.005;
+}
+
+/**
+ * Holds the merchant gave back: a charge and an equal credit within a week. The
+ * pair already nets to zero, so the final bill that follows is new spend and must
+ * not be mistaken for the hold settling at another figure.
+ */
+export function releasedHolds(txns: DbTxn[], accountOf: AccountOf = sameNumber): Set<string> {
+  const released = new Set<string>();
+  const credits = txns.filter((t) => t.txn_type === "credit");
+  for (const hold of txns.filter((t) => t.txn_type === "debit")) {
+    const release = credits
+      .filter((c) => !released.has(c.id) && accountOf(c.card_last4) === accountOf(hold.card_last4) && sameMoney(hold, c))
+      .map((c) => ({ c, days: dayDiff(c.day, hold.day) }))
+      .filter(({ days }) => days >= 0 && days <= HOLD_RELEASE_DAYS)
+      .sort((a, b) => a.days - b.days)[0];
+    if (release) for (const id of [hold.id, release.c.id]) released.add(id);
+  }
+  return released;
+}
+
+/** The two or more lines that add up to exactly `target`, or null. Few candidates, so every mix is tried. */
+function linesAddingUpTo(lines: StmtLineRef[], amountOf: (l: StmtLineRef) => number, target: number): StmtLineRef[] | null {
+  const pool = lines.slice(0, 8);
+  for (let mask = 3; mask < 1 << pool.length; mask++) {
+    const pick = pool.filter((_, i) => mask & (1 << i));
+    if (pick.length > 1 && Math.abs(pick.reduce((s, l) => s + amountOf(l), 0) - target) <= 0.005) return pick;
+  }
+  return null;
+}
+
+/** The merchant alone: Axis prints "SHOP NAME,CITY" in one cell. */
+export const statementMerchant = (printed: string) => printed.split(",")[0].trim() || printed;
+
+/**
+ * How cardIQ already files this merchant, from its own alerts, nearest day first.
+ * A refund then sits under the same name and category as the purchase it cancels.
+ * Every distinctive word must appear, so "Best Western" never claims "BEST BUY".
+ */
+export function familiarMerchant<T extends { merchant: string | null; day: string }>(printed: string, day: string, stored: T[]): T | null {
+  const name = statementMerchant(printed).toLowerCase().replace(/[^a-z]/g, "");
+  return stored.filter((s) => {
+    const words = (s.merchant ?? "").toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 4 && !STOP.has(w));
+    return words.length > 0 && words.every((w) => name.includes(w));
+  }).sort((a, b) => Math.abs(dayDiff(a.day, day)) - Math.abs(dayDiff(b.day, day)))[0] ?? null;
+}
+
 export type SecondPass = {
   /** Same amount, posted 4–10 days from the alert. Already in cardIQ. */
   latePosted: Match[];
+  /** One alert the bank billed as several lines on one day (two airline tickets). Already in cardIQ. */
+  splitBilled: { lines: StmtLineRef[]; txn: DbTxn }[];
   /** Same merchant within 10 days, different amount: a hold or tip settled at another figure. */
   repriced: { line: StmtLineRef; txn: DbTxn }[];
   unmatchedLines: StmtLineRef[];
@@ -174,6 +230,7 @@ export function secondPass(
   const usedTxns = new Set<string>();
   const latePosted: Match[] = [];
   const repriced: SecondPass["repriced"] = [];
+  const splitBilled: SecondPass["splitBilled"] = [];
   const candidates = (line: StmtLineRef, window: number) =>
     txns
       .filter((t) => !usedTxns.has(t.id) && accountOf(t.card_last4) === accountOf(line.cardLast4) && t.txn_type === line.direction)
@@ -188,9 +245,28 @@ export function secondPass(
     usedTxns.add(hit.t.id);
     latePosted.push({ line, txn: hit.t, how: "exact" });
   }
+  // Before repricing, which would pair the alert with one part and leave the rest to be added again.
+  for (const txn of txns) {
+    if (usedTxns.has(txn.id)) continue;
+    const currency = (txn.original_currency ?? "INR").toUpperCase();
+    const target = currency === "INR" ? Number(txn.amount_inr) : Number(txn.original_amount ?? NaN);
+    const amountOf = (l: StmtLineRef) => (currency === "INR" ? l.amount : l.foreign?.currency === currency ? l.foreign.amount : NaN);
+    const parts = lines.filter((l) => !usedLines.has(l.key) && l.direction === txn.txn_type && accountOf(l.cardLast4) === accountOf(txn.card_last4) &&
+      Math.abs(dayDiff(l.date, txn.day)) <= LATE_WINDOW_DAYS && Number.isFinite(amountOf(l)) && merchantsAgree(merchantOf(txn.id), l.description));
+    for (const day of new Set(parts.map((l) => l.date))) {
+      const pick = linesAddingUpTo(parts.filter((l) => l.date === day), amountOf, target);
+      if (!pick) continue;
+      for (const l of pick) usedLines.add(l.key);
+      usedTxns.add(txn.id);
+      splitBilled.push({ lines: pick, txn });
+      break;
+    }
+  }
+  const released = releasedHolds(txns.filter((t) => !usedTxns.has(t.id)), accountOf);
   for (const line of lines) {
     if (usedLines.has(line.key)) continue;
     const hit = candidates(line, REPRICE_WINDOW_DAYS).find((c) => {
+      if (released.has(c.t.id)) return false;
       const ratio = Number(c.t.amount_inr) / line.amount;
       return ratio >= 0.5 && ratio <= 2 && merchantsAgree(merchantOf(c.t.id), line.description);
     });
@@ -201,6 +277,7 @@ export function secondPass(
   }
   return {
     latePosted,
+    splitBilled,
     repriced,
     unmatchedLines: lines.filter((l) => !usedLines.has(l.key)),
     unmatchedTxns: txns.filter((t) => !usedTxns.has(t.id)),
@@ -215,6 +292,52 @@ export function secondPass(
 export function statementLineKey(statementGmailId: string, line: StatementLine & { cardLast4: string }, occurrence: number): string {
   const basis = [line.cardLast4, line.date, line.direction, line.amount.toFixed(2), line.description, occurrence].join("|");
   return `stmt:${statementGmailId}:${createHash("sha256").update(basis).digest("hex").slice(0, 16)}`;
+}
+
+const FEE_MARK = ":fees:";
+
+/** Rows holding a month's bank fees, not a purchase, so they never pair with a statement line. */
+export const isBankFeeRow = (gmailMessageId: string) => gmailMessageId.startsWith("stmt:") && gmailMessageId.includes(FEE_MARK);
+
+/** Ids of new Axis statements whose lines aren't in cardIQ yet, for cards whose fees are already tracked. */
+export function statementsWaiting<T extends { id: string; ending: string; receivedAt: string | null }>(
+  mails: T[], statementRows: { card_last4: string; gmail_message_id: string }[], now: Date, withinDays = 60,
+): T[] {
+  const tracked = new Set(statementRows.filter((r) => isBankFeeRow(r.gmail_message_id)).map((r) => r.card_last4.slice(-2)));
+  const added = new Set(statementRows.map((r) => r.gmail_message_id.split(":")[1]));
+  return mails.filter((m) => {
+    const age = m.receivedAt ? now.getTime() - Date.parse(m.receivedAt) : NaN;
+    return tracked.has(m.ending) && !added.has(m.id) && age >= 0 && age <= withinDays * 86400000;
+  });
+}
+
+export type BankFeeRow = { key: string; cardLast4: string; day: string; amount: number; direction: "debit" | "credit"; items: StatementLine[] };
+
+/**
+ * One row per card and calendar month for the bank's own charges: foreign-currency
+ * and rent fees, markup and their GST, less any the bank reversed. A trip abroad
+ * prints over a hundred of these, which would bury the real purchases. Dated on the
+ * month's last fee, so it stays inside the statement that billed it.
+ */
+export function bankFeeRows(statementGmailId: string, lines: (StatementLine & { cardLast4: string })[]): BankFeeRow[] {
+  const groups = new Map<string, (StatementLine & { cardLast4: string })[]>();
+  for (const l of lines) {
+    if (l.kind !== "fee" && l.kind !== "fee_reversal") continue;
+    const k = `${l.cardLast4}:${l.date.slice(0, 7)}`;
+    groups.set(k, [...(groups.get(k) ?? []), l]);
+  }
+  return [...groups].flatMap(([k, items]) => {
+    const paise = items.reduce((s, l) => s + Math.round(l.amount * 100) * (l.direction === "credit" ? -1 : 1), 0);
+    if (paise === 0) return [];
+    return [{
+      key: `stmt:${statementGmailId}${FEE_MARK}${k}`,
+      cardLast4: items[0].cardLast4,
+      day: items.map((l) => l.date).sort().pop()!,
+      amount: Math.abs(paise) / 100,
+      direction: paise > 0 ? ("debit" as const) : ("credit" as const),
+      items,
+    }];
+  });
 }
 
 /**

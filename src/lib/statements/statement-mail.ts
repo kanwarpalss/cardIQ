@@ -18,7 +18,7 @@ async function read(user: string, pass: string): Promise<StatementMail[]> {
         timer = setTimeout(() => reject(new Error("Gmail took too long to answer.")), LIMIT_MS);
       }),
     ]);
-    return headers.map(({ from, subject, receivedAt, files }) => ({ from, subject, sentAt: receivedAt, files }));
+    return headers.map(({ id, from, subject, receivedAt, files }) => ({ id, from, subject, sentAt: receivedAt, files }));
   } finally {
     clearTimeout(timer);
     // A stalled connection must not hold up the answer.

@@ -22,6 +22,9 @@ import {
 } from "../parsers/format-watch";
 import { archivedWatchSource, MAILBOX_WINDOW_DAYS, runMailboxWatch } from "./mailbox-watch";
 import { pickMailSource } from "./mail-source";
+import { axisStatement } from "../statements/email-dates";
+import { statementsWaiting } from "../statements/reconcile";
+import { statementMails } from "../statements/statement-mail";
 
 const PAGE = 1000;
 const DAY_MS = 86400 * 1000;
@@ -31,9 +34,10 @@ const DAY_MS = 86400 * 1000;
  *   unlisted_sender mentions a card, from a sender the sync never searches
  *   quiet_card      a regularly used card has stopped showing charges
  *   no_card         a stored transaction has no card number, so no tab shows it
+ *   statement_ready a new Axis statement's fees and refunds aren't added yet
  *   check_failed    part of this check couldn't run, so silence proves nothing
  */
-export type WatchKind = "unparsed" | "unlisted_sender" | "quiet_card" | "no_card" | "check_failed";
+export type WatchKind = "unparsed" | "unlisted_sender" | "quiet_card" | "no_card" | "statement_ready" | "check_failed";
 
 export type WatchCandidate = {
   /** Stable across runs, so an answered finding never comes back. */
@@ -156,6 +160,25 @@ export async function runChargeWatch(sb: SupabaseClient, windowDays = MAILBOX_WI
     checkFailed("mailbox", (e as Error).message);
   }
 
+  // ── Axis statements whose fees and refunds aren't in yet ──────────────────
+  // Axis sends no alert for either, so only its locked monthly PDF has them.
+  try {
+    const { data, error } = await sb.from("transactions").select("card_last4, gmail_message_id")
+      .eq("user_id", uid).like("gmail_message_id", "stmt:%").gte("txn_at", new Date(Date.now() - 180 * DAY_MS).toISOString());
+    if (error) throw new Error(error.message);
+    if (data?.length && settings.gmail_user && settings.gmail_app_password_encrypted) {
+      const mails = (await statementMails(settings.gmail_user, decrypt(settings.gmail_app_password_encrypted))).flatMap((m) => {
+        const named = axisStatement(m);
+        return named && m.id ? [{ id: m.id, receivedAt: m.sentAt, from: m.from, ...named }] : [];
+      });
+      for (const m of statementsWaiting(mails, data, new Date())) {
+        candidates.push({ key: `statement:${m.id}`, kind: "statement_ready", date: m.receivedAt?.slice(0, 10) ?? null, sender: m.from, subject: m.month, matched_last4: m.ending, snippet: "" });
+      }
+    }
+  } catch (e) {
+    checkFailed("Axis statements", (e as Error).message);
+  }
+
   // ── Cards that went quiet ─────────────────────────────────────────────────
   const quietTxns: QuietCardTxn[] = [];
   const since = new Date(Date.now() - QUIET_LOOKBACK_DAYS * DAY_MS).toISOString();
@@ -220,6 +243,7 @@ const PLAIN: Record<Exclude<WatchKind, "check_failed">, (c: WatchCandidate) => s
   unparsed: (c) => `Bank email on ${c.date ?? "an unknown date"} about card ${c.matched_last4} never became a charge: “${c.subject.trim()}”`,
   unlisted_sender: (c) => `Card email from an address cardIQ doesn't read (${c.sender}), ${c.date ?? "undated"}: “${c.subject.trim()}”`,
   quiet_card: (c) => `${c.subject}. ${c.snippet} Is that right, or did its emails stop?`,
+  statement_ready: (c) => `Your ${c.subject} Axis statement (card ending ${c.matched_last4}) is in. To add its fees and refunds, run “npm run statements” in the cardIQ folder and type the two answers it asks for.`,
   no_card: (c) => `A saved charge has no card number, so no tab shows it: ${c.snippet} on ${c.date}`,
 };
 
