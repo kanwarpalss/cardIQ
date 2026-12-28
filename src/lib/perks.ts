@@ -46,6 +46,12 @@ export type LoyaltyRow = {
   /** "parsed" when the daily job read the balance from the program's email
    *  (src/lib/balances/sync-loyalty.ts); updated_at is then that email's date. */
   source?: "manual" | "parsed";
+  /** Whose account it is. Missing or null = his own. */
+  owner?: string | null;
+  /** The day points_expire_on was known to be right (migration 030). */
+  expiry_as_of?: string | null;
+  /** cardIQ worked the date out from the programme's rule (rewards/activity.ts). */
+  expiry_worked_out?: boolean;
 };
 
 // ── Reward balances ──────────────────────────────────────────────────────────

@@ -248,7 +248,7 @@ export default function OverviewTab({
                     <div className="min-w-0">
                       <div className="text-sm text-mist/85 truncate">
                         <span className="mr-1.5">{l.program_type === "airline" ? "✈" : l.program_type === "hotel" ? "⌂" : "◆"}</span>
-                        {l.program_name}
+                        {l.owner ? `${l.owner}’s ${l.program_name}` : l.program_name}
                       </div>
                       {l.points_balance !== null && (
                         <div className="text-xs text-mist/50 tabular-nums">{fmtNum(Number(l.points_balance))} pts</div>

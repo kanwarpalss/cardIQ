@@ -38,6 +38,14 @@ describe("one programme's sheet", () => {
     expect(text(render("krisflyer"))).toContain("You haven’t added an account. Add it");
   });
   it("says so when no card gets there", () => expect(text(render("virgin"))).toContain("None of your cards move points here."));
+  it("gives the family's balances, and the sharing and booking rules", () => {
+    const t = text(render("krisflyer", { accounts: [account(60000), { ...account(20000), id: "b", owner: "Asha" }], family: [{ owner: "Asha", held: { krisflyer: 20000 }, next: { krisflyer: { on: "2028-02-29", amount: null } } }] }));
+    expect(t).toContain("You have 60,000 miles");
+    expect(t).toContain("Asha’s show an expiry of 29 Feb 2028.");
+    expect(t).toMatch(/Asha has 20,000 miles/);
+    expect(t).toMatch(/Family .*nominee/);
+    expect(text(render("marriott"))).toContain("Free between two members: at least 1,000 at a time");
+  });
   it("Qatar shows its one bridge, from British Airways", () => {
     const t = text(render("qatar_avios"));
     expect(t).toContain("British Airways Avios");

@@ -1,3 +1,4 @@
+import { workedOutExpiry } from "./activity";
 import { matchProgram } from "../transfer-partners/math";
 import type { LoyaltyRow } from "../perks";
 import { ageHours, expiryDays, validDay, istDay } from "./dates";
@@ -23,21 +24,37 @@ export function selectBalanceReadings(readings: RewardReading[]): RewardReading[
   });
 }
 
-export function planLoyaltyFields(reading: RewardReading, rows: LoyaltyRow[]): {
-  id: string | null; fields: Record<string, string | number | null>; reason?: string;
+/** What the mailbox says about his own account. The emails are his, so a
+ *  family member's account in the same programme is never touched. `history` is
+ *  every reading kept so far: it can prove the points last longer. */
+export function planLoyaltyFields(reading: RewardReading, rows: LoyaltyRow[], history: RewardReading[] = []): {
+  id: string | null; fields: Record<string, string | number | boolean | null>; reason?: string;
 } {
-  const matches = rows.filter((r) => matchProgram(r.program_name) === reading.program);
+  const matches = rows.filter((r) => !r.owner && matchProgram(r.program_name) === reading.program);
   if (matches.length > 1) return { id: null, fields: {}, reason: "Multiple saved accounts match this programme; identity needs review" };
   const row = matches[0];
   // A date-only reading cannot establish that it is later than a same-day manual edit.
   const accepts = (day: string) => !row || row.updated_at.slice(0, 10) < day || row.source === "parsed" && row.updated_at.slice(0, 10) === day;
   const balanceAllowed = accepts(reading.as_of);
-  const fields: Record<string, string | number | null> = {};
+  const fields: Record<string, string | number | boolean | null> = {};
   if (balanceAllowed && reading.balance != null && (!row || Number(row.points_balance) !== reading.balance || row.updated_at.slice(0, 10) < reading.as_of)) {
     fields.points_balance = reading.balance;
   }
   if (reading.tier && accepts(reading.tier_as_of ?? reading.as_of) && reading.tier !== row?.tier) fields.tier = reading.tier;
-  if (balanceAllowed && reading.expires_on && reading.expires_on !== row?.points_expire_on) fields.points_expire_on = reading.expires_on;
+  if (balanceAllowed && reading.expires_on && (reading.expires_on !== row?.points_expire_on || row.expiry_worked_out)) {
+    fields.points_expire_on = reading.expires_on;
+    fields.expiry_as_of = reading.as_of;
+    fields.expiry_worked_out = false;
+  }
+  // Only a later proof can move a date someone stated, and only forward.
+  const proved = Number(fields.points_balance ?? row?.points_balance ?? 0) > 0 ? workedOutExpiry(reading.program, history) : null;
+  const stated = (fields.points_expire_on ?? row?.points_expire_on ?? "") as string;
+  const statedOn = (fields.expiry_as_of ?? row?.expiry_as_of ?? "") as string;
+  if (proved && proved.on > stated && proved.seen > statedOn) {
+    fields.points_expire_on = proved.on;
+    fields.expiry_as_of = proved.seen;
+    fields.expiry_worked_out = true;
+  }
   if (Object.hasOwn(fields, "points_balance") || !row && Object.keys(fields).length) {
     if (!row && reading.balance == null) fields.points_balance = null;
     fields.source = "parsed";
@@ -77,33 +94,36 @@ export function buildRewardAlerts(state: RewardsState, loyalty: LoyaltyRow[], vo
   };
   for (const row of loyalty) {
     const key = matchProgram(row.program_name);
-    const candidates = newestReadings(state.readings.filter((r) => r.program === key));
+    const name = row.owner ? `${row.program_name} (${row.owner})` : row.program_name;
+    const candidates = row.owner ? [] : newestReadings(state.readings.filter((r) => r.program === key));
     const all = row.source === "parsed" ? candidates : candidates.filter((r) => r.as_of > row.updated_at.slice(0, 10));
     const balance = all.find((r) => r.balance != null);
     const explicit = all.find((r) => r.expires_on);
-    if (explicit?.expires_on && Number(balance?.balance ?? row.points_balance ?? 0) > 0) {
+    // A date typed, stated or proved after that notice has already answered it.
+    const answered = !!explicit?.expires_on && !!row.points_expire_on && row.points_expire_on > explicit.expires_on && (row.expiry_as_of ?? "") > explicit.as_of;
+    if (explicit?.expires_on && !answered && Number(balance?.balance ?? row.points_balance ?? 0) > 0) {
       const newerWithoutExpiry = balance && balance.source.at > explicit.source.at && !balance.expires_on;
-      addExpiry(`points:${row.id}:${explicit.expires_on}`, `${row.program_name}: expiry ${explicit.expires_on}`,
+      addExpiry(`points:${row.id}:${explicit.expires_on}`, `${name}: expiry ${explicit.expires_on}`,
         newerWithoutExpiry
           ? `Earlier expiry notice remains unresolved. Latest reported balance: ${num(balance.balance!)} as of ${balance.as_of}; a later balance alone does not prove an extension.`
           : `${explicit.balance == null ? "Points" : num(explicit.balance) + " points"} reported by the programme as of ${explicit.as_of}.`,
         explicit.expires_on, explicit.source.url);
     }
     if (row.points_expire_on && row.points_expire_on !== explicit?.expires_on && Number(row.points_balance ?? 0) > 0) {
-      addExpiry(`saved-points:${row.id}:${row.points_expire_on}`, `${row.program_name}: recorded expiry ${row.points_expire_on}`,
-        "Saved expiry remains unresolved. This may refer to part of the balance; a balance-only update does not clear it.", row.points_expire_on);
+      addExpiry(`saved-points:${row.id}:${row.points_expire_on}`, `${name}: recorded expiry ${row.points_expire_on}`,
+        row.expiry_worked_out ? "Worked out from the programme's rule and your emails, so the real date can be a little later." : "Saved expiry remains unresolved. This may refer to part of the balance; a balance-only update does not clear it.", row.points_expire_on);
     }
     const batches = new Map<string, { amount: number; reading: RewardReading }>();
     for (const r of [...all].reverse()) for (const b of r.batches ?? []) batches.set(b.on, { amount: b.amount, reading: r });
     for (const [on, b] of batches) if (b.amount > 0) {
-      addExpiry(`batch:${row.id}:${on}`, `${row.program_name}: ${num(b.amount)} miles expire ${on}`,
+      addExpiry(`batch:${row.id}:${on}`, `${name}: ${num(b.amount)} miles expire ${on}`,
         `This expiry batch was stated as of ${b.reading.as_of}; it is not the whole balance. KrisFlyer deadlines are 23:59 Singapore time (21:29 IST).`, on, b.reading.source.url);
     }
-    if (row.tier_expires_on) addExpiry(`tier:${row.id}:${row.tier_expires_on}`, `${row.program_name}: ${row.tier ?? "tier"} renewal`,
+    if (row.tier_expires_on) addExpiry(`tier:${row.id}:${row.tier_expires_on}`, `${name}: ${row.tier ?? "tier"} renewal`,
       "Recorded tier deadline; redeemable points and tier status have separate rules.", row.tier_expires_on);
     const balanceDay = balance?.as_of ?? (row.points_balance == null ? null : row.updated_at.slice(0, 10));
     const age = balanceDay ? ageHours(`${balanceDay}T00:00:00Z`, now) : null;
-    if (age == null || age > 35 * 24) out.push({ id: `stale:${row.id}`, severity: "warning", title: `${row.program_name}: ${balanceDay ? "balance needs a fresher source" : "balance unknown"}`,
+    if (age == null || age > 35 * 24) out.push({ id: `stale:${row.id}`, severity: "warning", title: `${name}: ${balanceDay ? "balance needs a fresher source" : "balance unknown"}`,
       detail: `Latest balance evidence: ${balanceDay ?? "unknown"}. A successful daily check does not make this snapshot current.`, url: balance?.source.url });
   }
   for (const v of vouchers) {

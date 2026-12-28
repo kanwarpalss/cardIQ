@@ -175,12 +175,12 @@
 .pts .no button { display: inline; min-height: 0; color: inherit; text-decoration: underline; text-decoration-color: var(--pts-line2); text-underline-offset: 3px; }
 
 /* my points */
-.pts .acct { grid-template-columns: minmax(0,1.2fr) 196px 158px 104px minmax(0,1.05fr) 56px; padding-block: 12px; }
+.pts .acct { grid-template-columns: minmax(0,1fr) 180px 140px minmax(0,1.25fr) 48px; padding-block: 12px; }
 .pts .row.acct { min-height: 58px; }
 .pts .hd.acct { padding-block: 11px; }
-.pts .acct .src { padding-left: 16px; }
+.pts .acct .up { padding-left: 14px; }
 .pts .acct .nm { display: flex; align-items: center; gap: 12px; }
-.pts .acct .nm small { display: block; color: var(--pts-soft); font-size: 13px; font-weight: 400; }
+.pts .acct small { display: block; color: var(--pts-soft); font-size: 13px; font-weight: 400; }
 .pts .acct .bal { display: block; width: 100%; font-size: 17px; font-weight: 600; text-align: right; }
 .pts .acct .bal:hover { text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--pts-line2); }
 .pts .sec { padding: 20px 24px 9px; border-top: 1px solid var(--pts-line); }
@@ -261,8 +261,8 @@
 }
 @media (max-width: 1023px) and (min-width: 761px) {
   .pts .map { grid-template-columns: 210px 56px minmax(0,1fr); }
-  .pts .acct { grid-template-columns: minmax(0,1.2fr) 180px 100px minmax(0,1fr) 56px; gap: 14px; }
-  .pts .acct .src { display: none; }
+  .pts .acct { grid-template-columns: minmax(0,1.1fr) 176px 132px minmax(0,1fr) 48px; gap: 14px; }
+  .pts .acct .up { padding-left: 4px; }
   .pts .best .t { grid-template-columns: 1fr; gap: 22px; }
   .pts .fig { justify-content: start; }
   .pts .fig div:first-child { padding-left: 0; border: 0; }

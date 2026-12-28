@@ -24,6 +24,7 @@ describe("how accounts are listed", () => {
   });
   it("says where each balance really comes from", () => {
     expect([accountSource("krisflyer"), accountSource("jal"), accountSource(null)]).toEqual(["Email", "You type it", "You type it"]);
+    expect(accountSource("krisflyer", "Asha")).toBe("You type it"); // the mailbox is his
     expect(cardSource(card())).toBe("Email, statement");
     expect(cardSource(card({ owner: "Papa" }))).toBe("Monthly statement");
     expect(cardSource(card({ product_key: "hdfc_infinia" }))).toBe("Monthly statement");
@@ -58,6 +59,17 @@ describe("what an edit saves", () => {
     expect(save({ balance: "" }).points_balance).toBeNull();
     expect(save({ balance: "0" }).points_balance).toBe(0);
   });
+  it("remembers the day a typed expiry was right, and leaves an untouched one alone", () => {
+    expect(save({ points_expire_on: "2027-06-30" })).toMatchObject({ expiry_as_of: "2026-12-28", expiry_worked_out: false });
+    expect(save({ points_expire_on: "" })).toMatchObject({ points_expire_on: null, expiry_as_of: null });
+    expect(save({ balance: "61,000" })).not.toHaveProperty("expiry_as_of");
+    expect(save({ balance: "61,000" })).not.toHaveProperty("expiry_worked_out");
+  });
+  it("saves whose account it is, and his own as nobody else's", () => {
+    expect(save({ owner: "Asha" }).owner).toBe("Asha");
+    expect(save({}).owner).toBeNull();
+    expect(save({ owner: "" }, account({ owner: "Asha" })).owner).toBeNull();
+  });
   it("a new account needs only its programme", () => {
     expect(save({ program_name: "JAL Mileage Bank" }, null)).toMatchObject({ program_name: "JAL Mileage Bank", points_balance: null, source: "manual" });
     expect(accountSave(EMPTY_ACCOUNT, null, NOW)).toEqual({ ok: false, error: "Choose a programme." });
@@ -78,6 +90,10 @@ describe("needs you", () => {
     // The saved date may cover part of the balance, so the full 60,000 is never claimed.
     const [unsure] = list({ expiring: [item({})] });
     expect(unsure.text).toBe("Some or all of your miles may expire on 10 Jan 2027.");
+  });
+  it("never quotes his own email's figure for a family member's account", () => {
+    const [need] = list({ expiring: [item({ label: "Asha’s KrisFlyer" })], loyalty: [account({ owner: "Asha" })], next: { krisflyer: { on: "2027-01-10", amount: 2300 } } });
+    expect(need).toMatchObject({ who: "Asha’s KrisFlyer", text: "Some or all of the miles may expire on 10 Jan 2027." });
   });
   it("reads right on the day, the day before and after it has passed", () => {
     expect(list({ expiring: [item({ days: 0 })] })[0].text).toBe("Some or all of your miles may expire today.");
@@ -124,6 +140,7 @@ describe("dates and notes", () => {
     expect(expiryText({ on: "2027-05-31", amount: 2300 }, NOW)).toEqual({ text: "2,300 on 31 May 2027", alone: "Expires 2,300 on 31 May 2027", urgent: false });
     expect(expiryText({ on: "2026-12-28", amount: null }, NOW)).toEqual({ text: "Today, 28 Dec 2026", alone: "Expires today, 28 Dec 2026", urgent: true });
     expect(expiryText({ on: "2027-01-10", amount: null }, NOW).alone).toBe("Expires 10 Jan 2027");
+    expect(expiryText({ on: "2028-08-31", amount: null, about: true }, NOW)).toEqual({ text: "About 31 Aug 2028", alone: "Expires about 31 Aug 2028", urgent: false });
     expect(expiryText({ on: "2026-12-01", amount: 5 }, NOW)).toEqual({ text: "Expired 1 Dec 2026", alone: "Expired 1 Dec 2026", urgent: true });
   });
   it("adds the year only when it isn't this one", () => {

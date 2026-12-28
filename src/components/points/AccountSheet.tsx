@@ -5,14 +5,18 @@
 
 import { useState } from "react";
 import { EMPTY_ACCOUNT, KIND_LABEL, type AccountForm, type AccountKind } from "@/lib/points/accounts";
+import type { LoyaltyRow } from "@/lib/perks";
+import { partnerAccounts } from "@/lib/transfer-partners/partner-holdings";
 import { PROGRAMS, type ProgramKey } from "@/lib/transfer-partners/programs";
 import { saveAccount } from "./saves";
 import { ProgramOptions, Sheet } from "./ui";
 
 const OTHER = "other";
 
-export default function AccountSheet({ held, first, onClose, onSaved, onCards }: {
-  held: Set<ProgramKey>;
+export default function AccountSheet({ loyalty, family, first, onClose, onSaved, onCards }: {
+  loyalty: LoyaltyRow[];
+  /** Names from his family's cards and accounts. Empty = just him. */
+  family: string[];
   /** Chosen already when he came from that programme's own sheet. */
   first: ProgramKey | null;
   onClose: () => void;
@@ -25,6 +29,9 @@ export default function AccountSheet({ held, first, onClose, onSaved, onCards }:
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof AccountForm) => (e: { target: { value: string } }) => { setF((old) => ({ ...old, [k]: e.target.value })); setError(null); };
 
+  // Each person can have one of each, so only that person's own are left out.
+  const heldBy = (who: string) => new Set(partnerAccounts(loyalty.filter((l) => (l.owner ?? "") === who)).keys());
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const known = program && program !== OTHER ? PROGRAMS[program as ProgramKey] : null;
@@ -35,17 +42,24 @@ export default function AccountSheet({ held, first, onClose, onSaved, onCards }:
     setBusy(false);
     if (failed) return setError(failed);
     onClose();
-    await onSaved(`${form.program_name.trim()} added.`);
+    await onSaved(`${form.owner ? `${form.owner}’s ` : ""}${form.program_name.trim()} added.`);
   };
 
   return (
     <Sheet label="Add account" onClose={onClose}>
       <h2 className="top">Add account</h2>
       <form className="form" onSubmit={submit}>
+        {family.length > 0 && <label className="f">Whose account<select value={f.owner} onChange={(e) => {
+          if (heldBy(e.target.value).has(program as ProgramKey)) setProgram("");
+          set("owner")(e);
+        }}>
+          <option value="">Yours</option>
+          {family.map((n) => <option key={n} value={n}>{n}</option>)}
+        </select></label>}
         <label className="f">Airline or hotel
           <select autoFocus value={program} onChange={(e) => { setProgram(e.target.value); setError(null); }}>
             <option value="">Choose one</option>
-            <ProgramOptions without={held} />
+            <ProgramOptions without={heldBy(f.owner)} />
             <option value={OTHER}>Something else</option>
           </select></label>
         {program === OTHER && <div className="two">

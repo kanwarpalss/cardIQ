@@ -2,7 +2,7 @@
 // need: one row per card, one wallet to plan trips from. Pure: no screen, no
 // network. A balance nobody saved stays null here, never zero.
 
-import { programSources, type Source, type Wallet } from "@/lib/award-prices/plan";
+import { programSources, type Member, type Person, type Source, type Wallet } from "@/lib/award-prices/plan";
 import { CARD_REGISTRY } from "@/lib/cards/registry";
 import { latestBalanceByCard, type LoyaltyRow } from "@/lib/perks";
 import type { RedemptionsData } from "@/lib/redemptions-data";
@@ -32,8 +32,8 @@ export type PointsCard = {
 const NOT_A_PERSON = /\b(card|credit|bank|main|primary|old|new|personal|joint|mine|my|self|metal|premier|private|travel|burgundy|magnus|infinia|swiggy|emeralde|travelone|platinum|visa|mastercard|amex|rupay|diners)\b|\d/i;
 
 /** Whose card it is, from its nickname ("Magnus Burgundy - Papa", "Papa’s
- *  Magnus"). Someone else's points can't pay for his transfers, so those cards
- *  are shown but kept out of every plan. */
+ *  Magnus"). He uses his family's cards too, so plans count them, but a bank
+ *  only ever sends points to that person's own airline or hotel account. */
 export function ownerOf(nickname: string | null): string | null {
   const text = nickname?.normalize("NFC").trim() ?? "";
   const name = /^([\p{L}][\p{L} .]{0,24}?)['’]s\b/u.exec(text)?.[1]
@@ -65,16 +65,34 @@ export function pointsCards(data: Pick<RedemptionsData, "cards" | "rewards">, no
 export const cashbackCards = (data: Pick<RedemptionsData, "cards">) =>
   [...new Set(data.cards.filter((c) => transferSpecFor(c.product_key)?.none_reason).map((c) => c.product_key))].map(cardShort);
 
-export const cardFullName = (c: Pick<PointsCard, "name" | "owner">) => (c.owner ? `${c.name}, ${c.owner}` : c.name);
+/** "Magnus", "Asha’s HSBC Premier". */
+export const cardFullName = (c: Pick<PointsCard, "name" | "owner">) => (c.owner ? `${c.owner}’s ${c.name}` : c.name);
 
-export type Batch = { on: string; amount: number | null };
-export type PlanWallet = Wallet & {
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Everyone else whose cards or accounts are saved, each spelled one way. */
+export function familyNames(cards: Pick<PointsCard, "owner">[], loyalty: Pick<LoyaltyRow, "owner">[]): string[] {
+  const out: string[] = [];
+  for (const { owner } of [...cards, ...loyalty]) {
+    if (owner?.trim() && !out.some((n) => same(n, owner))) out.push(owner.trim());
+  }
+  return out;
+}
+const belongsTo = (who: Person) => (x: { owner?: string | null }) => (who == null ? !x.owner?.trim() : !!x.owner && same(x.owner, who));
+
+/** `about`: cardIQ worked the date out, so the real one can be a little later. */
+export type Batch = { on: string; amount: number | null; about?: boolean };
+type Next = Partial<Record<ProgramKey, Batch>>;
+export type PlanWallet = Omit<Wallet, "family"> & {
   /** The next points to expire in each programme, with how many when stated. */
-  next: Partial<Record<ProgramKey, Batch>>;
+  next: Next;
+  family: (Member & { next: Next })[];
 };
+export const nextOf = (w: PlanWallet, who: Person, program: ProgramKey): Batch | undefined =>
+  (who == null ? w : w.family.find((f) => f.owner === who))?.next[program];
 
-/** The account a programme's plans use. Two accounts in one programme can't
- *  pool their miles, so it is the fuller one, never the sum. */
+/** The account a programme's plans use. One person's two accounts in one
+ *  programme can't pool their miles, so it is the fuller one, never the sum. */
 export function mainAccount(rows: LoyaltyRow[]): LoyaltyRow {
   return [...rows].sort((a, b) => (balanceOf(b) ?? -1) - (balanceOf(a) ?? -1))[0];
 }
@@ -82,37 +100,50 @@ export function mainAccount(rows: LoyaltyRow[]): LoyaltyRow {
 /** What expires next on one account: the email's own breakdown when there is
  *  one, else the date saved on the account. A date typed after that email wins. */
 export function nextExpiry(program: ProgramKey, row: LoyaltyRow, expiries: PartnerExpiry[], today: string): Batch | null {
-  const mail = expiries.find((e) => e.program === program);
-  const typedLater = !!mail && row.source === "manual" && !!row.points_expire_on && istDay(new Date(row.updated_at)) > mail.asOf
-    && !mail.batches.some((b) => b.on === row.points_expire_on);
-  const batch = typedLater ? undefined : mail?.batches.find((b) => b.on >= today);
+  // The emails are his own, so they say nothing about a family member's account.
+  const mail = row.owner ? undefined : expiries.find((e) => e.program === program);
+  // The saved date wins when it was known to be right after that email.
+  const known = row.expiry_as_of ?? (row.source === "manual" ? istDay(new Date(row.updated_at)) : "");
+  const savedLater = !!mail && !!row.points_expire_on && known > mail.asOf && !mail.batches.some((b) => b.on === row.points_expire_on);
+  const batch = savedLater ? undefined : mail?.batches.find((b) => b.on >= today);
   if (batch) return batch;
-  return row.points_expire_on ? { on: row.points_expire_on, amount: null } : null;
+  return row.points_expire_on ? { on: row.points_expire_on, amount: null, ...(row.expiry_worked_out ? { about: true } : {}) } : null;
 }
 
-const asSource = (c: PointsCard, spec: TransferSpec): Source => ({ id: c.id, name: c.name, unit: c.unit, balance: c.balance, spec });
+const asSource = (c: PointsCard, spec: TransferSpec, family: string[]): Source => ({
+  id: c.id, name: cardFullName(c), unit: c.unit, balance: c.balance, spec,
+  ...(c.owner ? { owner: family.find((n) => same(n, c.owner!)) } : {}),
+});
 
-export function planWallet(data: Pick<RedemptionsData, "loyalty">, cards: PointsCard[], expiries: PartnerExpiry[], now: Date): PlanWallet {
-  const today = istDay(now);
-  const held: Wallet["held"] = {}, expires: NonNullable<Wallet["expires"]> = {}, next: PlanWallet["next"] = {};
+/** One person's airline and hotel accounts, as plans use them. */
+function heldIn(rows: LoyaltyRow[], expiries: PartnerExpiry[], today: string) {
+  const held: Wallet["held"] = {}, expires: NonNullable<Wallet["expires"]> = {}, next: Next = {};
   let hiltonStatus = false;
-  for (const [program, rows] of partnerAccounts(data.loyalty)) {
-    const row = mainAccount(rows);
+  for (const [program, accounts] of partnerAccounts(rows)) {
+    const row = mainAccount(accounts);
     const balance = balanceOf(row);
     if (balance != null) held[program] = balance;
     const soon = nextExpiry(program, row, expiries, today);
     if (soon && soon.on >= today) { expires[program] = soon.on; next[program] = soon; }
     if (program === "hilton") hiltonStatus = /silver|gold|diamond/i.test(row.tier ?? "");
   }
-  const mine = cards.filter((c) => !c.owner && c.spec?.partners.length);
-  const partners = programSources(held);
+  return { held, expires, next, hiltonStatus };
+}
+
+export function planWallet(data: Pick<RedemptionsData, "loyalty">, cards: PointsCard[], expiries: PartnerExpiry[], now: Date): PlanWallet {
+  const today = istDay(now);
+  // His own cards first, so a tie always spends his points.
+  const earning = cards.filter((c) => c.spec?.partners.length).sort((a, b) => Number(!!a.owner) - Number(!!b.owner));
+  const names = familyNames(earning, data.loyalty);
+  const own = heldIn(data.loyalty.filter(belongsTo(null)), expiries, today);
+  const family = names.map((owner) => ({ owner, ...heldIn(data.loyalty.filter(belongsTo(owner)), [], today) }));
+  const partners = [...programSources(own.held, null, family.length > 0), ...family.flatMap((f) => programSources(f.held, f.owner))];
   const wallet: PlanWallet = {
-    held, expires, next, hiltonStatus,
-    sources: [...mine.map((c) => asSource(c, c.spec!)), ...partners],
+    ...own, family, sources: [...earning.map((c) => asSource(c, c.spec!, names)), ...partners],
   };
-  if (ratesChangeAhead(now) && mine.some((c) => c.product_key === "axis_magnus_burgundy")) {
+  if (ratesChangeAhead(now) && earning.some((c) => c.product_key === "axis_magnus_burgundy")) {
     const then = new Date(AXIS_TRANSFER_CUTOVER);
-    wallet.later = [...mine.map((c) => asSource(c, transferSpecFor(c.product_key, then)!)), ...partners];
+    wallet.later = [...earning.map((c) => asSource(c, transferSpecFor(c.product_key, then)!, names)), ...partners];
   }
   return wallet;
 }

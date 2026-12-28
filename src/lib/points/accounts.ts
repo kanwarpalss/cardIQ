@@ -5,7 +5,7 @@ import { statementHasPoints } from "@/lib/balances/statement-unlock";
 import { daysUntil, fmtDate, fmtNum } from "@/lib/format";
 import type { LoyaltyRow } from "@/lib/perks";
 import type { ExpiringItem } from "@/lib/redemptions";
-import { validDay } from "@/lib/rewards/dates";
+import { istDay, validDay } from "@/lib/rewards/dates";
 import { REWARD_PROGRAM_SENDERS } from "@/lib/rewards/readers";
 import { matchProgram } from "@/lib/transfer-partners/math";
 import { balanceOf } from "@/lib/transfer-partners/partner-holdings";
@@ -32,7 +32,8 @@ export function accountGroups(rows: LoyaltyRow[]): { kind: AccountKind; accounts
 
 const BY_EMAIL = new Set<string>(REWARD_PROGRAM_SENDERS.map((s) => s.key));
 
-export const accountSource = (program: ProgramKey | null) => (program && BY_EMAIL.has(program) ? "Email" : "You type it");
+/** The mailbox is his, so a family member's account is always typed. */
+export const accountSource = (program: ProgramKey | null, owner?: string | null) => (program && !owner && BY_EMAIL.has(program) ? "Email" : "You type it");
 export function cardSource(card: Pick<PointsCard, "product_key" | "owner">): string {
   if (!statementHasPoints(card.product_key)) return "You type it";
   return card.product_key.startsWith("axis_") && !card.owner ? "Email, statement" : "Monthly statement";
@@ -54,9 +55,11 @@ export function parseBalance(text: string): Typed<number | null> {
 export type AccountForm = {
   program_name: string; program_type: AccountKind; balance: string; points_expire_on: string;
   tier: string; tier_expires_on: string; member_id: string; linked_card: string; notes: string;
+  /** A family member's name, or empty for his own. */
+  owner: string;
 };
 export const EMPTY_ACCOUNT: AccountForm = {
-  program_name: "", program_type: "airline", balance: "", points_expire_on: "", tier: "", tier_expires_on: "", member_id: "", linked_card: "", notes: "",
+  program_name: "", program_type: "airline", balance: "", points_expire_on: "", tier: "", tier_expires_on: "", member_id: "", linked_card: "", notes: "", owner: "",
 };
 
 export const formOf = (row: LoyaltyRow): AccountForm => {
@@ -64,7 +67,7 @@ export const formOf = (row: LoyaltyRow): AccountForm => {
   return {
     program_name: row.program_name, program_type: row.program_type, balance: balance == null ? "" : fmtNum(balance),
     points_expire_on: row.points_expire_on ?? "", tier: row.tier ?? "", tier_expires_on: row.tier_expires_on ?? "",
-    member_id: row.member_id ?? "", linked_card: row.linked_card ?? "", notes: row.notes ?? "",
+    member_id: row.member_id ?? "", linked_card: row.linked_card ?? "", notes: row.notes ?? "", owner: row.owner ?? "",
   };
 };
 
@@ -85,12 +88,15 @@ export function accountSave(form: AccountForm, before: LoyaltyRow | null, now: D
   const text = (s: string) => s.trim() || null;
   const typed = !before || balance.value !== balanceOf(before) || (form.points_expire_on || null) !== before.points_expire_on
     || text(form.tier) !== before.tier;
+  // A date he types is right as of today; later proof in an email can still move it on.
+  const dated = (form.points_expire_on || null) !== (before?.points_expire_on ?? null);
   return {
     ok: true,
     value: {
       program_name: name, program_type: form.program_type, points_balance: balance.value,
       points_expire_on: form.points_expire_on || null, tier: text(form.tier), tier_expires_on: form.tier_expires_on || null,
-      member_id: text(form.member_id), linked_card: text(form.linked_card), notes: text(form.notes),
+      member_id: text(form.member_id), linked_card: text(form.linked_card), notes: text(form.notes), owner: text(form.owner),
+      ...(dated ? { expiry_as_of: form.points_expire_on ? istDay(now) : null, expiry_worked_out: false } : {}),
       updated_at: typed ? now.toISOString() : before.updated_at,
       ...(typed ? { source: "manual" as const } : {}),
     },
@@ -121,14 +127,14 @@ export function needsYou(opts: {
     }
     const row = opts.loyalty.find((l) => l.id === id);
     const program = row ? matchProgram(row.program_name) : null;
-    const batch = program ? opts.next[program] : undefined;
+    const batch = program && !row?.owner ? opts.next[program] : undefined;
     const known = batch?.on === item.expires_on ? batch.amount : null;
-    const unit = item.unit ?? "points";
+    const unit = item.unit ?? "points", whose = row?.owner ? "the" : "your";
     // A saved date may cover only part of a balance, so the full balance is
     // never claimed unless the email said how many.
     return {
       id: item.id, who: item.label, action: "account", target: `${item.kind === "miles" ? "account" : "card"}:${id}`,
-      text: known != null ? `${fmtNum(known)} ${unit} ${when(item.days, item.expires_on)}.` : `Some or all of your ${unit} ${item.days < 0 ? `may have ${when(item.days, item.expires_on)}` : `may ${when(item.days, item.expires_on)}`}.`,
+      text: known != null ? `${fmtNum(known)} ${unit} ${when(item.days, item.expires_on)}.` : `Some or all of ${whose} ${unit} ${item.days < 0 ? `may have ${when(item.days, item.expires_on)}` : `may ${when(item.days, item.expires_on)}`}.`,
     };
   });
   for (const s of opts.statements) {
@@ -162,9 +168,9 @@ export function emailState(r: { finished_at: string | null; last_success_at: str
  *  no column heading says what the date means. */
 export function expiryText(batch: Batch, now: Date): { text: string; alone: string; urgent: boolean } {
   const days = daysUntil(batch.on, now);
-  const day = days === 0 ? `Today, ${fmtDate(batch.on)}` : days < 0 ? `Expired ${fmtDate(batch.on)}` : fmtDate(batch.on);
+  const day = days === 0 ? `Today, ${fmtDate(batch.on)}` : days < 0 ? `Expired ${fmtDate(batch.on)}` : `${batch.about ? "About " : ""}${fmtDate(batch.on)}`;
   const text = batch.amount != null && days > 0 ? `${fmtNum(batch.amount)} on ${day}` : day;
-  return { text, alone: days < 0 ? text : `Expires ${days === 0 ? text.replace("Today", "today") : text}`, urgent: days <= 30 };
+  return { text, alone: days < 0 ? text : `Expires ${text.replace(/^(Today|About)/, (w) => w.toLowerCase())}`, urgent: days <= 30 };
 }
 
 /** "15 Dec", or "15 Oct 2025" once the year isn't this one. */

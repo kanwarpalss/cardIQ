@@ -7,12 +7,12 @@
 import { useId, useMemo, useState } from "react";
 import { checkedRange, pricesFor, type AwardPrice } from "@/lib/award-prices/book";
 import { placeName } from "@/lib/award-prices/places";
-import { accorValue, coveredTrips, effort, planTrip, pointsMoved, type Option, type TopUp } from "@/lib/award-prices/plan";
+import { accorValue, coveredTrips, effort, planTrip, pointsMoved, type Option, type Source, type TopUp } from "@/lib/award-prices/plan";
 import { fmtDate, fmtNum } from "@/lib/format";
 import { ALL_PROGRAMS, fmtMoney, isHotel, listOf, lowerFirst, plural, progGroup, progName, progUnit } from "@/lib/points/labels";
 import { oneOf, useRemembered, wholeBetween } from "@/lib/points/remembered";
 import { tripName, tripOf, tripPlace, type Trip } from "@/lib/points/trip";
-import type { PlanWallet } from "@/lib/points/wallet";
+import { nextOf, type PlanWallet } from "@/lib/points/wallet";
 import { anyHotel, bestWords, goodToKnow, sourceLine, stepsFor } from "@/lib/points/words";
 import { istDay } from "@/lib/rewards/dates";
 import { PROGRAM_GROUPS, type ProgramKey } from "@/lib/transfer-partners/programs";
@@ -127,7 +127,7 @@ function Start({ book, wallet, onTrip, only, onOnly, style, setStyle, nights, se
             <span className="soft">{price.title}{price.kind === "flight" && price.detail ? `, ${lowerFirst(price.detail)}` : ""}</span>
             <span className="path plain">{only ? <Chain moves={shownMoves(o.topUp)} program={price.program} /> : <Prog program={price.program} />}</span>
             <b className="num">{fmtNum(o.total)}</b>
-            <span className="num soft">{only ? <Transfer t={o.topUp} /> : fmtNum(o.topUp.have ?? 0)}</span>
+            <span className="num soft">{only ? <Transfer o={o} /> : <>{fmtNum(o.topUp.have ?? 0)}{o.by && <><br /><span className="sm">in {o.by}’s account</span></>}</>}</span>
           </button>
         );
       })}
@@ -242,21 +242,24 @@ function Route({ trip, onTrip, onHome }: { trip: Extract<Trip, { kind: "flight" 
 
 /** The transfer to draw: what to move, or the nearest thing to it when short. */
 const shownMoves = (t: TopUp) => (t.gap === 0 ? [] : t.short === 0 ? t.moves : t.wanted ? [t.wanted] : []);
-/** "EDGE" says it on its own; every other card's points need the card's name. */
-const tag = (s: { name: string; unit: string }) => (s.unit === "EDGE" ? "EDGE" : s.name);
+/** "EDGE" says it on its own; every other card's points need the card's name.
+ *  A family member's card is named on the line below instead. */
+const tag = (s: Source) => (s.owner ? "" : s.unit === "EDGE" ? " EDGE" : ` ${s.name}`);
 
-export function Transfer({ t }: { t: TopUp }) {
-  if (t.gap === 0) return <span className="ok"><span className="wide">Nothing</span><span className="only">No transfer</span></span>;
+/** `named` when the row already names the card, so it isn't said twice. */
+export function Transfer({ o: { topUp: t, by, parts }, named = false }: { o: Pick<Option, "topUp" | "by" | "parts">; named?: boolean }) {
+  if (t.gap === 0) return <><span className="ok"><span className="wide">Nothing</span><span className="only">No transfer</span></span>
+    {(parts || by) && <><br /><span className="sm soft">{parts ? `${parts.length} accounts` : `${by}’s account`}</span></>}</>;
   if (t.short === 0) {
     const [m] = t.moves;
     const one = t.moves.length === 1;
-    return <><b><span className="only">Move </span>{fmtNum(pointsMoved(t))}{one ? ` ${tag(m.source)}` : ""}</b><br />
-      <span className="sm soft">{one ? `of ${fmtNum(m.source.balance ?? 0)}` : `from ${listOf(t.moves.map((x) => x.source.name))}`}</span></>;
+    return <><b><span className="only">Move </span>{fmtNum(pointsMoved(t))}{one && tag(m.source)}</b><br />
+      <span className="sm soft">{one && (named || !m.source.owner) ? `of ${fmtNum(m.source.balance ?? 0)}` : `${t.moves.every((x) => !x.hops.length) ? "free " : ""}from ${listOf(t.moves.map((x) => x.source.name))}`}</span></>;
   }
   if (!t.wanted) return <span className="soft">No card reaches it</span>;
   const { source, points, over } = t.wanted;
-  return <><b><span className="only">Needs </span>{fmtNum(points)} {tag(source)}</b><br />
-    <span className="sm alert">{source.balance == null ? "balance not added" : source.balance < points ? `you have ${fmtNum(source.balance)}` : over ? `over the ${over.per}ly limit` : "not enough"}</span></>;
+  return <><b><span className="only">Needs </span>{fmtNum(points)}{tag(source)}</b><br />
+    <span className="sm alert">{source.owner && !named ? `${source.name}: ` : ""}{source.balance == null ? "balance not added" : source.balance < points ? `${source.owner ? "has" : "you have"} ${fmtNum(source.balance)}` : over ? `over the ${over.per}ly limit` : "not enough"}</span></>;
 }
 
 function Details({ o, units, wallet, offer }: { o: Option; units: number; wallet: PlanWallet; offer?: string }) {
@@ -272,8 +275,9 @@ function Details({ o, units, wallet, offer }: { o: Option; units: number; wallet
 
 function Best({ o, units, wallet, now, offer, fresh }: { o: Option; units: number; wallet: PlanWallet; now: Date; offer?: string; fresh: React.ReactNode }) {
   const hotel = isHotel(o.price.program);
-  const w = bestWords(o, units, istDay(now), wallet.next[o.price.program]);
+  const w = bestWords(o, units, istDay(now), nextOf(wallet, o.by, o.price.program));
   const unit = progUnit(o.price.program);
+  const holder = o.parts ? `${unit} in ${o.parts.length} accounts` : o.by ? `${unit} ${o.by} has` : `${unit} you have`;
   return (
     <section className="panel best with-fresh" aria-label={w.label}>
       <div className="in-best">
@@ -281,7 +285,7 @@ function Best({ o, units, wallet, now, offer, fresh }: { o: Option; units: numbe
           <div><span className={w.reached ? "ok" : "alert"}>{w.label}</span><h2>{w.headline}</h2><p className="soft">{w.reason}</p></div>
           <div className="fig">
             <div><strong>{fmtNum(o.total)}</strong><span>{hotel ? `${unit}, ${plural(units, "night")}` : `${unit} needed`}</span></div>
-            <div><strong>{o.topUp.have == null ? "None" : fmtNum(o.topUp.have)}</strong><span>{o.topUp.have == null ? "balance saved" : `${unit} you have`}</span></div>
+            <div><strong>{o.topUp.have == null ? "None" : fmtNum(o.topUp.have)}</strong><span>{o.topUp.have == null ? "balance saved" : holder}</span></div>
             {o.cash != null && <div><strong>{fmtMoney(o.cash, o.price.currency)}</strong><span>{hotel ? "cash price a night" : "taxes, about"}</span></div>}
           </div>
         </div>
@@ -307,7 +311,7 @@ function Row({ o, units, wallet, offer, open, onToggle }: { o: Option; units: nu
         <span>{price.title}<br /><span className="sm soft">{price.detail}</span></span>
       </>}
       <span className="num mi">{fmtNum(o.total)}<span className="only"> {progUnit(price.program)}</span></span>
-      <span className="num tr"><Transfer t={o.topUp} /></span>
+      <span className="num tr"><Transfer o={o} named={!hotel} /></span>
       <Chevron />
     </button>
     <div id={id} hidden={!open}>{open && <Details o={o} units={units} wallet={wallet} offer={offer} />}</div>
@@ -362,7 +366,7 @@ const PRICED = ALL_PROGRAMS.filter((k) => isHotel(k) && k !== "accor" && k !== "
 function AnyHotel({ nights, wallet }: { nights: number; wallet: PlanWallet }) {
   const [program, setProgram] = useState<ProgramKey>("marriott");
   const [typed, setTyped] = useState("");
-  const answer = anyHotel(program, Number(typed.replace(/[,\s]/g, "") || NaN), nights, wallet.held[program] ?? null, wallet.sources, wallet.hiltonStatus);
+  const answer = anyHotel(program, Number(typed.replace(/[,\s]/g, "") || NaN), nights, wallet);
   return (
     <div className="panel any">
       <div><h3>Another hotel?</h3><p className="soft sm">Type the points it asks for a night.</p></div>

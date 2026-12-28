@@ -13,7 +13,7 @@ import { emailState } from "@/lib/points/accounts";
 import { planOffers, scoreCards, sortOffers } from "@/lib/points/offers";
 import { isText, useRemembered } from "@/lib/points/remembered";
 import type { PointsRoute, PointsView, Trip } from "@/lib/points/trip";
-import { mapCards, planWallet, pointsCards, ratesChangeAhead } from "@/lib/points/wallet";
+import { familyNames, mapCards, planWallet, pointsCards, ratesChangeAhead } from "@/lib/points/wallet";
 import { loadRedemptions, type RedemptionsData } from "@/lib/redemptions-data";
 import { createClient } from "@/lib/supabase/client";
 import { partnerAccounts, type PartnerExpiry } from "@/lib/transfer-partners/partner-holdings";
@@ -166,10 +166,10 @@ export default function PointsTab({ route, onRoute, onNavigate, onExpiringChange
           onDelete={async (d) => { const failed = await removeDeal(d.id); if (!failed) { await reloadDeals(); setToast("Deal deleted."); } return failed; }}
           onMap={() => go({ view: "map" })} />}
 
-        {sheet && <PartnerSheet key={sheet} program={sheet} cards={ready.map} rateChange={ready.rateChange} accounts={ready.accounts.get(sheet) ?? []} next={ready.wallet.next[sheet]}
+        {sheet && <PartnerSheet key={sheet} program={sheet} cards={ready.map} rateChange={ready.rateChange} accounts={ready.accounts.get(sheet) ?? []} next={ready.wallet.next[sheet]} family={ready.wallet.family}
           book={book} home={home} onClose={() => setSheet(null)} onEdit={(id) => edit(`account:${id}`)} onAdd={(first) => { setSheet(null); setAdding({ first }); }}
           onPlan={(only) => { go({ view: "plan", trip: null, only }); window.scrollTo({ top: 0, behavior: "instant" }); }} onTrip={toTrip} />}
-        {adding && <AccountSheet held={new Set(ready.accounts.keys())} first={adding.first} onClose={() => setAdding(null)} onSaved={afterSave} onCards={() => onNavigate("Cards")} />}
+        {adding && <AccountSheet loyalty={core.data.loyalty} family={familyNames(ready.cards, core.data.loyalty)} first={adding.first} onClose={() => setAdding(null)} onSaved={afterSave} onCards={() => onNavigate("Cards")} />}
       </>}
       {toast && <Toast text={toast} onDone={() => setToast(null)} />}
     </div>
