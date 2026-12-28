@@ -77,9 +77,9 @@ describe("searchCombos", () => {
     const r = searchCombos({ ...EMPTY_SELECTION, products: ["hdfc_infinia"] }, CARDS);
     const programs = new Set(r.rows.map((x) => x.program));
     expect(programs.has("accor")).toBe(true);
-    // Infinia → Finnair 1:1 → Qatar Avios 1:1 beats the direct 2:1.
+    // Infinia → Finnair → British Airways → Qatar, all 1:1, beats the direct 2:1.
     const qatar = r.rows.find((x) => x.program === "qatar_avios")!;
-    expect(qatar.path.hops.map((h) => h.program)).toEqual(["finnair", "qatar_avios"]);
+    expect(qatar.path.hops.map((h) => h.program)).toEqual(["finnair", "ba_avios", "qatar_avios"]);
     expect(qatar.units).toBe(221000);
   });
 

@@ -38,7 +38,7 @@ export const ROUTES: Route[] = [
     title: "Qatar Qsuites through Doha",
     book: "Qatar Airways business class to Europe, the US and Africa",
     tag: "Premium cabins",
-    why: "Qatar Avios book Qatar's own business class with a short connection from Indian cities. The same Avios can also move 1:1 to British Airways, Iberia or Finnair if one of them prices the trip lower.",
+    why: "Qatar Avios book Qatar's own business class with a short connection from Indian cities. The same Avios can also move 1:1 to British Airways, and from there to Iberia or Finnair, if one of them prices the trip lower.",
     watch: "Taxes and carrier charges on Qatar awards are moderate, not zero. Avios bonus promotions come and go, so check for one before a big transfer.",
     source: { label: "point.me — Qatar Privilege Club guide", url: "https://www.point.me/insights/the-complete-guide-to-qatar-airways-privilege-club" },
   },
@@ -48,7 +48,7 @@ export const ROUTES: Route[] = [
     title: "Avios hop: move to Iberia for Madrid flights",
     book: "Iberia's own flights through Madrid",
     tag: "Bridge",
-    why: "Iberia often charges fewer Avios than British Airways for the same trip on its own planes. No Indian card reaches Iberia directly, but Avios from Qatar, BA or Finnair move across 1:1.",
+    why: "Iberia often charges fewer Avios than British Airways for the same trip on its own planes. No Indian card reaches Iberia directly, but British Airways and Finnair Avios move across 1:1.",
     watch: "The name must match on both accounts, and some programs need the account to be a few weeks old before Avios can move. Compare the price in both programs before moving.",
   },
   {

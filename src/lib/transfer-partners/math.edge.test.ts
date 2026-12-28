@@ -252,14 +252,14 @@ describe("pathsTo / convertAlong / bestPath: structure on real data", () => {
   const all = Object.values(TRANSFER_SPECS);
   const targets = Object.keys(PROGRAMS) as ProgramKey[];
 
-  it("never more than two hops; hop 1 is a real direct partner; hop 2 is a catalog bridge", () => {
+  it("never more than three hops; hop 1 is a real direct partner; every later hop is a catalog bridge", () => {
     for (const s of all) for (const t of targets) for (const p of pathsTo(s, t)) {
-      expect(p.hops.length === 1 || p.hops.length === 2, `${s.product_key}→${t}`).toBe(true);
+      expect(p.hops.length >= 1 && p.hops.length <= 3, `${s.product_key}→${t}`).toBe(true);
       expect(s.partners.some((x) => x.program === p.hops[0].program && x.ratio === p.hops[0].ratio)).toBe(true);
       expect(p.hops.at(-1)!.program).toBe(t);
-      if (p.hops.length === 2) {
-        expect(BRIDGES.some((b) => b.from === p.hops[0].program && b.to === t)).toBe(true);
-        expect(p.hops[0].bonus, "no bonus on a card's own first hop").toBeUndefined();
+      expect(p.hops[0].bonus, "no bonus on a card's own first hop").toBeUndefined();
+      for (let i = 1; i < p.hops.length; i++) {
+        expect(BRIDGES.some((b) => b.from === p.hops[i - 1].program && b.to === p.hops[i].program)).toBe(true);
       }
     }
   });
@@ -268,14 +268,16 @@ describe("pathsTo / convertAlong / bestPath: structure on real data", () => {
     for (const s of all) for (const t of targets) {
       const keys = pathsTo(s, t).map((p) => p.hops.map((h) => h.program).join(">"));
       expect(new Set(keys).size, `${s.product_key}→${t}`).toBe(keys.length);
-      for (const p of pathsTo(s, t)) expect(p.hops[0].program === t && p.hops.length === 2).toBe(false);
+      for (const p of pathsTo(s, t)) expect(p.hops.slice(0, -1).some((h) => h.program === t)).toBe(false);
     }
   });
 
-  it("a card's non-partner airlines are never reached by chaining two bridges (Aeroplan → Miles & More)", () => {
+  it("a card's non-partner airlines are never reached by chaining different currencies (Aeroplan → Miles & More)", () => {
     for (const s of all) expect(pathsTo(s, "miles_and_more").every((p) => p.hops.length === 1)).toBe(true);
-    // Avios hop is one step only: Infinia → Finnair → Iberia, never Finnair → Qatar → Iberia
-    for (const p of pathsTo(spec("hdfc_infinia"), "iberia")) expect(p.hops).toHaveLength(2);
+    // An extra stop appears only where no direct link exists: Finnair goes straight to Iberia.
+    for (const p of pathsTo(spec("hdfc_infinia"), "iberia")) {
+      if (p.hops[0].program === "finnair") expect(p.hops).toHaveLength(2);
+    }
   });
 
   it("paths[0] is truly best at a spread of balances, for every real card and target", () => {
@@ -420,26 +422,26 @@ describe("matchProgram: edges that already behave", () => {
 describe("twoStepOptions: which bridge chains get listed", () => {
   it("lists Infinia → Finnair → Qatar/BA Avios because it beats Infinia's direct 2:1", () => {
     const opts = twoStepOptions(spec("hdfc_infinia"));
-    const targets = opts.map((p) => p.hops[1].program);
+    const targets = opts.map((p) => p.hops.at(-1)!.program);
     expect(targets).toContain("qatar_avios");
     expect(targets).toContain("ba_avios");
-    for (const p of opts.filter((x) => x.hops[1].program === "qatar_avios")) {
+    for (const p of opts.filter((x) => x.hops.at(-1)!.program === "qatar_avios")) {
       expect(p.hops[0].program).toBe("finnair");
     }
   });
 
   it("hides a non-direct chain that keeps under 30% (2:1 into Marriott, 3:1 out), shows one that keeps more", () => {
     const poor = synth([{ program: "marriott", ratio: { from: 2, to: 1 } }]);
-    expect(twoStepOptions(poor).map((p) => p.hops[1].program)).not.toContain("aadvantage"); // 16,666 per 1L
+    expect(twoStepOptions(poor).map((p) => p.hops.at(-1)!.program)).not.toContain("aadvantage"); // 16,666 per 1L
     const fair = synth([{ program: "marriott", ratio: { from: 1, to: 1 } }]);
-    expect(twoStepOptions(fair).map((p) => p.hops[1].program)).toContain("aadvantage");     // 33,333 per 1L
+    expect(twoStepOptions(fair).map((p) => p.hops.at(-1)!.program)).toContain("aadvantage");     // 33,333 per 1L
   });
 
   it("a listed chain to a direct partner always strictly beats going direct, on every real card", () => {
     for (const s of Object.values(TRANSFER_SPECS)) {
       for (const p of twoStepOptions(s)) {
-        expect(p.hops).toHaveLength(2);
-        const direct = pathsTo(s, p.hops[1].program).find((x) => x.hops.length === 1);
+        expect(p.hops.length).toBeGreaterThan(1);
+        const direct = pathsTo(s, p.hops.at(-1)!.program).find((x) => x.hops.length === 1);
         if (direct) expect(convertAlong(100_000, p, s)).toBeGreaterThan(convertAlong(100_000, direct, s));
       }
     }

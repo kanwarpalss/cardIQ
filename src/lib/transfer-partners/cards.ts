@@ -218,7 +218,7 @@ const HDFC_INFINIA: TransferSpec = {
     "Up to 1,50,000 points a month, done through SmartBuy",
     "Minimum 1,000 points, in multiples of 1,000",
     "No transfer fee reported; transfers can't be reversed",
-    "Finnair is an Avios program: 1:1 Finnair Avios can move on to Qatar or BA",
+    "Finnair Avios move on 1:1 to British Airways or Iberia, and from British Airways to Qatar; Finnair can't send to Qatar directly",
   ],
   sources: [
     { label: "CardAdvisor — HDFC transfer guide", url: "https://cardadvisor.in/articles/hdfc-reward-points-transfer-guide", date: "2026-11-02" },

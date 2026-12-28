@@ -77,9 +77,24 @@ export type Hop = {
 /** One way to get from a card's points to a target program. */
 export type Path = { product_key: string; hops: Hop[] };
 
-/** Every direct transfer, plus every one-bridge route, from a card's points to
- *  `target`, best first. Bridges only ever chain from a program the card
- *  reaches directly — never two bridges in a row.
+const isAvios = (k: ProgramKey) => PROGRAMS[k].unit === "Avios";
+
+/** How to get from one program to another without a card: the direct bridge,
+ *  or, where the last step stays inside Avios, one stop on the way (Finnair →
+ *  British Airways → Qatar, Marriott → British Airways → Finnair). The stop is
+ *  only offered when there is no direct bridge: Avios move 1:1, so a detour
+ *  never pays. Two different currencies are never chained. */
+export function bridgeChains(from: ProgramKey, to: ProgramKey): Bridge[][] {
+  if (from === to) return [];
+  const direct = BRIDGES.filter((b) => b.from === from && b.to === to);
+  if (direct.length) return direct.map((b) => [b]);
+  if (!isAvios(to)) return [];
+  return BRIDGES.filter((b) => b.from === from && b.to !== to && isAvios(b.to)).flatMap((first) =>
+    BRIDGES.filter((b) => b.from === first.to && b.to === to).map((second) => [first, second]));
+}
+
+/** Every direct transfer, plus every route through the onward bridges, from a
+ *  card's points to `target`, best first.
  *
  *  "Best" depends on how many points move: the Marriott bonus pays per full
  *  60,000 block, so a bridge can lose at 1 lakh and win at 1.8 lakh. Pass the
@@ -87,19 +102,13 @@ export type Path = { product_key: string; hops: Hop[] };
 export function pathsTo(spec: TransferSpec, target: ProgramKey, amount?: number): Path[] {
   const out: Path[] = [];
   for (const t of spec.partners) {
-    if (t.program === target) {
-      out.push({ product_key: spec.product_key, hops: [{ program: t.program, ratio: t.ratio }] });
-    }
-    for (const b of BRIDGES) {
-      if (b.from === t.program && b.to === target) {
-        out.push({
-          product_key: spec.product_key,
-          hops: [
-            { program: t.program, ratio: t.ratio },
-            { program: b.to, ratio: b.ratio, bonus: b.bonus, note: b.note },
-          ],
-        });
-      }
+    const first: Hop = { program: t.program, ratio: t.ratio };
+    if (t.program === target) out.push({ product_key: spec.product_key, hops: [first] });
+    for (const chain of bridgeChains(t.program, target)) {
+      out.push({
+        product_key: spec.product_key,
+        hops: [first, ...chain.map((b): Hop => ({ program: b.to, ratio: b.ratio, bonus: b.bonus, note: b.note }))],
+      });
     }
   }
   const at = rankAt(amount);
@@ -175,12 +184,12 @@ export function parsePointsInput(s: string): number {
   return Number.isSafeInteger(n) ? n : 0;
 }
 
-/** A two-step path that strictly beats the card's own direct transfer to
- *  `target` (e.g. Infinia → Finnair 1:1 → Qatar 1:1, versus Infinia → Qatar
- *  2:1), or null when going direct is as good or better. */
+/** An indirect path that strictly beats the card's own direct transfer to
+ *  `target` (e.g. Infinia → Finnair → British Airways at 1:1, versus Infinia →
+ *  British Airways 2:1), or null when going direct is as good or better. */
 export function betterIndirect(spec: TransferSpec, target: ProgramKey, amount?: number): Path | null {
   const best = pathsTo(spec, target, amount)[0];
-  // pathsTo breaks ties toward fewer hops, so a 2-hop winner is strictly better.
+  // pathsTo breaks ties toward fewer hops, so an indirect winner is strictly better.
   return best && best.hops.length > 1 ? best : null;
 }
 
@@ -194,12 +203,12 @@ export const TWO_STEP_MIN_KEEP = 0.3;
  *  a direct partner the two-step path strictly beats. */
 export function twoStepOptions(spec: TransferSpec, amount?: number): Path[] {
   const direct = new Set(spec.partners.map((t) => t.program));
-  const targets = new Set(BRIDGES.filter((b) => direct.has(b.from)).map((b) => b.to));
+  const targets = new Set(BRIDGES.map((b) => b.to));
   const at = rankAt(amount);
   return [...targets]
     .map((k) => pathsTo(spec, k, amount)[0])
     .filter((p): p is Path => !!p && p.hops.length > 1)
-    .filter((p) => direct.has(p.hops[1].program) ||
+    .filter((p) => direct.has(p.hops[p.hops.length - 1].program) ||
       convertAlong(RANK_AT, p, spec) >= RANK_AT * TWO_STEP_MIN_KEEP)
     .sort((a, b) => convertAlong(at, b, spec) - convertAlong(at, a, spec));
 }

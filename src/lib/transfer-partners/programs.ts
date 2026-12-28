@@ -4,9 +4,9 @@
 // Why bridges are listed separately: airline miles almost never move between
 // airlines. "Axis → Aeroplan → Miles & More" is not a transfer — Aeroplan miles
 // BOOK Lufthansa seats, they don't become Miles & More miles. The only real
-// onward moves are the Avios family (one currency shared by several airlines)
-// and hotel points converting into airline miles. Anything not in BRIDGES must
-// never be drawn as a second hop.
+// onward moves are the Avios family (one currency shared by several airlines,
+// see AVIOS_LINKS for which accounts connect) and hotel points converting into
+// airline miles. Anything not in BRIDGES must never be drawn as an onward hop.
 
 export type Alliance = "star" | "oneworld" | "skyteam" | "none";
 export type ProgramKind = "airline" | "hotel";
@@ -104,10 +104,15 @@ export type Bridge = {
   note: string;
 };
 
-// Avios: one currency shared by Qatar, BA, Iberia and Finnair, moved 1:1 in
-// both directions (Qatar Privilege Club / point.me guides; Milelion, Jun 2026).
-const AVIOS: ProgramKey[] = ["qatar_avios", "ba_avios", "iberia", "finnair"];
-const AVIOS_NOTE = "Avios move 1:1 between these programs; names must match on both accounts";
+// Avios: one currency, moved 1:1 and free, but only between accounts that can
+// be linked. British Airways links to all three others and Iberia links to
+// Finnair; Qatar links to British Airways ONLY, so Finnair or Iberia Avios
+// reach Qatar through British Airways (Finnair "Transfer Avios between loyalty
+// programmes"; Head for Points; checked 28 Dec 2026).
+export const AVIOS_LINKS: [ProgramKey, ProgramKey][] = [
+  ["ba_avios", "qatar_avios"], ["ba_avios", "iberia"], ["ba_avios", "finnair"], ["iberia", "finnair"],
+];
+const AVIOS_NOTE = "Avios move 1:1 between linked accounts; names must match on both";
 
 // Marriott → airlines: 3:1, plus 5,000 bonus miles per 60,000 points — except
 // American (no bonus) and United (10,000 bonus). AwardWallet's Marriott
@@ -116,10 +121,10 @@ const MARRIOTT_BONUS = { per: 60000, extra: 5000 };
 const MARRIOTT_NOTE = "Marriott converts 3:1, with 5,000 bonus miles for every 60,000 points";
 
 export const BRIDGES: Bridge[] = [
-  ...AVIOS.flatMap((a) =>
-    AVIOS.filter((b) => b !== a).map((b): Bridge => ({
-      from: a, to: b, ratio: { from: 1, to: 1 }, note: AVIOS_NOTE,
-    }))),
+  ...AVIOS_LINKS.flatMap(([a, b]): Bridge[] => [
+    { from: a, to: b, ratio: { from: 1, to: 1 }, note: AVIOS_NOTE },
+    { from: b, to: a, ratio: { from: 1, to: 1 }, note: AVIOS_NOTE },
+  ]),
   ...(["aeroplan", "krisflyer", "qatar_avios", "ba_avios", "flying_blue", "jal",
     "qantas", "asia_miles", "turkish", "etihad", "virgin"] as ProgramKey[]).map((to): Bridge => ({
     from: "marriott", to, ratio: { from: 3, to: 1 }, bonus: MARRIOTT_BONUS, note: MARRIOTT_NOTE,

@@ -159,7 +159,8 @@ describe("pathsTo", () => {
   it("reaches Iberia only through an Avios bridge", () => {
     const paths = pathsTo(spec("hsbc_travelone"), "iberia");
     expect(paths.length).toBeGreaterThan(0);
-    for (const p of paths) expect(p.hops).toHaveLength(2);
+    for (const p of paths) expect(p.hops.length).toBeGreaterThan(1);
+    expect(paths[0].hops).toHaveLength(2);
     expect(convertAlong(10000, paths[0])).toBe(10000);
   });
 
@@ -192,9 +193,9 @@ describe("pathsTo", () => {
 });
 
 describe("betterIndirect", () => {
-  it("finds Infinia → Finnair 1:1 → Qatar beating Infinia → Qatar 2:1", () => {
+  it("finds Infinia → Finnair → British Airways → Qatar at 1:1, beating Infinia → Qatar 2:1", () => {
     const p = betterIndirect(spec("hdfc_infinia"), "qatar_avios");
-    expect(p?.hops.map((h) => h.program)).toEqual(["finnair", "qatar_avios"]);
+    expect(p?.hops.map((h) => h.program)).toEqual(["finnair", "ba_avios", "qatar_avios"]);
     expect(convertAlong(10000, p!, spec("hdfc_infinia"))).toBe(10000);
   });
   it("stays null when direct is already as good", () => {
