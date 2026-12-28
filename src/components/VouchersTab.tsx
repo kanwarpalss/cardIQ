@@ -6,6 +6,7 @@ import { VOUCHER_TYPE_LABELS } from "@/lib/redemptions";
 import { istDay } from "@/lib/rewards/dates";
 import { patchVouchersAll, refreshVouchersAfterChange, refreshVouchersAll, useVouchersAll, voucherChangeEvent } from "@/lib/vouchers-cache";
 import VoucherRoom, { MonthlyVoucherRoom } from "./VoucherRoom";
+import type { BonusPanel } from "./PortalBonusPanels";
 import { NavIcon } from "./AppNavigation";
 import {
   groupWalletPurchases, VOUCHER_BULK_LIMIT, VOUCHER_REVIEW_LIMIT, voucherWalletItems, walletItemCanSetUsage, walletItemIsUsed,
@@ -191,7 +192,7 @@ function VouchersHeader({ view, onViewChange, addVoucher, addDisabled }: {
   return <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:flex sm:flex-wrap sm:gap-3">
     <h1 className="font-serif text-3xl font-semibold">Vouchers</h1>
     {addVoucher && <button type="button" className={`${primary} sm:order-3`} disabled={addDisabled} onClick={addVoucher}>Add voucher</button>}
-    <div className="view-switch col-span-2 row-start-2 sm:order-2 sm:ml-auto" role="group" aria-label="Vouchers section">
+    <div className="view-switch cards-view-switch col-span-2 row-start-2 sm:order-2 sm:ml-auto" role="group" aria-label="Vouchers section">
       <button type="button" aria-pressed={view === "wallet"} onClick={() => onViewChange("wallet")}>Wallet</button>
       <button type="button" aria-pressed={view === "limits"} onClick={() => onViewChange("limits")}>Portal bonuses</button>
     </div>
@@ -199,7 +200,7 @@ function VouchersHeader({ view, onViewChange, addVoucher, addDisabled }: {
 }
 
 export default function VouchersTab({ view, openCurrent, onViewChange, onChanged }: {
-  view: VoucherView; openCurrent: boolean; onViewChange: (view: VoucherView, currentMonth?: boolean) => void; onChanged?: () => void;
+  view: VoucherView; openCurrent: boolean; onViewChange: (view: VoucherView, currentMonth?: boolean, panel?: BonusPanel) => void; onChanged?: () => void;
 }) {
   return <div className="max-w-5xl mx-auto px-4 sm:px-6 py-7 space-y-4">
     {view === "wallet" ? <VoucherWallet onChanged={onChanged} onViewChange={onViewChange} /> : <>
@@ -210,7 +211,7 @@ export default function VouchersTab({ view, openCurrent, onViewChange, onChanged
 }
 
 function VoucherWallet({ onChanged, onViewChange }: {
-  onChanged?: () => void; onViewChange: (view: VoucherView, currentMonth?: boolean) => void;
+  onChanged?: () => void; onViewChange: (view: VoucherView, currentMonth?: boolean, panel?: BonusPanel) => void;
 }) {
   const { data, loading, error: fetchError } = useVouchersAll();
   const [view, setView] = useState<View>("Current");
@@ -472,7 +473,7 @@ function VoucherWallet({ onChanged, onViewChange }: {
     <div className="space-y-4">
       <VouchersHeader view="wallet" onViewChange={onViewChange} addDisabled={data?.savedAvailable !== true || busy}
         addVoucher={() => { setError(null); setForm({ id: newVoucherId(), initial: blank, existing: false }); }} />
-      <MonthlyVoucherRoom onOpen={() => onViewChange("limits", true)} />
+      <MonthlyVoucherRoom onOpen={() => onViewChange("limits", true, "room")} />
       {error && <div role="alert" className="rounded-xl border border-ruby/30 bg-peach p-3 text-sm text-ruby">{error}</div>}
       {form && <VoucherEditor key={form.id} initial={form.initial} existing={form.existing} busy={busy} onClose={() => { setForm(null); setError(null); }} onSave={saveForm} />}
       {data && data.walletReady === false && <p className="rounded-xl border border-rim bg-surface p-3 text-sm">Voucher decisions and stars will be available once the wallet database update is installed.</p>}

@@ -77,11 +77,12 @@ export default function Home() {
     return () => window.removeEventListener("popstate", restoreView);
   }, []);
 
-  function setViewUrl(view: "card-year" | "spend" | "spend-by-card" | "vouchers" | "voucher-limits" | PointsRoute | null) {
+  function setViewUrl(view: "card-year" | "spend" | "spend-by-card" | "vouchers" | "voucher-limits" | PointsRoute | null, bonusRoom = false) {
     const url = new URL(window.location.href);
     if (typeof view === "string") url.searchParams.set("view", view);
     else url.searchParams.delete("view");
-    url.searchParams.delete("bonus");
+    if (bonusRoom) url.searchParams.set("bonus", "room");
+    else url.searchParams.delete("bonus");
     writeRoute(url.searchParams, typeof view === "string" ? null : view);
     if (url.href !== window.location.href) window.history.pushState(null, "", url);
   }
@@ -170,11 +171,11 @@ export default function Home() {
           setSpendView(view); setViewUrl(view === "cards" ? "spend-by-card" : "spend");
         }} />}
         {tab === "Orders"   && <OrdersTab onReview={focus => { navigate("Review"); setReviewFocus(focus); }} />}
-        {tab === "Vouchers" && <VouchersTab view={voucherView} openCurrent={voucherOpenCurrent} onViewChange={(view, current = false) => {
+        {tab === "Vouchers" && <VouchersTab view={voucherView} openCurrent={voucherOpenCurrent} onViewChange={(view, current = false, panel = "month") => {
           if (view === voucherView) return;
           setVoucherOpenCurrent(current);
           setVoucherView(view);
-          setViewUrl(view === "limits" ? "voucher-limits" : "vouchers");
+          setViewUrl(view === "limits" ? "voucher-limits" : "vouchers", panel === "room");
         }} onChanged={refreshExpiringCount} />}
         {tab === "Review"   && <ReviewTab key={reviewFocus?.id} focus={reviewFocus} onChanged={refreshReviewCount} />}
         {tab === "Redemptions" && <PointsTab route={pointsRoute} onRoute={openPoints}
