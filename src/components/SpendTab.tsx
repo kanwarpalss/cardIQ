@@ -468,7 +468,7 @@ export default function SpendTab({ focusCard, view, onViewChange, onVoucherLimit
           <button type="button" aria-pressed={view === "trends"} onClick={() => { setTrendsOpened(true); onViewChange("trends"); }}>Trends</button>
         </div>
         {view === "cards" ? <button type="button" className="manage-categories-button" onClick={onVoucherLimits}>
-          Voucher bonus limits
+          Portal bonuses
         </button> : <button type="button" className="manage-categories-button" aria-haspopup="dialog" onClick={() => setManagerOpen(true)}>
           Manage categories
         </button>}

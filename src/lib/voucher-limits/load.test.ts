@@ -66,6 +66,24 @@ it("never sends email text, senders or voucher codes to the browser", async () =
   const sent = JSON.stringify(await loadVoucherLimits(fake(rows).client, "owner", now));
   for (const secret of ["debited", "REWARD360", "ishoprewards", "MADEUP1", "ISIMADEUP1", "raw_"]) expect(sent).not.toContain(secret);
 });
+it("matches one iShop booking to only one card and uses a linked copy without counting it twice", async () => {
+  const sample = structuredClone(rows);
+  sample.cards.push(card("e2", "icici_emeralde_private_metal", "0004"));
+  sample.transactions.push(txn("i2", "0004", "2000.00", "2026-12-08T04:11:00Z", "Info: REWARD360 GLOBAL SERVI. The Available", { merchant: "iShop" }));
+  sample.gmail_seen_messages[0].raw_subject = "Your Shopping Voucher Booking with iShop is Successful - Order Reference Number ISIMADEUP1";
+  const receipt = { id: "wallet-a", brand: "Example", brand_key: "example", face_value: "2000", code: "FICTION0001",
+    purchased_at: "2026-12-08T04:08:00Z", txn_id: null, gmail_message_id: "booking" };
+  sample.vouchers.push(receipt);
+  sample.vouchers.push({ ...receipt, id: "wallet-copy", gmail_message_id: "second-copy", purchased_at: "2026-12-09T04:08:00Z" });
+  sample.vouchers[0].txn_id = null;
+  sample.vouchers[1].txn_id = "gyftr";
+  const data = await loadVoucherLimits(fake(sample).client, "owner", now);
+  const cardCharges = (id: string) => data.cards.find(card => card.id === id)!.charges;
+  expect(cardCharges("i").find(charge => charge.kind === "voucher")).toMatchObject({ voucherCount: 1, issuedVoucherIds: ["v1"] });
+  expect(cardCharges("e")[0]).toMatchObject({ kind: "voucher", voucherCount: 1, issuedVoucherIds: ["wallet-a"] });
+  expect(cardCharges("e2")[0]).toMatchObject({ kind: "other" });
+  expect(JSON.stringify(data)).not.toMatch(/FICTION0001|ISIMADEUP1|second-copy/);
+});
 it.each(["cards", "user_settings", "transactions", "gmail_seen_messages", "vouchers"])("fails out loud rather than showing room it can't be sure of: %s", async table => {
   await expect(loadVoucherLimits(fake(rows, table).client, "owner", now)).rejects.toThrow(/Please retry/);
 });

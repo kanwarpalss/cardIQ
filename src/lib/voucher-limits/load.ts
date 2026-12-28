@@ -3,9 +3,9 @@ import { spendAccounts } from "../card-year-spend";
 import { fetchAllPaginated, type PageResult } from "../paginate";
 import { istDay } from "../rewards/dates";
 import { isMissingTableError } from "../supabase/errors";
-import { withoutRepeats, type RepeatableVoucher } from "../voucher-repeats";
+import { voucherKey, withoutRepeats, type RepeatableVoucher } from "../voucher-repeats";
 import {
-  buildLimitCharges, chargeDescriptor, limitMonths, parseIshopBooking,
+  buildLimitCharges, chargeDescriptor, limitMonths, pairBookings, parseIshopBooking,
   type IssuedVoucher, type LimitCharge, type LooseRefund, type PortalTxn,
 } from "./limits";
 import { VOUCHER_LIMITS } from "./rules";
@@ -54,6 +54,8 @@ export async function loadVoucherLimits(sb: SupabaseClient, userId: string, now 
 
   const specs = tracked.map(a => VOUCHER_LIMITS[a.card.product_key]);
   const since = `${limitMonths(specs, istDay(now)).at(-1)}-01T00:00:00+05:30`;
+  // An issuance email can precede the card charge across midnight.
+  const evidenceSince = new Date(Date.parse(since) - 86_400_000);
   // A wide net to keep the download small; chargeDescriptor() decides for real.
   const words = [...new Set(specs.flatMap(s => s.words))];
   const mentions = words.flatMap(w => [`raw_body.ilike.*${w}*`, `merchant.ilike.*${w}*`]).join(",");
@@ -65,27 +67,23 @@ export async function loadVoucherLimits(sb: SupabaseClient, userId: string, now 
       .order("id").range(from, from + size - 1) as unknown as Promise<PageResult<TxnRow>>),
     fetchAllPaginated<MailRow>((from, size) => sb.from("gmail_seen_messages")
       .select("gmail_message_id, raw_from, raw_subject, raw_body", from === 0 ? { count: "exact" } : undefined)
-      .eq("user_id", userId).ilike("raw_from", "%donotreply@ishoprewards.com%").gte("internal_date", Date.parse(since))
+      .eq("user_id", userId).ilike("raw_from", "%donotreply@ishoprewards.com%").gte("internal_date", evidenceSince.getTime())
       .order("internal_date").order("gmail_message_id").range(from, from + size - 1) as unknown as Promise<PageResult<MailRow>>),
     fetchAllPaginated<VoucherRow>((from, size) => sb.from("vouchers")
       .select("id, brand, brand_key, face_value, code, purchased_at, txn_id, gmail_message_id", from === 0 ? { count: "exact" } : undefined)
-      .eq("user_id", userId).gte("purchased_at", since)
+      .eq("user_id", userId).gte("purchased_at", evidenceSince.toISOString())
       .order("id").range(from, from + size - 1) as unknown as Promise<PageResult<VoucherRow>>),
   ]);
   // Without the charges there is no answer. Without the emails or vouchers a
   // hotel or an excluded brand would be counted wrongly, so don't guess either.
   if (txns.error || mails.error || vouchers.error && !isMissingTableError(vouchers.error)) {
-    throw new VoucherLimitsError("Couldn’t load your voucher purchases. Please retry.");
+    throw new VoucherLimitsError("Couldn’t load your portal purchases. Please retry.");
   }
 
   const bookings = mails.rows.flatMap(m => parseIshopBooking({
     id: m.gmail_message_id, from: m.raw_from ?? "", subject: m.raw_subject ?? "", body: m.raw_body ?? "",
   }) ?? []);
-  const issued: IssuedVoucher[] = withoutRepeats(vouchers.rows).map(v => ({
-    txn_id: v.txn_id, gmail_message_id: v.gmail_message_id, brand: v.brand, face_value: Number(v.face_value), code: v.code ?? null,
-  }));
-
-  const result: LimitCard[] = tracked.map(({ card, last4s }) => {
+  const portalCards = tracked.map(({ card, last4s }) => {
     const spec = VOUCHER_LIMITS[card.product_key];
     const portal = txns.rows.flatMap((t): PortalTxn[] => {
       if (!last4s.includes(t.card_last4)) return [];
@@ -95,10 +93,36 @@ export async function loadVoucherLimits(sb: SupabaseClient, userId: string, now 
         day_only: !!t.gmail_message_id?.startsWith("stmt:"),
       }] : [];
     });
+    return { card, spec, portal };
+  });
+
+  // Competing cards must not claim the same booking. Give a canonical wallet
+  // row the funding link from its copies only when they agree.
+  const debits = portalCards.flatMap(({ portal }) => portal.filter(t => t.txn_type === "debit"));
+  const debitIds = new Set(debits.map(t => t.id));
+  const paired = pairBookings(portalCards.filter(({ spec }) => spec.ishopEmails)
+    .flatMap(({ portal }) => portal.filter(t => t.txn_type === "debit")), bookings);
+  const chargeByRef = new Map([...paired].map(([id, booking]) => [booking.ref, id]));
+  const chargeByEmail = new Map(bookings.map(booking => [booking.id, chargeByRef.get(booking.ref)]));
+  const byVoucher = new Map<string, Set<string>>();
+  for (const row of vouchers.rows) {
+    const key = voucherKey(row) ?? row.id;
+    const claims = byVoucher.get(key) ?? new Set<string>();
+    if (row.txn_id && debitIds.has(row.txn_id)) claims.add(row.txn_id);
+    const bookingCharge = chargeByEmail.get(row.gmail_message_id);
+    if (bookingCharge) claims.add(bookingCharge);
+    byVoucher.set(key, claims);
+  }
+  const issued: IssuedVoucher[] = withoutRepeats(vouchers.rows).map(v => {
+    const claims = byVoucher.get(voucherKey(v) ?? v.id);
     return {
-      id: card.id, last4: card.last4, nickname: card.nickname, product_key: card.product_key,
-      ...buildLimitCharges(spec, portal, bookings, issued),
+      id: v.id, txn_id: claims?.size === 1 ? [...claims][0] : null, gmail_message_id: v.gmail_message_id,
+      brand: v.brand, brand_key: v.brand_key, face_value: Number(v.face_value), code: v.code ?? null,
     };
   });
-  return { cards: result, others, last_sync };
+  const limitCards: LimitCard[] = portalCards.map(({ card, spec, portal }) => ({
+    id: card.id, last4: card.last4, nickname: card.nickname, product_key: card.product_key,
+    ...buildLimitCharges(spec, portal, bookings, issued, paired),
+  }));
+  return { cards: limitCards, others, last_sync };
 }

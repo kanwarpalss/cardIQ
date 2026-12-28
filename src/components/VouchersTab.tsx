@@ -193,7 +193,7 @@ function VouchersHeader({ view, onViewChange, addVoucher, addDisabled }: {
     {addVoucher && <button type="button" className={`${primary} sm:order-3`} disabled={addDisabled} onClick={addVoucher}>Add voucher</button>}
     <div className="view-switch col-span-2 row-start-2 sm:order-2 sm:ml-auto" role="group" aria-label="Vouchers section">
       <button type="button" aria-pressed={view === "wallet"} onClick={() => onViewChange("wallet")}>Wallet</button>
-      <button type="button" aria-pressed={view === "limits"} onClick={() => onViewChange("limits")}>Bonus limits</button>
+      <button type="button" aria-pressed={view === "limits"} onClick={() => onViewChange("limits")}>Portal bonuses</button>
     </div>
   </div>;
 }
@@ -204,7 +204,7 @@ export default function VouchersTab({ view, openCurrent, onViewChange, onChanged
   return <div className="max-w-5xl mx-auto px-4 sm:px-6 py-7 space-y-4">
     {view === "wallet" ? <VoucherWallet onChanged={onChanged} onViewChange={onViewChange} /> : <>
       <VouchersHeader view={view} onViewChange={onViewChange} />
-      <VoucherRoom openCurrent={openCurrent} />
+      <VoucherRoom openCurrent={openCurrent} onOpenWallet={() => onViewChange("wallet")} />
     </>}
   </div>;
 }

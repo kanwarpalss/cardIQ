@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { VOUCHER_LIMITS, NO_VOUCHER_BONUS } from "./rules";
 import {
-  addMonths, buildLimitCharges, chargeDescriptor, daysInMonth, daysToReset, estimatePurchase, limitMonths,
-  monthPace, monthUsage, pairBookings, parseIshopBooking, periodFor, voucherRoom,
+  addMonths, buildLimitCharges, chargeDescriptor, estimatePurchase, limitMonths,
+  monthUsage, pairBookings, parseIshopBooking, periodFor, portalActivity, purchaseRoom, voucherRoom,
   type IssuedVoucher, type PortalBooking, type PortalTxn,
 } from "./limits";
 import { CARD_REGISTRY } from "../cards/registry";
@@ -39,6 +39,20 @@ describe("points per purchase", () => {
 });
 
 describe("monthly limits", () => {
+  it("keeps non-travel portal bonuses in the shared cap and applies a refund to the original flight", () => {
+    const rows = [
+      txn("2026-12-02", 15_000), txn("2026-12-03", 7_550, "flight via smartbuy"),
+      txn("2026-12-04", 450, "hotel via smartbuy"), txn("2026-12-05", 1_500, "pharmeasy via smartbuy"),
+      txn("2027-01-02", 150, "flight via smartbuy", { txn_type: "credit" }),
+    ];
+    const december = use(infinia, rows, "2026-12");
+    expect(december.total.used).toBe(3_565);
+    expect(portalActivity(december).map(row => [row.kind, row.spent, row.bonus])).toEqual([
+      ["voucher", 15_000, 2_000], ["flight", 7_400, 980], ["hotel", 450, 135],
+    ]);
+    expect(use(infinia, rows, "2027-01").total.used).toBe(0);
+    expect(purchaseRoom(infinia, december, "2026-12-10", "flight").rupees).toBe(85_650);
+  });
   it("vouchers stop at 3,000 while a flight still uses the wider 15,000", () => {
     const u = use(infinia, [txn("2026-12-02", 30_000), txn("2026-12-03", 15_000, "yatra flight via smart")], "2026-12");
     expect(u.voucher).toEqual({ used: 3_000, cap: 3_000 });
@@ -81,6 +95,19 @@ describe("monthly limits", () => {
 });
 
 describe("Emeralde's one-day limit", () => {
+  it("uses the same daily and monthly limits across hotels, flights and vouchers", () => {
+    const hotel = txn("2026-12-10", 30_200, "iShop hotel");
+    const flight = txn("2026-12-10", 400, "iShop flight");
+    const before = use(epm, [hotel], "2026-12");
+    expect(estimatePurchase(epm, before, 400, hotel.txn_at.slice(0, 10), "flight")).toMatchObject({
+      base: 12, bonus: 34, spend: { fullRate: 200, partialRate: 200 },
+    });
+    const after = use(epm, [hotel, flight], "2026-12");
+    expect(["voucher", "flight", "hotel"].map((kind) =>
+      purchaseRoom(epm, after, "2026-12-10", kind as "voucher" | "flight" | "hotel").todayRupees)).toEqual([0, 0, 0]);
+    expect(purchaseRoom(epm, after, "2026-12-11", "hotel")).toEqual({ points: 8_000, rupees: 24_200, todayRupees: 24_200 });
+    expect(purchaseRoom(epm, after, "2026-12-11", "voucher").rupees).toBe(53_200);
+  });
   it("stops the day at 10,000 but leaves the rest of the month for tomorrow", () => {
     const u = use(epm, [txn("2026-12-10", 80_000, "reward360 global servi")], "2026-12");
     expect([u.total.used, u.lost]).toEqual([10_000, 2_000]);
@@ -222,13 +249,22 @@ describe("iShop confirmations", () => {
     const vouchers = ["first", "again"].map(id => ({ txn_id: null, gmail_message_id: id, brand: "Swiggy Money", face_value: 1_000, code: "AAA111" }));
     expect(use(epm, [one], "2026-12", twice, vouchers).charges[0]).toMatchObject({ detail: "Swiggy Money", bonus: 0 });
   });
+  it("deduplicates case variants without merging two different brands with the same raw code", () => {
+    const payment = at("09:00:00", 3_000);
+    const detail = booking("b", "2026-12-10T03:29:00Z", 3_000);
+    const issued = (brand: string, code: string): IssuedVoucher => ({
+      brand, code, face_value: 1_500, txn_id: null, gmail_message_id: "b",
+    });
+    const usage = use(epm, [payment], "2026-12", [detail], [
+      issued("Uber", "EXAMPLE42"), issued("Uber", " example42 "), issued("Swiggy Money", "EXAMPLE42"),
+    ]);
+    expect(usage.charges[0]).toMatchObject({ voucherCount: 2, detail: "Uber, Swiggy Money", bonus: 210 });
+  });
 });
 
 describe("calendar", () => {
-  it("handles leap years, year ends and the last day of a month", () => {
-    expect([daysInMonth("2028-02"), daysInMonth("2026-02"), daysInMonth("2026-12")]).toEqual([29, 28, 31]);
+  it("moves across year boundaries", () => {
     expect([addMonths("2026-01", -1), addMonths("2026-12", 1)]).toEqual(["2025-12", "2027-01"]);
-    expect([daysToReset("2026-12-31"), daysToReset("2026-12-01"), monthPace("2026-12-31")]).toEqual([1, 31, 1]);
   });
   it("offers at most a year, and nothing before the first known rules", () => {
     const months = limitMonths(Object.values(VOUCHER_LIMITS), "2026-12-10");

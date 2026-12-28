@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { VoucherLimitsPayload } from "@/lib/voucher-limits/load";
-import type { LimitCharge } from "@/lib/voucher-limits/limits";
+import { monthUsage, type LimitCharge } from "@/lib/voucher-limits/limits";
+import { VOUCHER_LIMITS } from "@/lib/voucher-limits/rules";
 
 const resource = vi.hoisted(() => ({ value: { data: null as unknown, loading: false, error: null as string | null } }));
 vi.mock("@/lib/voucher-limits-cache", () => ({ useVoucherLimits: () => resource.value, refreshVoucherLimits: vi.fn() }));
 import VoucherRoom, { MonthlyVoucherRoom, VoucherRoomLine } from "./VoucherRoom";
+import { PortalRoomLeft } from "./PortalBonusPanels";
 
 // Made-up purchases.
 const charge = (id: string, day: string, bonus: number, p: Partial<LimitCharge> = {}): LimitCharge => ({
@@ -26,52 +28,62 @@ const show = (data: unknown, view: typeof VoucherRoom | typeof VoucherRoomLine =
 beforeEach(() => { vi.useFakeTimers({ now: new Date("2026-12-27T06:00:00Z") }); });
 afterEach(() => { vi.useRealTimers(); });
 
-describe("Can I buy more?", () => {
-  it("leads with the rupees left today and identifies a separate monthly cap", () => {
-    const text = show(payload([charge("a", "2026-12-05", 2_000)]));
-    expect(text).toContain("₹7,500 at the full 5X rate today on eligible Gyftr vouchers on SmartBuy.");
-    expect(text).toContain("₹66,600 at the full 6X rate today on eligible iShop vouchers. ₹1,20,000 of monthly room before the daily limit.");
-    expect(text).toContain("No bonus on InstaDeals.");
-    expect(text).toContain("No bonus on Amazon Pay, Swiggy, Kalyan Jewellers, Tanishq and Reliance Jewels.");
-    expect(text).toContain("Estimates use calendar months in India. Monthly reset on 1 Jan, in 5 days. Last card alert sync 27 Dec, 10:30 am IST.");
-    expect(text).toMatch(/Voucher bonus 2,000 of 3,000 .*All SmartBuy bonus 2,000 of 15,000 .*All iShop bonus 0 of 18,000/);
+describe("This month", () => {
+  it("shows only three purchase categories by default and identifies other usage inside the shared total", () => {
+    const text = show(payload([
+      charge("a", "2026-12-05", 400, { voucherCount: 3 }),
+      charge("b", "2026-12-06", 600, { kind: "flight", amount: 4_650, refunded: 150 }),
+      charge("c", "2026-12-07", 200, { kind: "shopping", label: "Example", amount: 1_500 }),
+    ]));
+    expect(text).toContain("1,200 / 15,000 Estimated bonus points used Includes 200 pts from other portal purchases");
+    expect(text).toMatch(/Purchase Spent Bonus pts Vouchers 3 bought ₹3,000 400 .*Flights 1 purchase ₹4,500 600 .*Hotels None recorded — —/);
+    expect(text).not.toMatch(/Purchase type|Check a purchase amount|Today’s limits and calculator|Bonus points left this month/);
   });
-  it("shows zero at the full rate when a monthly limit is reached", () => {
-    const text = show(payload([charge("a", "2026-12-05", 3_000)]));
-    expect(text).toContain("₹0 at the full 5X rate today on eligible Gyftr vouchers on SmartBuy.");
-  });
-  it("shows zero today alongside positive monthly room on the same card", () => {
-    const text = show(payload([], [charge("a", "2026-12-27", 10_000, { times: 6 })]));
-    expect(text).toContain("EPM ••0002 ₹0 at the full 6X rate today on eligible iShop vouchers. ₹53,200 of monthly room before the daily limit.");
-  });
-  it("compares cards for the amount in the box and names the better one", () => {
-    const text = show(payload([charge("a", "2026-12-05", 2_900)])); // room for ₹750; the box starts at 10,000
-    expect(text).toMatch(/EPM Most points 1,800 points ₹10,000 at 6X/);
-    expect(text).toMatch(/Infinia 430 points ₹750 at 5X · ₹9,150 at the ordinary rate · ₹100 earns no points/);
-  });
-  it("explains cards that earn nothing on vouchers", () => {
-    expect(show(payload([]))).toContain("Magnus: gift cards have earned no points since 28 August 2026.");
+  it("distinguishes an unknown voucher count from a month without purchases", () => {
+    expect(show(payload([charge("a", "2026-12-05", 400)])))
+      .toContain("Vouchers 1 purchase · voucher count unknown ₹3,000 400");
+    expect(show(payload([]))).toContain("Vouchers None recorded — —");
   });
   it("reports a failure in one line, with no numbers", () => {
-    const text = show({ error: "Couldn’t load your voucher purchases. Please retry." });
-    expect(text).toBe("Can I buy more? Couldn’t load your voucher purchases. Please retry. Retry");
+    const text = show({ error: "Couldn’t load your portal purchases. Please retry." });
+    expect(text).toBe("Couldn’t load your portal purchases. Please retry. Retry");
   });
   it("shows no made-up room while loading and explains an empty Limits view", () => {
-    expect(show(null)).toBe("Can I buy more? Working out your limits…");
-    expect(show({ cards: [], others: [], last_sync: null })).toContain("There are no voucher bonus limits to show for your current cards.");
+    expect(show(null)).toBe("Loading portal bonuses…");
+    expect(show({ cards: [], others: [], last_sync: null })).toContain("No tracked portal bonuses for your current cards.");
+  });
+});
+
+describe("Room left", () => {
+  const card = payload([], [charge("a", "2026-12-27", 10_000, { times: 6 })]).cards[1];
+  const spec = VOUCHER_LIMITS[card.product_key];
+  const usage = monthUsage(spec, card.charges, "2026-12")!;
+  const markup = (current: boolean) => renderToStaticMarkup(createElement(PortalRoomLeft, {
+    item: { card, spec, usage }, today: "2026-12-27", current, amount: "400", onAmount: vi.fn(),
+  }));
+  it("shows shared monthly amounts and puts today and the calculator in a closed disclosure", () => {
+    const html = markup(true);
+    expect(html).toMatch(/<details class="disclosure-panel"><summary[^>]*>Today’s limits and calculator/);
+    const text = html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+    expect(text).toContain("Vouchers ₹53,200 Flights ₹53,200 Hotels ₹24,200 These amounts share one monthly limit.");
+    expect(text).toContain("Vouchers at full bonus today ₹0 Flights at full bonus today ₹0 Hotels at full bonus today ₹0");
+    expect(text).toContain("12 estimated points · 0 bonus");
+  });
+  it("omits today's cap and calculator for a historical month", () => {
+    expect(markup(false)).not.toMatch(/calculator|shared bonus points used today|<input/);
   });
 });
 
 describe("the line on Home", () => {
   it("matches the Vouchers screen", () => {
-    expect(show(payload([charge("a", "2026-12-05", 2_000)]), VoucherRoomLine)).toBe("Estimated voucher spend at full bonus today Infinia ₹7,500 EPM ₹66,600 →");
+    expect(show(payload([charge("a", "2026-12-05", 2_000)]), VoucherRoomLine)).toBe("Portal bonuses this month Infinia 2,000 / 15,000 pts used EPM 0 / 18,000 pts used →");
   });
-  it("uses today's limit before and after midnight in India", () => {
-    const data = payload([], [charge("a", "2026-12-27", 10_000, { times: 6 })]);
-    vi.setSystemTime(new Date("2026-12-27T18:29:59.999Z"));
-    expect(show(data, VoucherRoomLine)).toContain("EPM ₹0");
-    vi.setSystemTime(new Date("2026-12-27T18:30:00.000Z"));
-    expect(show(data, VoucherRoomLine)).toContain("EPM ₹53,200");
+  it("uses the new month at midnight in India", () => {
+    const data = payload([], [charge("a", "2026-12-31", 10_000, { times: 6 })]);
+    vi.setSystemTime(new Date("2026-12-31T18:29:59.999Z"));
+    expect(show(data, VoucherRoomLine)).toContain("EPM 10,000 / 18,000 pts used");
+    vi.setSystemTime(new Date("2026-12-31T18:30:00.000Z"));
+    expect(show(data, VoucherRoomLine)).toContain("EPM 0 / 18,000 pts used");
   });
   it("stays silent without an answer", () => {
     expect(show(null, VoucherRoomLine)).toBe("");
@@ -82,12 +94,12 @@ describe("the line on Home", () => {
 describe("monthly room in the wallet", () => {
   it("shows monthly room immediately while the same card has exhausted the daily cap", () => {
     const data = payload([], [charge("a", "2026-12-27", 10_000, { times: 6 })]);
-    expect(show(data, MonthlyVoucherRoom)).toBe("Dec voucher bonus room Infinia ₹22,500 EPM ₹53,200 Estimated full-rate spend this month, before any daily limit. Can I buy more? →");
-    expect(show(data, VoucherRoomLine)).toContain("EPM ₹0");
+    expect(show(data, MonthlyVoucherRoom)).toBe("Voucher spend left at full bonus · Dec Infinia ₹22,500 EPM ₹53,200 Portal bonuses →");
+    expect(show(data, VoucherRoomLine)).toContain("EPM 10,000 / 18,000 pts used");
   });
 
   it("keeps the failed amount hidden and offers retry", () => {
     expect(show({ error: "unavailable" }, MonthlyVoucherRoom))
-      .toBe("Dec voucher bonus room Couldn’t load monthly bonus room. Retry monthly limits");
+      .toBe("Voucher spend left at full bonus · Dec Couldn’t load monthly bonus room. Retry monthly limits");
   });
 });

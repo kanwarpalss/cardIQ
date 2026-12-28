@@ -10,6 +10,7 @@
 
 import type { LimitPeriod, PurchaseKind, VoucherLimitSpec } from "./rules";
 import { istDay } from "../rewards/dates";
+import { voucherKey } from "../voucher-repeats";
 
 export type PortalTxn = {
   id: string;
@@ -26,7 +27,10 @@ export type PortalTxn = {
 export type PortalBooking = { id: string; ref: string; what: string; ordered_at: string; amount: number | null };
 
 /** Vouchers a charge bought: linked to the charge, or listed in its booking email. */
-export type IssuedVoucher = { txn_id: string | null; gmail_message_id: string; brand: string; face_value: number; code: string | null };
+export type IssuedVoucher = {
+  id?: string; txn_id: string | null; gmail_message_id: string; brand: string; brand_key?: string;
+  face_value: number; code: string | null;
+};
 
 export type LimitCharge = {
   id: string;
@@ -37,6 +41,9 @@ export type LimitCharge = {
   label: string;
   /** Brands bought, when known: "Starbucks, Uber". */
   detail: string | null;
+  /** The canonical wallet rows for this purchase. Codes stay on the server. */
+  issuedVoucherIds?: string[];
+  voucherCount?: number | null;
   times: number;
   amount: number;
   refunded: number;
@@ -61,11 +68,6 @@ export const monthOf = (day: string) => day.slice(0, 7);
 export function addMonths(month: string, by: number): string {
   const [year, m] = month.split("-").map(Number);
   return new Date(Date.UTC(year, m - 1 + by, 1)).toISOString().slice(0, 7);
-}
-
-export function daysInMonth(month: string): number {
-  const [year, m] = month.split("-").map(Number);
-  return new Date(Date.UTC(year, m, 0)).getUTCDate();
 }
 
 /** Whole ₹150 or ₹200 steps in an amount; part steps earn nothing. */
@@ -161,12 +163,13 @@ function brandsOf(vouchers: IssuedVoucher[]): string | null {
 /** Turn one card's portal charges into what each earned. */
 export function buildLimitCharges(
   spec: VoucherLimitSpec, txns: PortalTxn[], bookings: PortalBooking[] = [], vouchers: IssuedVoucher[] = [],
+  pairedBookings?: ReadonlyMap<string, PortalBooking>,
 ): { charges: LimitCharge[]; looseRefunds: LooseRefund[] } {
   const usable = txns.filter(t => Number.isFinite(t.amount_inr) && t.amount_inr > 0 && Number.isFinite(Date.parse(t.txn_at)));
   const purchases = usable.filter(t => t.txn_type === "debit")
     .sort((a, b) => a.txn_at.localeCompare(b.txn_at) || a.id.localeCompare(b.id));
   // Another card's iShop order placed the same minute must not relabel this one.
-  const booked = spec.ishopEmails ? pairBookings(purchases, bookings) : new Map<string, PortalBooking>();
+  const booked = pairedBookings ?? (spec.ishopEmails ? pairBookings(purchases, bookings) : new Map<string, PortalBooking>());
   // A resent confirmation has its own email but the same order reference.
   const sameOrder = new Map<string, Set<string>>();
   for (const b of bookings) sameOrder.set(b.ref, (sameOrder.get(b.ref) ?? new Set()).add(b.id));
@@ -177,9 +180,12 @@ export function buildLimitCharges(
     const emails = booking && sameOrder.get(booking.ref);
     // The same code can sit in two emails; count each voucher once.
     const bought = [...new Map(vouchers
-      .filter(v => v.txn_id === txn.id || emails?.has(v.gmail_message_id))
-      .map((v, i) => [v.code ?? `#${i}`, v])).values()];
-    return { txn, bought, rule: ruleFor(booking?.what ?? txn.descriptor), day: istDay(new Date(txn.txn_at)), refunded: 0 };
+      .filter(v => v.txn_id === txn.id || !pairedBookings && emails?.has(v.gmail_message_id))
+      .map((v, i) => [voucherKey({ ...v, brand_key: v.brand_key || v.brand }) ?? `#${i}`, v])).values()];
+    const found = ruleFor(booking?.what ?? txn.descriptor);
+    const rule = spec.ishopEmails && !booking && found.kind === "other" && bought.length
+      ? ruleFor("shopping voucher") : found;
+    return { txn, bought, rule, day: istDay(new Date(txn.txn_at)), refunded: 0 };
   });
 
   const looseRefunds: LooseRefund[] = [];
@@ -209,6 +215,10 @@ export function buildLimitCharges(
     const earning = blockedFace > 0 && face > 0 ? net * (1 - blockedFace / face) : net;
     return {
       id: txn.id, day, at: txn.txn_at, kind: rule.kind, label: rule.label, detail: brandsOf(bought), times: rule.times,
+      ...(rule.kind === "voucher" && {
+        voucherCount: bought.length || null,
+        issuedVoucherIds: bought.flatMap(v => v.id ? [v.id] : []),
+      }),
       amount: txn.amount_inr, refunded: refunded / 100,
       base: steps(spec, net) * spec.base,
       bonus: steps(spec, earning) * bonusPerStep(spec, rule.times),
@@ -252,6 +262,28 @@ export function monthUsage(spec: VoucherLimitSpec, charges: LimitCharge[], month
   return usage;
 }
 
+export const PORTAL_PURCHASE_TYPES = ["voucher", "flight", "hotel"] as const;
+export type PortalPurchaseType = (typeof PORTAL_PURCHASE_TYPES)[number];
+export const PORTAL_PURCHASE_LABELS: Record<PortalPurchaseType, string> = {
+  voucher: "Vouchers", flight: "Flights", hotel: "Hotels",
+};
+
+export function portalActivity(usage: MonthUsage) {
+  return PORTAL_PURCHASE_TYPES.map(kind => {
+    const charges = usage.charges.filter(charge => charge.kind === kind);
+    return {
+      kind, charges,
+      spent: charges.reduce((sum, c) => sum + paise(c.amount) - paise(c.refunded), 0) / 100,
+      bonus: charges.reduce((sum, charge) => sum + charge.granted, 0),
+      ...(kind === "voucher" && {
+        voucherCount: charges.reduce((sum, c) => sum + (c.voucherCount ?? 0), 0),
+        unmatched: charges.filter(c => c.voucherCount == null).length,
+        walletIds: [...new Set(charges.flatMap(c => c.issuedVoucherIds ?? []))],
+      }),
+    };
+  });
+}
+
 /** Bonus points still open. Leave out `day` to ignore the one-day limit. */
 function roomLeft(usage: MonthUsage, day: string | null, voucher: boolean): number {
   return Math.max(0, Math.min(
@@ -270,10 +302,19 @@ export type VoucherRoom = {
 };
 
 export function voucherRoom(spec: VoucherLimitSpec, usage: MonthUsage, today: string): VoucherRoom {
-  const perStep = bonusPerStep(spec, spec.voucherTimes);
-  const rupees = (points: number) => Math.floor(points / perStep) * spec.unit;
-  const points = roomLeft(usage, null, true);
-  return { points, rupees: rupees(points), todayRupees: rupees(roomLeft(usage, today, true)) };
+  return purchaseRoom(spec, usage, today, "voucher");
+}
+
+export function purchaseRate(spec: VoucherLimitSpec, kind: PortalPurchaseType): number {
+  return kind === "voucher" ? spec.voucherTimes : spec.earns.find(rule => rule.kind === kind)?.times ?? 1;
+}
+
+export function purchaseRoom(spec: VoucherLimitSpec, usage: MonthUsage, today: string, kind: PortalPurchaseType): VoucherRoom {
+  const perStep = bonusPerStep(spec, purchaseRate(spec, kind));
+  const rupees = (points: number) => perStep > 0 ? Math.floor(points / perStep) * spec.unit : 0;
+  const isVoucher = kind === "voucher";
+  const points = roomLeft(usage, null, isVoucher);
+  return { points, rupees: rupees(points), todayRupees: rupees(roomLeft(usage, today, isVoucher)) };
 }
 
 export type PurchaseEstimate = {
@@ -283,13 +324,15 @@ export type PurchaseEstimate = {
   spend: { fullRate: number; partialRate: number; baseRate: number; noPoints: number };
 };
 
-/** Points for buying vouchers worth `rupees` today, in one go. */
-export function estimatePurchase(spec: VoucherLimitSpec, usage: MonthUsage, rupees: number, today: string): PurchaseEstimate {
+/** Points for one eligible purchase made today. */
+export function estimatePurchase(
+  spec: VoucherLimitSpec, usage: MonthUsage, rupees: number, today: string, kind: PortalPurchaseType = "voucher",
+): PurchaseEstimate {
   const count = steps(spec, rupees);
   const base = count * spec.base;
-  const perStep = bonusPerStep(spec, spec.voucherTimes);
-  const bonus = Math.min(count * perStep, roomLeft(usage, today, true));
-  const fullSteps = Math.floor(bonus / perStep);
+  const perStep = bonusPerStep(spec, purchaseRate(spec, kind));
+  const bonus = Math.min(count * perStep, roomLeft(usage, today, kind === "voucher"));
+  const fullSteps = perStep > 0 ? Math.floor(bonus / perStep) : 0;
   const partialSteps = bonus > fullSteps * perStep ? 1 : 0;
   const amount = Number.isFinite(rupees) && rupees > 0 ? paise(rupees) : 0;
   return {
@@ -311,9 +354,3 @@ export function limitMonths(specs: VoucherLimitSpec[], today: string, max = 12):
   for (let month = monthOf(today); month >= first && out.length < max; month = addMonths(month, -1)) out.push(month);
   return out;
 }
-
-/** Days until limits reset on the 1st: 1 on the last day of the month. */
-export const daysToReset = (today: string) => daysInMonth(monthOf(today)) - Number(today.slice(8, 10)) + 1;
-
-/** How far through the month today is, for the even-pace marker (0 to 1). */
-export const monthPace = (today: string) => Number(today.slice(8, 10)) / daysInMonth(monthOf(today));

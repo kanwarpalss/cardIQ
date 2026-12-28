@@ -81,6 +81,7 @@ export default function Home() {
     const url = new URL(window.location.href);
     if (typeof view === "string") url.searchParams.set("view", view);
     else url.searchParams.delete("view");
+    url.searchParams.delete("bonus");
     writeRoute(url.searchParams, typeof view === "string" ? null : view);
     if (url.href !== window.location.href) window.history.pushState(null, "", url);
   }
