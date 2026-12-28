@@ -12,10 +12,14 @@
  *          --model NAME        with --place and no --apply: try another model
  *          --dump FILE         with --place and no --apply: save what it read
  *
+ * Daily runs leave a report in ~/.check-reports/cardiq-prices.json, which AI
+ * HQ's `needs-yes` list collects, including when the run fails.
+ *
  * --place without --apply looks the place up and prints the result, saving
  * nothing. It costs a few cents on the saved Anthropic key.
  */
-import { existsSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "fs";
+import { homedir } from "os";
 import { join } from "path";
 const envPath = join(process.cwd(), ".env.local");
 if (existsSync(envPath)) {
@@ -31,6 +35,8 @@ import { istDay } from "../src/lib/rewards/dates";
 import { lookUpPrices } from "../src/lib/award-prices/lookup";
 import { placeName } from "../src/lib/award-prices/places";
 import { isRunning, loadRuns, placesDue, refreshPlace, type Place } from "../src/lib/award-prices/refresh";
+import { pricesDidNotRun, pricesReport, type Checked } from "../src/lib/award-prices/report";
+import type { CheckReport } from "../src/lib/gmail/charge-watch";
 
 const args = process.argv.slice(2);
 const APPLY = args.includes("--apply");
@@ -38,6 +44,18 @@ const value = (flag: string) => { const i = args.indexOf(flag); return i >= 0 ? 
 const MOST = Math.max(1, Math.min(20, Number(value("--most")) || 4));
 const CHECK_TIMEOUT_MS = 5 * 60000;
 const log = (...m: unknown[]) => console.log(`[prices ${new Date().toISOString()}]`, ...m);
+
+const reportDir = process.env.CHECK_REPORTS_DIR || join(homedir(), ".check-reports");
+const reportFile = join(reportDir, "cardiq-prices.json");
+function lastGood(): string | null {
+  try { return (JSON.parse(readFileSync(reportFile, "utf8")) as CheckReport).last_good ?? null; }
+  catch { return null; } // first run, or an unreadable report
+}
+function saveReport(report: CheckReport) {
+  mkdirSync(reportDir, { recursive: true });
+  writeFileSync(`${reportFile}.tmp`, JSON.stringify(report, null, 2));
+  renameSync(`${reportFile}.tmp`, reportFile);
+}
 
 function placeArg(): Place | null {
   const raw = value("--place");
@@ -79,16 +97,24 @@ async function main() {
     return;
   }
   const client = claude();
-  let failed = 0, cost = 0;
+  let cost = 0;
+  const checked: Checked[] = [];
   const batch = due.slice(0, MOST);
   for (const place of batch) {
     const r = await refreshPlace(sb, client, uid, place, only ? "button" : "monthly", { signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) });
     cost += r.costUsd;
-    if (!r.ok) failed++;
+    checked.push({ name: `${place.kind === "hotel" ? "hotels in " : ""}${placeName(place.place)}`, ok: r.ok, summary: r.summary });
     log(`${r.ok ? "ok" : "FAILED"} ${place.kind} ${placeName(place.place)}: ${r.summary}`);
   }
-  log(`done: ${batch.length - failed} of ${batch.length} checked, ${due.length - batch.length} left for tomorrow, about $${cost.toFixed(3)}`);
-  if (failed && failed === batch.length) process.exitCode = 1;
+  const report = pricesReport(checked, due.length - batch.length, lastGood(), new Date());
+  log(`${report.summary} About $${cost.toFixed(3)}.`);
+  if (!only) saveReport(report);
+  if (!report.ok) process.exitCode = 1;
 }
 
-main().catch((e) => { log("FAILED:", e instanceof Error ? e.message : e); process.exit(1); });
+main().catch((e) => {
+  const message = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e);
+  log("FAILED:", message);
+  if (APPLY && !value("--place")) saveReport(pricesDidNotRun(message, lastGood(), new Date()));
+  process.exit(1);
+});

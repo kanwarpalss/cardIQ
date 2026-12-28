@@ -23,7 +23,19 @@ const PROGRAM_RULES: Partial<Record<ProgramKey, { min: number }>> = { marriott: 
 
 type Rules = Pick<TransferSpec, "min" | "increment"> | undefined;
 type Limit = { points: number; per: "month" | "year" };
-type Way = { path: Path; rules: Rules; minUnits: number; limit: Limit | null };
+/** Every cap that applies. `key` is shared by cards the bank counts together. */
+type Way = { path: Path; rules: Rules; minUnits: number; limits: (Limit & { key: string })[] };
+/** Points already used from each cap by earlier moves in the same plan. */
+type Spent = Map<string, number>;
+
+/** What arrives, or 0 when a stop on the way is too small to move on. */
+function arrives(points: number, path: Path, rules: Rules): number {
+  for (let i = 1; i < path.hops.length; i++) {
+    const least = PROGRAM_RULES[path.hops[i - 1].program]?.min;
+    if (least && convertAlong(points, { ...path, hops: path.hops.slice(0, i) }, rules) < least) return 0;
+  }
+  return convertAlong(points, path, rules);
+}
 
 export type Move = {
   source: Source;
@@ -44,7 +56,7 @@ const MOST_POINTS = 1_000_000_000;
 export function pointsNeeded(path: Path, units: number, rules?: Rules, minUnits = 0): number | null {
   if (!Number.isSafeInteger(units) || units <= 0) return null;
   const want = Math.max(units, minUnits);
-  const lands = (points: number) => convertAlong(points, path, rules);
+  const lands = (points: number) => arrives(points, path, rules);
   let high = 1;
   while (lands(high) < want) {
     high *= 2;
@@ -62,7 +74,7 @@ function waysTo(source: Source, target: ProgramKey, units: number): Way[] {
   if (!source.spec) {
     return bridgeChains(source.program, target).map((chain) => ({
       path: { product_key: source.id, hops: chain.map((b) => ({ program: b.to, ratio: b.ratio, bonus: b.bonus, note: b.note })) },
-      rules: PROGRAM_RULES[source.program], minUnits: 0, limit: null,
+      rules: PROGRAM_RULES[source.program], minUnits: 0, limits: [],
     }));
   }
   const { spec } = source;
@@ -70,36 +82,42 @@ function waysTo(source: Source, target: ProgramKey, units: number): Way[] {
     const first = spec.partners.find((p) => p.program === path.hops[0].program);
     const limits = (spec.limits ?? [])
       .filter((l) => (!l.group || l.group === first?.group) && (!l.program || l.program === first?.program))
-      .map((l): Limit => ({
-        per: l.per,
+      .map((l) => ({
+        per: l.per, key: [spec.product_key, l.group, l.program, l.per].join("|"),
         points: l.points ?? Math.floor(((l.units ?? 0) * path.hops[0].ratio.from) / path.hops[0].ratio.to),
-      }))
-      .sort((a, b) => a.points - b.points);
-    return { path, rules: spec, minUnits: path.hops.length === 1 ? first?.min_units ?? 0 : 0, limit: limits[0] ?? null };
+      }));
+    return { path, rules: spec, minUnits: path.hops.length === 1 ? first?.min_units ?? 0 : 0, limits };
   });
 }
 
+/** The cap that bites first, after what this plan already used. */
+function tightest(way: Way, spent: Spent): Limit | null {
+  const left = way.limits.map((l) => ({ per: l.per, points: Math.max(0, l.points - (spent.get(l.key) ?? 0)) }));
+  return left.sort((a, b) => a.points - b.points)[0] ?? null;
+}
+
 /** The cheapest way to land `units` from one source, whatever its balance. */
-export function cheapestMove(source: Source, target: ProgramKey, units: number): Move | null {
+export function cheapestMove(source: Source, target: ProgramKey, units: number, spent: Spent = new Map()): Move | null {
   let best: Move | null = null;
   for (const way of waysTo(source, target, units)) {
     const points = pointsNeeded(way.path, units, way.rules, way.minUnits);
     if (points == null) continue;
     if (best && (points > best.points || (points === best.points && way.path.hops.length >= best.hops.length))) continue;
+    const limit = tightest(way, spent);
     best = {
-      source, hops: way.path.hops, points, lands: convertAlong(points, way.path, way.rules),
-      over: way.limit && points > way.limit.points ? way.limit : null,
+      source, hops: way.path.hops, points, lands: arrives(points, way.path, way.rules),
+      over: limit && points > limit.points ? limit : null,
     };
   }
   return best;
 }
 
 /** The most one source can add from the balance it has, within the bank's cap. */
-function mostFrom(source: Source, target: ProgramKey): Move | null {
+function mostFrom(source: Source, target: ProgramKey, spent: Spent): Move | null {
   let best: Move | null = null;
   for (const way of waysTo(source, target, source.balance ?? 0)) {
-    const spare = Math.min(source.balance ?? 0, way.limit?.points ?? Infinity);
-    const lands = convertAlong(spare, way.path, way.rules);
+    const spare = Math.min(source.balance ?? 0, tightest(way, spent)?.points ?? Infinity);
+    const lands = arrives(spare, way.path, way.rules);
     if (lands <= 0 || lands < way.minUnits || (best && lands <= best.lands)) continue;
     // The fewest points that still land the same amount: no reason to move spares.
     const points = pointsNeeded(way.path, lands, way.rules, way.minUnits);
@@ -139,16 +157,21 @@ export function topUp(program: ProgramKey, need: number, have: number | null, so
 
   // No one card covers it: combine, using the card that loses least first.
   const pool = sources.filter((s) => s.program !== program && (s.balance ?? 0) > 0)
-    .map((s) => mostFrom(s, program)).filter((m): m is Move => !!m)
-    .sort((a, b) => b.lands / b.points - a.lands / a.points || b.lands - a.lands);
+    .map((s) => mostFrom(s, program, new Map())).filter((m): m is Move => !!m)
+    .sort((a, b) => b.lands / b.points - a.lands / a.points || b.lands - a.lands)
+    .map((m) => m.source);
   const moves: Move[] = [];
+  const spent: Spent = new Map();
   let left = gap;
-  for (const all of pool) {
+  for (const source of pool) {
     if (left <= 0) break;
-    const exact = cheapestMove(all.source, program, left);
-    const move = exact && affordable(exact) ? exact : all;
+    const exact = cheapestMove(source, program, left, spent);
+    const move = exact && affordable(exact) ? exact : mostFrom(source, program, spent);
+    if (!move) continue;
     moves.push(move);
     left -= move.lands;
+    const way = waysTo(source, program, move.lands).find((w) => w.path.hops[0].program === move.hops[0].program && w.path.hops.length === move.hops.length);
+    for (const l of way?.limits ?? []) spent.set(l.key, (spent.get(l.key) ?? 0) + move.points);
   }
   if (left > 0) return { ...base, moves: [], short: left, wanted: single[0] ?? null, maybe };
   // A later, bigger move can make an earlier small one pointless.

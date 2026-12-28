@@ -170,5 +170,11 @@ export function namesFor(key: string): string[] {
   return c ? [c.name, c.key, c.country, ...c.other] : [nameOf(key)];
 }
 
+/** The same without its country, which also stands for every other city in it. */
+export const cityNames = (key: string): string[] => {
+  const c = LIST.find((x) => x.key === key);
+  return c ? [c.name, c.key, ...c.other] : [nameOf(key)];
+};
+
 /** "BLR>SIN" → "Bengaluru to Singapore"; "SIN" → "Singapore". */
 export const placeName = (place: string) => place.split(">").map(nameOf).join(" to ");

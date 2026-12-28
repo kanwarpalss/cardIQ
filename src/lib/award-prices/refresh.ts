@@ -6,7 +6,8 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { istDay } from "@/lib/rewards/dates";
 import { priceKey, type AwardPrice, type PriceKind } from "./book";
-import { lookUpPrices, LookupError, type FoundPrice } from "./lookup";
+import type { FoundPrice } from "./evidence";
+import { lookUpPrices, LookupError } from "./lookup";
 import { placeName } from "./places";
 import { SEED } from "./seed";
 

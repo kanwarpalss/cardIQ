@@ -29,8 +29,11 @@ describe("fewest points that land a number of miles", () => {
       for (const target of ["krisflyer", "qatar_avios", "ba_avios", "marriott", "hilton"] as ProgramKey[]) {
         for (const path of pathsTo(spec, target)) {
           for (const units of [1, 299, 1000, 3801, 7999]) {
+            // Marriott sends nothing on to an airline below 3,000 points.
+            const stuck = (n: number) => path.hops.length > 1 && path.hops[0].program === "marriott"
+              && convertAlong(n, { ...path, hops: path.hops.slice(0, 1) }, spec) < 3000;
             let brute = 1;
-            while (convertAlong(brute, path, spec) < units) brute++;
+            while (convertAlong(brute, path, spec) < units || stuck(brute)) brute++;
             expect(pointsNeeded(path, units, spec), `${product} ${target} ${units}`).toBe(brute);
           }
         }
@@ -41,6 +44,15 @@ describe("fewest points that land a number of miles", () => {
   it("refuses amounts that aren't a whole number of miles", () => {
     const path = pathsTo(transferSpecFor("hdfc_infinia", DEC)!, "krisflyer")[0];
     for (const bad of [0, -1, 1.5, NaN, Infinity]) expect(pointsNeeded(path, bad)).toBeNull();
+  });
+
+  it("never sends fewer than Marriott's 3,000 minimum into a dead end", () => {
+    for (const [program, need] of [["aadvantage", 500], ["virgin", 300]] as const) {
+      const t = topUp(program, need, 0, [premier(50000)]);
+      expect(t.short).toBe(0);
+      for (const m of t.moves) expect(m.points).toBeGreaterThanOrEqual(3000);
+      expect(topUp(program, need, 0, [premier(2999)])).toMatchObject({ moves: [], short: need });
+    }
   });
 
   it("applies Miles & More's 3,000-mile minimum", () => {
@@ -54,6 +66,23 @@ describe("fewest points that land a number of miles", () => {
     expect(m.hops.map((h) => h.program)).toEqual(["finnair", "ba_avios"]);
     // Finnair can't send to Qatar, so that one needs a third step.
     expect(cheapestMove(infinia(1), "qatar_avios", 1000)!.hops.map((h) => h.program)).toEqual(["finnair", "ba_avios", "qatar_avios"]);
+  });
+});
+
+describe("a cap the bank counts per customer", () => {
+  const two = (a: number, b: number) => [card("M1", "axis_magnus_burgundy", a), card("M2", "axis_magnus_burgundy", b)];
+  it("is shared by two cards of the same kind", () => {
+    // 2,00,000 points a year at 5:4 is 1,60,000 miles, however many cards.
+    expect(topUp("krisflyer", 300000, 0, two(250000, 250000))).toMatchObject({ moves: [], short: 140000 });
+    const t = topUp("krisflyer", 150000, 0, two(120000, 120000));
+    expect(t.short).toBe(0);
+    expect(t.moves.reduce((n, m) => n + m.points, 0)).toBeLessThanOrEqual(200000);
+  });
+
+  it("doesn't stop another bank's card making up the rest", () => {
+    const t = topUp("krisflyer", 200000, 0, [...two(250000, 0), infinia(100000)]);
+    expect(t.short).toBe(0);
+    expect(t.moves.map((m) => m.source.name).sort()).toEqual(["Infinia", "M1"]);
   });
 });
 
@@ -163,6 +192,13 @@ describe("whole trips", () => {
     const trips = coveredTrips(book, "luxury", wallet({ held: { krisflyer: 100000, air_india: 50000, jal: 39999 } }), "BLR");
     expect(trips.map((o) => o.price.place)).toEqual(["BLR>SIN", "DEL>MLE"]);
     expect(coveredTrips(book, "economy", wallet(), "BLR")).toEqual([]);
+  });
+
+  it("shows one seat once when several Avios clubs sell it at the same price", () => {
+    const seat = (program: ProgramKey, over: Partial<AwardPrice> = {}) => price({ program, title: "Malaysia Airlines", stops: 1, points: 38500, ...over });
+    const w = wallet({ held: { qatar_avios: 40000 } });
+    const options = planTrip([seat("ba_avios"), seat("qatar_avios"), seat("finnair"), seat("ba_avios", { title: "British Airways" })], 1, w);
+    expect(options.map((o) => [o.price.program, o.price.title])).toEqual([["qatar_avios", "Malaysia Airlines"], ["ba_avios", "British Airways"]]);
   });
 
   it("values Accor points in whole blocks of 2,000", () => {

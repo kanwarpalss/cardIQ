@@ -51,6 +51,22 @@ module.exports = {
         NODE_ENV: "production",
       },
     },
+    // Typical points prices for Points -> Plan (scripts/refresh-prices.ts). Runs
+    // once a day at 09:30, checks only places last checked a month ago, a few
+    // at a time, writes its report, exits.
+    {
+      name: "cardiq-prices",
+      cwd: __dirname,
+      script: "scripts/refresh-prices.ts",
+      args: "--apply",
+      interpreter: "/opt/homebrew/bin/node",
+      interpreter_args: "--import tsx",
+      exec_mode: "fork",
+      instances: 1,
+      autorestart: false,
+      cron_restart: "30 9 * * *",
+      env: { NODE_ENV: "production" },
+    },
     // Missing-charge watch (scripts/charge-watch.ts). Same shape as the deal
     // finder: runs once a day at 07:30, writes its report, exits.
     {

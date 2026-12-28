@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { FoundPrice } from "./lookup";
+import type { FoundPrice } from "./evidence";
 import * as lookup from "./lookup";
 import { failureText, isRunning, MOST_PLACES, placesDue, planSave, pricesHealth, refreshPlace, WATCHED, type PriceRun, type SavedPrice } from "./refresh";
 

@@ -117,7 +117,7 @@ export async function saveVouchers(sb: SupabaseClient, uid: string, msg: Normali
   return added;
 }
 
-async function saveReadings(sb: SupabaseClient, uid: string, state: RewardsState, cards: RewardCard[],
+export async function saveReadings(sb: SupabaseClient, uid: string, state: RewardsState, cards: RewardCard[],
   loyalty: LoyaltyRow[], rewards: RewardBalance[], apply: boolean): Promise<number> {
   let updated = 0;
   const ordered = selectBalanceReadings(state.readings);
