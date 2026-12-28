@@ -38,7 +38,7 @@ const build = (now = NOW, data = DATA) => { const cards = pointsCards(data, now)
 
 describe("whose card is it", () => {
   it.each([
-    ["Magnus Burgundy - Papa", "Papa"], ["Papa's Magnus", "Papa"], ["Papa’s Magnus", "Papa"], ["Magnus (Mum)", "Mum"], ["Infinia – Ravi Kumar", "Ravi Kumar"],
+    ["Magnus Burgundy - Papa", "Papa"], ["Papa's Magnus", "Papa"], ["Papa’s Magnus", "Papa"], ["Magnus (Mum)", "Mum"], ["Infinia – Ravi Kumar", "Ravi Kumar"], ["HSBC Premier - Asha", "Asha"],
     ["Magnus - Burgundy", null], ["HDFC Infinia", null], ["Infinia - 1234", null], ["Axis - Main card", null], ["", null], [null, null], ["Travel - Old", null],
   ])("%s → %s", (nickname, owner) => expect(ownerOf(nickname)).toBe(owner));
 });
