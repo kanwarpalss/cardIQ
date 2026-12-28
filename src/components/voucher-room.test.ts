@@ -6,7 +6,7 @@ import type { LimitCharge } from "@/lib/voucher-limits/limits";
 
 const resource = vi.hoisted(() => ({ value: { data: null as unknown, loading: false, error: null as string | null } }));
 vi.mock("@/lib/voucher-limits-cache", () => ({ useVoucherLimits: () => resource.value, refreshVoucherLimits: vi.fn() }));
-import VoucherRoom, { VoucherRoomLine } from "./VoucherRoom";
+import VoucherRoom, { MonthlyVoucherRoom, VoucherRoomLine } from "./VoucherRoom";
 
 // Made-up purchases.
 const charge = (id: string, day: string, bonus: number, p: Partial<LimitCharge> = {}): LimitCharge => ({
@@ -76,5 +76,18 @@ describe("the line on Home", () => {
   it("stays silent without an answer", () => {
     expect(show(null, VoucherRoomLine)).toBe("");
     expect(show({ error: "x" }, VoucherRoomLine)).toBe("");
+  });
+});
+
+describe("monthly room in the wallet", () => {
+  it("shows monthly room immediately while the same card has exhausted the daily cap", () => {
+    const data = payload([], [charge("a", "2026-12-27", 10_000, { times: 6 })]);
+    expect(show(data, MonthlyVoucherRoom)).toBe("Dec voucher bonus room Infinia ₹22,500 EPM ₹53,200 Estimated full-rate spend this month, before any daily limit. Can I buy more? →");
+    expect(show(data, VoucherRoomLine)).toContain("EPM ₹0");
+  });
+
+  it("keeps the failed amount hidden and offers retry", () => {
+    expect(show({ error: "unavailable" }, MonthlyVoucherRoom))
+      .toBe("Dec voucher bonus room Couldn’t load monthly bonus room. Retry monthly limits");
   });
 });

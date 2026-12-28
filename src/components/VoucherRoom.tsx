@@ -268,3 +268,29 @@ export function VoucherRoomLine({ onOpen }: { onOpen: () => void }) {
     </span>
   </button>;
 }
+
+export function MonthlyVoucherRoom({ onOpen }: { onOpen: () => void }) {
+  const { data, loading, error } = useVoucherLimits();
+  const today = istDay(new Date());
+  const month = monthOf(today);
+  const items = cardMonths(data, month);
+  const issue = data?.error ?? error;
+  return <section aria-label="Monthly voucher bonus room" className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-rim bg-sage px-4 py-3">
+    <div className="min-w-0 flex-1 basis-60">
+      <h2 className="font-semibold text-mist">{monthName(month, "short")} voucher bonus room</h2>
+      {issue ? <p role="alert" className="text-sm text-ruby">Couldn’t load monthly bonus room.</p>
+        : loading && !data ? <p role="status" className="text-sm">Working out the monthly limits…</p>
+          : !items.length ? <p className="text-sm">No tracked voucher bonus limits.</p>
+            : <>
+              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                {items.map(({ card, spec, usage }) => <span key={card.id}>{nameOf(card)} <strong className="tabular-nums">{inr(voucherRoom(spec, usage, today).rupees)}</strong></span>)}
+              </div>
+              <p className="mt-1 text-sm text-mist/85">Estimated full-rate spend this month, before any daily limit.</p>
+            </>}
+    </div>
+    <button type="button" onClick={issue ? () => void refreshVoucherLimits() : onOpen}
+      className="min-h-11 rounded-lg border border-rim bg-surface px-3 text-sm font-semibold text-teal hover:bg-raised">
+      {issue ? "Retry monthly limits" : "Can I buy more? →"}
+    </button>
+  </section>;
+}

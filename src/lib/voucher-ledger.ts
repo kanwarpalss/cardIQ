@@ -89,12 +89,16 @@ export function summarizeVoucherLedger(
     if (!byId.has(v.id)) byId.set(v.id, { drawn: 0, remaining: 0, spends: [] });
   }
 
+  const seen = new Set<string>();
   for (const o of orders) {
     for (const d of o.draws ?? []) {
       const summary = byId.get(d.voucherId);
       if (!summary) continue; // draw points at a voucher we don't have — skip
       const amt = Number(d.amount);
       if (!Number.isFinite(amt) || amt === 0) continue;
+      const key = JSON.stringify([o.id, d.voucherId, round2(amt)]);
+      if (seen.has(key)) continue;
+      seen.add(key);
       summary.drawn += amt;
       const spend: LedgerSpend = { orderId: o.id, merchant: o.merchant, amount: round2(amt), orderAt: o.orderAt };
       // Only carry evidence when present — a legacy draw without it stays a bare

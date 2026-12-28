@@ -27,4 +27,5 @@ export const useVouchersAll = vouchersAll.useResource;
 
 export const refreshVouchersAll = vouchersAll.refresh;
 export const refreshVouchersAfterChange = vouchersAll.refreshAfterMutation;
+export const patchVouchersAll = vouchersAll.patch;
 export const voucherChangeEvent = "cardiq:vouchers-changed";

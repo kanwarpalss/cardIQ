@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { istDay } from "@/lib/rewards/dates";
-import { parseSavedVoucher, recordedVoucherUse, voucherWalletItems, walletItemIsUsed, walletItemNeedsReview, type PurchasedVoucher } from "./voucher-wallet";
+import {
+  groupWalletPurchases, parseSavedVoucher, recordedVoucherUse, voucherWalletItems, walletItemIsUsed,
+  walletItemNeedsReview, walletReviewShortlist, walletUsageReason, type PurchasedVoucher,
+} from "./voucher-wallet";
 
 const draw = (amount: number, evidence?: string) => ({ amount, evidence });
 const purchase: PurchasedVoucher = {
@@ -36,6 +39,50 @@ describe("voucher review", () => {
       istDay(new Date("2026-12-25T18:30:00.000Z")))[0];
     expect(expired).toMatchObject({ expired: true, starred: true, marked: "unused", recorded: "likely-used" });
     expect(walletItemNeedsReview(expired)).toBe(false);
+  });
+
+  it("ranks a fixed slice of eligible vouchers by expiry risk and supporting evidence", () => {
+    const today = "2026-12-20";
+    const row = (id: string, via?: string, overrides: Partial<PurchasedVoucher> = {}) => ({
+      ...purchase, id, valid_till: "2027-02-01",
+      spends: [{ ...draw(100, via), orderId: `o-${id}`, merchant: "Shop", orderAt: "2026-11-02" }],
+      ...overrides,
+    });
+    const ordinary = Array.from({ length: 21 }, (_, i) => row(`fifo-${i}`, "inferred_fifo"));
+    const refund = row("refund", "inferred_fifo");
+    refund.spends.push({ ...draw(-0.01, "email"), orderId: "refund", merchant: "Shop", orderAt: "2026-11-03" });
+    const items = voucherWalletItems([
+      ...ordinary, ordinary[0], refund,
+      row("expired", "inferred_split", { valid_till: "2026-12-19" }),
+      row("soon", "inferred_fifo", { valid_till: today }),
+      row("split", "inferred_split"), row("receipt", "email"),
+      row("hand-mark", "inferred_split", { wallet_status: "unused" }), row("legacy"),
+    ], [], today);
+    const shortlist = walletReviewShortlist(items, today);
+    expect(shortlist).toHaveLength(18);
+    expect(new Set(shortlist.map(item => item.id)).size).toBe(18);
+    expect(shortlist.slice(0, 2).map(item => item.id)).toEqual(["soon", "split"]);
+    for (const id of ["expired", "refund", "receipt", "legacy", "hand-mark"]) {
+      expect(shortlist.some(item => item.id === id)).toBe(false);
+    }
+    expect(walletUsageReason(shortlist[0])).toContain("same-brand orders");
+    expect(walletUsageReason(shortlist[1])).toContain("split payment");
+  });
+
+  it("groups only the same bought brand on the same India calendar date", () => {
+    const at = (id: string, purchased_at: string, brand = "Shop", brand_key = "shop") =>
+      ({ ...purchase, id, purchased_at, brand, brand_key });
+    const items = voucherWalletItems([
+      at("before", "2026-12-31T18:29:59.999Z"),
+      at("after", "2026-12-31T18:30:00Z"),
+      at("same", "2027-01-01T00:05:00+05:30", "Shop Gift Cards"),
+      at("jp1", "2027-01-01", "東京", "unknown"), at("jp2", "2027-01-01", "京都", "unknown"),
+      at("bad1", ""), at("bad2", "invalid"),
+    ], [], "2027-01-01");
+    expect(groupWalletPurchases(items).map(group => [group.day, group.items.map(item => item.id)])).toEqual([
+      ["2026-12-31", ["before"]], ["2027-01-01", ["after", "same"]], ["2027-01-01", ["jp1"]],
+      ["2027-01-01", ["jp2"]], [null, ["bad1"]], [null, ["bad2"]],
+    ]);
   });
 });
 

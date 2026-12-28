@@ -11,6 +11,17 @@ const order = (id: string, merchant: string, orderAt: string, draws: Array<[stri
 });
 
 describe("summarizeVoucherLedger", () => {
+  it("counts repeated entries for one order once and still counts independent purchases and refunds", () => {
+    const original = order("o1", "Shop", "2026-01-01", [["A", 50], ["A", 50]]);
+    const first = summarizeVoucherLedger([v("A", 100)], [original, original]).get("A")!;
+    expect(first).toMatchObject({ drawn: 50, remaining: 50 });
+    expect(first.spends).toHaveLength(1);
+    const second = order("o2", "Shop", "2026-01-02", [["A", 50]]);
+    const refund = order("o3", "Shop", "2026-01-03", [["A", -0.01]]);
+    expect(summarizeVoucherLedger([v("A", 100)], [original, second, refund]).get("A"))
+      .toMatchObject({ drawn: 99.99, remaining: 0.01 });
+  });
+
   it("basic single draw: drawn + remaining + one spend", () => {
     const out = summarizeVoucherLedger([v("A", 2000)], [order("o1", "Amazon", "2026-01-01", [["A", 500]])]);
     const a = out.get("A")!;

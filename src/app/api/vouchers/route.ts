@@ -4,7 +4,7 @@ import { isMissingColumnError, isMissingTableError } from "@/lib/supabase/errors
 import { summarizeVoucherLedger, type LedgerOrder } from "@/lib/voucher-ledger";
 import { fetchAllPaginated, type PageResult } from "@/lib/paginate";
 import { withoutRepeats, type RepeatableVoucher } from "@/lib/voucher-repeats";
-import { optionalVoucherText, parseSavedVoucher, type SavedVoucher } from "@/lib/voucher-wallet";
+import { optionalVoucherText, parseSavedVoucher, VOUCHER_BULK_LIMIT, type SavedVoucher } from "@/lib/voucher-wallet";
 
 // GET /api/vouchers — the Gyftr voucher ledger (V2 feature C).
 //
@@ -33,6 +33,44 @@ const respond = (body: unknown, status = 200) => NextResponse.json(body, {
 });
 const uuid = (value: unknown): value is string =>
   typeof value === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
+const kinds = ["purchased", "saved"] as const;
+type UsageTarget = { kind: (typeof kinds)[number]; id: string };
+const editableStatuses = ["used", "unused"];
+
+function isUsageTarget(value: unknown): value is UsageTarget {
+  if (value === null || typeof value !== "object") return false;
+  const target = value as Partial<UsageTarget>;
+  return (target.kind === "purchased" || target.kind === "saved") && uuid(target.id);
+}
+
+async function bulkUsage(client: Awaited<ReturnType<typeof createClient>>, userId: string, body: {
+  targets?: unknown; value?: unknown;
+}) {
+  if (body.value !== "used" && body.value !== "unused" || !Array.isArray(body.targets) ||
+      !body.targets.length || body.targets.length > VOUCHER_BULK_LIMIT || !body.targets.every(isUsageTarget)) {
+    return respond({ error: "Choose the vouchers and a valid usage status." }, 400);
+  }
+  const targets: UsageTarget[] = body.targets;
+  const status = body.value;
+  const results = await Promise.allSettled(kinds.map(async kind => {
+    const ids = [...new Set(targets.filter(target => target.kind === kind).map(target => target.id.toLowerCase()))];
+    if (!ids.length) return [];
+    const saved = kind === "saved";
+    const fields = saved ? { status, wallet_reviewed: true, updated_at: new Date().toISOString() } : { wallet_status: status };
+    const update = client.from(saved ? "perk_vouchers" : "vouchers").update(fields).eq("user_id", userId).in("id", ids);
+    const { data, error } = await (saved ? update.in("status", editableStatuses) : update).select("id");
+    if (error) throw error;
+    return (data ?? []).map(row => ({ kind, id: row.id as string }));
+  }));
+  // The two tables are written separately. State exactly which rows saved so
+  // a partial failure can be retried without touching successes again.
+  const updated = results.flatMap(result => result.status === "fulfilled" ? result.value : []);
+  const savedKeys = new Set(updated.map(target => `${target.kind}:${target.id}`));
+  const skipped = [...new Set(targets.map(target => `${target.kind}:${target.id.toLowerCase()}`))]
+    .filter(key => !savedKeys.has(key)).length;
+  const failed = results.some(result => result.status === "rejected");
+  return respond({ updated, skipped, error: failed ? "Some voucher changes couldn’t be saved." : null }, updated.length ? 200 : failed ? 503 : 409);
+}
 
 export async function GET() {
   const supabase = await createClient();
@@ -177,6 +215,7 @@ export async function PATCH(req: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return respond({ error: "Sign in to update a voucher." }, 401);
   const body = await req.json().catch(() => null);
+  if (body?.action === "bulk-usage") return bulkUsage(supabase, user.id, body);
   if (!uuid(body?.id) || (body.kind !== "purchased" && body.kind !== "saved")) {
     return respond({ error: "Choose a voucher to update." }, 400);
   }
@@ -194,8 +233,10 @@ export async function PATCH(req: Request) {
   }
   if (!fields) return respond({ error: "Choose a valid change for this voucher." }, 400);
   if (!purchased) fields.updated_at = new Date().toISOString();
-  const result = await supabase.from(purchased ? "vouchers" : "perk_vouchers").update(fields)
-    .eq("user_id", user.id).eq("id", body.id).select("id").maybeSingle();
+  const update = supabase.from(purchased ? "vouchers" : "perk_vouchers").update(fields)
+    .eq("user_id", user.id).eq("id", body.id);
+  const result = await (!purchased && body.action === "usage" ? update.in("status", editableStatuses) : update)
+    .select("id").maybeSingle();
   if (result.error) return respond({ error: "Couldn’t save the voucher change. Please retry." }, 503);
   return result.data ? respond({ id: result.data.id }) : respond({ error: "That voucher is no longer available." }, 404);
 }

@@ -4,22 +4,27 @@ import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react
 import { fmtDate } from "@/lib/format";
 import { VOUCHER_TYPE_LABELS } from "@/lib/redemptions";
 import { istDay } from "@/lib/rewards/dates";
-import { refreshVouchersAfterChange, refreshVouchersAll, useVouchersAll, voucherChangeEvent } from "@/lib/vouchers-cache";
-import VoucherRoom from "./VoucherRoom";
-import { voucherWalletItems, walletItemIsUsed, walletItemNeedsReview, type SavedVoucher, type WalletItem } from "@/lib/voucher-wallet";
+import { patchVouchersAll, refreshVouchersAfterChange, refreshVouchersAll, useVouchersAll, voucherChangeEvent } from "@/lib/vouchers-cache";
+import VoucherRoom, { MonthlyVoucherRoom } from "./VoucherRoom";
+import { NavIcon } from "./AppNavigation";
+import {
+  groupWalletPurchases, VOUCHER_BULK_LIMIT, VOUCHER_REVIEW_LIMIT, voucherWalletItems, walletItemCanSetUsage, walletItemIsUsed,
+  walletItemKey, walletItemNeedsReview, walletReviewShortlist, walletUsageReason, type SavedVoucher, type VoucherUse, type WalletItem,
+} from "@/lib/voucher-wallet";
 
 const PAGE = 12;
 const walletViewKey = "cardiq:voucher-wallet:view";
+const reviewKey = "cardiq:voucher-wallet:review";
 const control = "min-h-11 w-full min-w-0 rounded-lg border border-rim bg-ink px-3 py-2 text-sm text-mist";
 const button = "min-h-11 rounded-lg border border-rim px-3 py-2 text-sm font-medium text-teal hover:bg-raised disabled:opacity-50";
 const primary = "min-h-11 rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
 const inr = (value: number) => "₹" + value.toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const views = ["Current", "Starred", "Review", "History", "All"] as const;
 type View = typeof views[number];
-const sortModes = ["Expiry first", "Recently added", "Brand A–Z", "Highest value"] as const;
+const sortModes = ["Priority", "Expiry first", "Recently added", "Brand A–Z", "Highest value"] as const;
 type Order = typeof sortModes[number];
 const recordedLabels = {
-  used: "Fully drawn in the ledger",
+  used: "Used · receipt or manual match",
   "likely-used": "Likely used",
   "some-use": "Some use recorded",
   "likely-some-use": "Likely partly used",
@@ -101,6 +106,25 @@ function stateLabel(item: WalletItem) {
   return recordedLabels[item.recorded];
 }
 
+function VoucherIcon({ brand }: { brand: string }) {
+  const type = /pharm|health/i.test(brand) ? "health" : /basket|blinkit|grocery|instamart/i.test(brand) ? "groceries"
+    : /shell|fuel/i.test(brand) ? "fuel" : "retail";
+  const tones = { health: "bg-sage text-teal", groceries: "bg-sage text-teal", fuel: "bg-peach text-amber", retail: "summary-lilac" };
+  return <span aria-hidden="true" className={`grid size-9 shrink-0 place-items-center rounded-lg [&_svg]:size-5 ${tones[type]}`}>
+    {type === "health" ? <span className="text-xl">+</span>
+      : type === "groceries" ? <NavIcon tab="Orders" /> : <NavIcon tab="Vouchers" />}
+  </span>;
+}
+
+function VoucherCheck({ checked, disabled, label, onChange }: {
+  checked: boolean; disabled: boolean; label: string; onChange: () => void;
+}) {
+  return <label className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-raised">
+    <input type="checkbox" aria-label={label} checked={checked} disabled={disabled} onChange={onChange}
+      className="size-4 accent-teal" />
+  </label>;
+}
+
 function WalletDetails({ item, enabled, busy, onPatch, onEdit, onRemove }: {
   item: WalletItem; enabled: boolean; busy: boolean;
   onPatch: (action: "usage" | "notes", value: string | null) => void; onEdit: () => void; onRemove: () => void;
@@ -108,6 +132,7 @@ function WalletDetails({ item, enabled, busy, onPatch, onEdit, onRemove }: {
   const [notes, setNotes] = useState(item.notes ?? "");
   const [editNotes, setEditNotes] = useState(false);
   const source = item.source;
+  const reason = walletUsageReason(item);
   return (
     <div className="space-y-3 border-t border-wire bg-raised/40 px-4 py-3 text-sm">
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-mist/80">
@@ -126,6 +151,7 @@ function WalletDetails({ item, enabled, busy, onPatch, onEdit, onRemove }: {
       {source.kind === "purchased" && (source.row.spends.length > 0 ? (
         <div className="space-y-1">
           <h3 className="font-medium">Recorded voucher activity</h3>
+          {reason && !["used", "likely-used", "likely-some-use"].includes(item.recorded) && <p>{reason}.</p>}
           <ul className="space-y-1">
             {source.row.spends.map((spend, index) => <li key={index} className="flex items-baseline justify-between gap-2">
               <span className="min-w-0 break-words">{spend.merchant} · {date(spend.orderAt)} · {spend.evidence === "manual" ? "Manually matched" :
@@ -143,8 +169,8 @@ function WalletDetails({ item, enabled, busy, onPatch, onEdit, onRemove }: {
         <button type="button" className={button} disabled={busy} onClick={() => setEditNotes(false)}>Cancel</button>
       </form>}
       <div className="flex flex-wrap gap-2">
-        {item.marked !== "used" && <button type="button" className={button} disabled={!enabled || busy} onClick={() => onPatch("usage", "used")}>Mark used</button>}
-        {item.marked !== "unused" && <button type="button" className={button} disabled={!enabled || busy} onClick={() => onPatch("usage", "unused")}>Mark unused</button>}
+        {walletItemCanSetUsage(item) && item.marked !== "used" && <button type="button" className={button} disabled={!enabled || busy} onClick={() => onPatch("usage", "used")}>Mark used</button>}
+        {walletItemCanSetUsage(item) && item.marked !== "unused" && <button type="button" className={button} disabled={!enabled || busy} onClick={() => onPatch("usage", "unused")}>Mark unused</button>}
         {source.kind === "purchased" ? <>
           {item.marked && <button type="button" className={button} disabled={!enabled || busy} onClick={() => onPatch("usage", null)}>Use recorded evidence</button>}
           {!editNotes && <button type="button" className={button} disabled={!enabled || busy} onClick={() => setEditNotes(true)}>{item.notes ? "Edit note" : "Add note"}</button>}
@@ -159,30 +185,47 @@ function WalletDetails({ item, enabled, busy, onPatch, onEdit, onRemove }: {
 
 export type VoucherView = "wallet" | "limits";
 
-export default function VouchersTab({ view, openCurrent, onViewChange, onChanged }: {
-  view: VoucherView; openCurrent: boolean; onViewChange: (view: VoucherView) => void; onChanged?: () => void;
+function VouchersHeader({ view, onViewChange, addVoucher, addDisabled }: {
+  view: VoucherView; onViewChange: (view: VoucherView) => void; addVoucher?: () => void; addDisabled?: boolean;
 }) {
-  return <div className="max-w-5xl mx-auto px-4 sm:px-6 py-7 space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="font-serif text-3xl font-semibold">Vouchers</h1>
-      <div className="view-switch" role="group" aria-label="Vouchers section">
-        <button type="button" aria-pressed={view === "wallet"} onClick={() => onViewChange("wallet")}>Wallet</button>
-        <button type="button" aria-pressed={view === "limits"} onClick={() => onViewChange("limits")}>Bonus limits</button>
-      </div>
+  return <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:flex sm:flex-wrap sm:gap-3">
+    <h1 className="font-serif text-3xl font-semibold">Vouchers</h1>
+    {addVoucher && <button type="button" className={`${primary} sm:order-3`} disabled={addDisabled} onClick={addVoucher}>Add voucher</button>}
+    <div className="view-switch col-span-2 row-start-2 sm:order-2 sm:ml-auto" role="group" aria-label="Vouchers section">
+      <button type="button" aria-pressed={view === "wallet"} onClick={() => onViewChange("wallet")}>Wallet</button>
+      <button type="button" aria-pressed={view === "limits"} onClick={() => onViewChange("limits")}>Bonus limits</button>
     </div>
-    {view === "wallet" ? <VoucherWallet onChanged={onChanged} /> : <VoucherRoom openCurrent={openCurrent} />}
   </div>;
 }
 
-function VoucherWallet({ onChanged }: { onChanged?: () => void }) {
+export default function VouchersTab({ view, openCurrent, onViewChange, onChanged }: {
+  view: VoucherView; openCurrent: boolean; onViewChange: (view: VoucherView, currentMonth?: boolean) => void; onChanged?: () => void;
+}) {
+  return <div className="max-w-5xl mx-auto px-4 sm:px-6 py-7 space-y-4">
+    {view === "wallet" ? <VoucherWallet onChanged={onChanged} onViewChange={onViewChange} /> : <>
+      <VouchersHeader view={view} onViewChange={onViewChange} />
+      <VoucherRoom openCurrent={openCurrent} />
+    </>}
+  </div>;
+}
+
+function VoucherWallet({ onChanged, onViewChange }: {
+  onChanged?: () => void; onViewChange: (view: VoucherView, currentMonth?: boolean) => void;
+}) {
   const { data, loading, error: fetchError } = useVouchersAll();
   const [view, setView] = useState<View>("Current");
   const [search, setSearch] = useState("");
   const [brand, setBrand] = useState("");
   const [sort, setSort] = useState<Order>("Expiry first");
-  const [includeExpired, setIncludeExpired] = useState(false);
+  const [reviewKeys, setReviewKeys] = useState<string[] | null>(null);
+  const [restored, setRestored] = useState(false);
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<string | null>(null);
+  const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set());
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [bulkMessage, setBulkMessage] = useState<string | null>(null);
+  const [retryBulk, setRetryBulk] = useState<VoucherUse | null>(null);
   const [form, setForm] = useState<{ id: string; initial: VoucherForm; existing: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -191,6 +234,12 @@ function VoucherWallet({ onChanged }: { onChanged?: () => void }) {
 
   useEffect(() => {
     try {
+      const review = JSON.parse(sessionStorage.getItem(reviewKey) ?? "null");
+      if (review?.day === today && Array.isArray(review.keys)) {
+        setReviewKeys(review.keys.filter((key: unknown) => typeof key === "string").slice(0, VOUCHER_REVIEW_LIMIT));
+      } else {
+        setReviewKeys(null);
+      }
       const stored: unknown = JSON.parse(sessionStorage.getItem(walletViewKey) ?? "null");
       if (!stored || typeof stored !== "object") return;
       const saved = stored as Record<string, unknown>;
@@ -198,45 +247,140 @@ function VoucherWallet({ onChanged }: { onChanged?: () => void }) {
       if (sortModes.includes(saved.sort as Order)) setSort(saved.sort as Order);
       if (typeof saved.search === "string") setSearch(saved.search);
       if (typeof saved.brand === "string") setBrand(saved.brand);
-      if (typeof saved.includeExpired === "boolean") setIncludeExpired(saved.includeExpired);
+      if (typeof saved.page === "number" && Number.isInteger(saved.page) && saved.page >= 1) setPage(saved.page);
+      if (Array.isArray(saved.openGroups)) setOpenGroups(new Set(saved.openGroups.filter(key => typeof key === "string")));
     } catch (error) { console.warn("Couldn’t restore voucher filters.", error); }
-  }, []);
+    finally { setRestored(true); }
+  }, [today]);
 
-  function filters(update: Partial<{ view: View; search: string; brand: string; sort: Order; includeExpired: boolean }>) {
+  function remember(update: Partial<{ view: View; search: string; brand: string; sort: Order; page: number; openGroups: string[] }>) {
+    try { sessionStorage.setItem(walletViewKey, JSON.stringify({ view, search, brand, sort, page, openGroups: [...openGroups], ...update })); }
+    catch (error) { console.warn("Couldn’t remember voucher filters.", error); }
+  }
+
+  function clearSelection() {
+    setSelected(new Set());
+    setRetryBulk(null);
+    setBulkMessage(null);
+  }
+
+  function filters(update: Partial<{ view: View; search: string; brand: string; sort: Order }>) {
     if (update.view !== undefined) setView(update.view);
     if (update.search !== undefined) setSearch(update.search);
     if (update.brand !== undefined) setBrand(update.brand);
     if (update.sort !== undefined) setSort(update.sort);
-    if (update.includeExpired !== undefined) setIncludeExpired(update.includeExpired);
     setPage(1);
-    try { sessionStorage.setItem(walletViewKey, JSON.stringify({ view, search, brand, sort, includeExpired, ...update })); }
-    catch (error) { console.warn("Couldn’t remember voucher filters.", error); }
+    clearSelection();
+    remember({ ...update, page: 1 });
   }
 
   const items = useMemo(() => voucherWalletItems(data?.vouchers ?? [], data?.savedVouchers ?? [], today), [data, today]);
   const brands = useMemo(() => [...new Set(items.map(item => item.brand))].sort((a, b) => a.localeCompare(b)), [items]);
+  const topReview = useMemo(() => walletReviewShortlist(items, today), [items, today]);
+  useEffect(() => {
+    if (!restored || view !== "Review" || !data || data.error || reviewKeys !== null || !topReview.length) return;
+    const keys = topReview.map(walletItemKey);
+    setReviewKeys(keys);
+    try { sessionStorage.setItem(reviewKey, JSON.stringify({ day: today, keys })); }
+    catch (error) { console.warn("Couldn’t remember today’s voucher review.", error); }
+  }, [view, data, reviewKeys, restored, today, topReview]);
+  const review = useMemo(() => {
+    if (reviewKeys === null) return topReview;
+    const byKey = new Map(items.filter(walletItemNeedsReview).map(item => [walletItemKey(item), item]));
+    return reviewKeys.flatMap(key => byKey.get(key) ?? []);
+  }, [reviewKeys, topReview, items]);
   const filtered = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("en-IN");
-    return items.filter(item => {
+    return (view === "Review" ? review : items).filter(item => {
       if (view === "Current" && (item.expired || item.archived || walletItemIsUsed(item) || walletItemNeedsReview(item))) return false;
       if (view === "Starred" && !item.starred) return false;
-      if (view === "Review" && (!walletItemNeedsReview(item) || item.expired && !includeExpired)) return false;
       if (view === "History" && !(item.expired || item.archived || walletItemIsUsed(item))) return false;
       if (brand && item.brand !== brand) return false;
       const codeTail = item.source.row.code?.slice(-4);
       return !query || [item.brand, item.title, item.notes, codeTail].some(value => value?.toLocaleLowerCase("en-IN").includes(query));
     }).sort((a, b) => {
+      if (view === "Review" && sort === "Priority") return 0;
       if (sort === "Recently added") return b.added.localeCompare(a.added);
       if (sort === "Brand A–Z") return a.brand.localeCompare(b.brand);
       if (sort === "Highest value") return (b.value ?? -1) - (a.value ?? -1);
       return (a.expires ?? "9999").localeCompare(b.expires ?? "9999") || b.added.localeCompare(a.added);
     });
-  }, [items, search, brand, view, includeExpired, sort]);
-  const reviewCount = items.filter(item => !item.expired && walletItemNeedsReview(item)).length;
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE));
+  }, [items, review, search, brand, view, sort]);
+  const groups = useMemo(() => groupWalletPurchases(filtered), [filtered]);
+  const pageSize = view === "Review" ? VOUCHER_REVIEW_LIMIT : PAGE;
+  const pageCount = Math.max(1, Math.ceil(groups.length / pageSize));
   const currentPage = Math.min(page, pageCount);
+  const visibleGroups = groups.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const selectedItems = visibleGroups.flatMap(group => group.items).filter(item =>
+    selected.has(walletItemKey(item)) && walletItemCanSetUsage(item));
   const loadError = data?.error ?? fetchError;
-  const itemKey = (item: WalletItem) => `${item.source.kind}:${item.id}`;
+
+  function setSelection(members: WalletItem[], add: boolean) {
+    const next = new Set(selectedItems.map(walletItemKey));
+    for (const item of members) {
+      if (add) next.add(walletItemKey(item));
+      else next.delete(walletItemKey(item));
+    }
+    if (next.size > VOUCHER_BULK_LIMIT) {
+      setBulkMessage(`Select up to ${VOUCHER_BULK_LIMIT} vouchers at a time.`);
+      return;
+    }
+    setSelected(next);
+    setRetryBulk(null);
+    setBulkMessage(null);
+  }
+
+  function toggleGroup(key: string) {
+    const next = new Set(openGroups);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    setOpenGroups(next);
+    remember({ openGroups: [...next] });
+  }
+
+  async function saveSelection(value: VoucherUse) {
+    if (!selectedItems.length || writeInFlight.current) return;
+    writeInFlight.current = true;
+    setBusy(true);
+    setBulkMessage(null);
+    setRetryBulk(null);
+    const targets = selectedItems.map(item => ({ kind: item.source.kind, id: item.id }));
+    try {
+      const response = await fetch("/api/vouchers", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "bulk-usage", value, targets }),
+      });
+      const result = await response.json();
+      if (!Array.isArray(result?.updated)) throw new Error("Invalid save response");
+      const sent = new Set(selectedItems.map(walletItemKey));
+      const updated = new Set<string>();
+      for (const target of result.updated) {
+        const key = `${target?.kind}:${target?.id}`;
+        if (sent.has(key)) updated.add(key);
+      }
+      if (updated.size) {
+        patchVouchersAll(previous => ({
+          ...previous,
+          vouchers: previous.vouchers.map(row => updated.has(`purchased:${row.id}`) ? { ...row, wallet_status: value } : row),
+          savedVouchers: previous.savedVouchers?.map(row => updated.has(`saved:${row.id}`) ? { ...row, status: value, wallet_reviewed: true } : row),
+        }));
+        window.dispatchEvent(new Event(voucherChangeEvent));
+        onChanged?.();
+      }
+      setSelected(new Set([...sent].filter(key => !updated.has(key))));
+      const incomplete = sent.size - updated.size;
+      if (incomplete && result.error) setRetryBulk(value);
+      setBulkMessage(`${updated.size} marked ${value}.${incomplete ? ` ${incomplete} ${result.error ? "couldn’t be saved" : "no longer editable"}.` : ""}`);
+      if (updated.size || incomplete) await refreshVouchersAfterChange();
+    } catch {
+      setBulkMessage("Couldn’t read the result of that change.");
+      setRetryBulk(value);
+      await refreshVouchersAfterChange();
+    } finally {
+      setBusy(false);
+      writeInFlight.current = false;
+    }
+  }
 
   async function change(method: "POST" | "PATCH" | "DELETE", input?: unknown, id?: string) {
     if (writeInFlight.current) return false;
@@ -274,32 +418,96 @@ function VoucherWallet({ onChanged }: { onChanged?: () => void }) {
     setForm(null);
   }
 
+  function canChange(item: WalletItem) {
+    return item.source.kind === "purchased" ? data?.walletReady === true : data?.savedWalletReady === true;
+  }
+
+  function voucherRow(item: WalletItem, grouped: boolean, day: string | null) {
+    const key = walletItemKey(item);
+    const enabled = canChange(item);
+    const expanded = open === key;
+    const reason = walletUsageReason(item);
+    const label = item.source.row.code ? `${item.brand} ending ${item.source.row.code.slice(-4)}`
+      : `${item.brand}${item.title ? ` · ${item.title}` : ""}`;
+    return <article key={key} aria-label={label} className={grouped ? "border-t border-wire" : ""}>
+      <div className="flex items-start gap-1.5 p-2 sm:gap-3 sm:p-3">
+        {selecting && <VoucherCheck checked={selected.has(key)} disabled={busy || !enabled || !walletItemCanSetUsage(item)}
+          label={`Select ${label}`} onChange={() => setSelection([item], !selected.has(key))} />}
+        {!grouped && !selecting && <div className="pt-1"><VoucherIcon brand={item.brand} /></div>}
+        <button type="button" aria-expanded={expanded} className="flex min-h-11 min-w-0 flex-1 flex-wrap items-start justify-between gap-x-3 gap-y-1 rounded-lg px-2 py-1.5 text-left hover:bg-raised"
+          onClick={() => setOpen(expanded ? null : key)}>
+          <span className="min-w-0 flex-1 basis-32">
+            <span className="block break-words font-semibold text-mist">
+              {grouped ? item.source.row.code ? `Ends in ${item.source.row.code.slice(-4)}` : "Voucher"
+                : `${item.brand}${item.title ? ` · ${item.title}` : ""}`}
+            </span>
+            <span className={`mt-0.5 block text-sm font-medium ${walletItemNeedsReview(item) ? "text-amber" : "text-mist"}`}>{stateLabel(item)}</span>
+            {reason && (item.recorded === "likely-used" || item.recorded === "likely-some-use") &&
+              <span className="block text-sm text-mist/85">{reason}</span>}
+            <span className={`block text-sm ${item.expired ? "text-ruby" : "text-mist/85"}`}>
+              {!grouped && day && `Bought ${date(day)} · `}
+              {item.expires ? `${item.expired ? "Expired" : "Expires"} ${date(item.expires)}`
+                : item.expired ? "Marked expired" : "Expiry unknown"}{item.archived && " · Archived"}
+            </span>
+          </span>
+          <span className="shrink-0 text-right text-sm font-semibold tabular-nums">
+            {item.value !== null && inr(item.value)} <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
+            {item.value !== null && <span className="block text-xs font-normal text-mist/85">{item.source.kind === "purchased" ? "Face value" : "Saved value"}</span>}
+          </span>
+        </button>
+        <button type="button" disabled={busy || !enabled} aria-label={`Star ${label}`} aria-pressed={item.starred}
+          className={`grid size-11 shrink-0 place-items-center rounded-lg text-xl text-teal hover:bg-raised disabled:opacity-50 ${item.starred ? "bg-peach text-gold" : ""}`}
+          onClick={() => void change("PATCH", { kind: item.source.kind, id: item.id, action: "star", value: !item.starred })}>
+          <span aria-hidden="true">{item.starred ? "★" : "☆"}</span>
+        </button>
+      </div>
+      {expanded && <WalletDetails key={`${key}:${item.notes ?? ""}`} item={item} enabled={enabled} busy={busy}
+        onPatch={(action, value) => void change("PATCH", { kind: item.source.kind, id: item.id, action, value })}
+        onEdit={() => { if (item.source.kind === "saved") setForm({ id: item.id, initial: fromSaved(item.source.row), existing: true }); }}
+        onRemove={() => { if (window.confirm("Remove this saved voucher?")) void change("DELETE", undefined, item.id); }} />}
+    </article>;
+  }
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-end gap-3">
-        <button type="button" className={primary} disabled={data?.savedAvailable !== true || busy}
-          onClick={() => { setError(null); setForm({ id: newVoucherId(), initial: blank, existing: false }); }}>Add voucher</button>
-      </div>
+      <VouchersHeader view="wallet" onViewChange={onViewChange} addDisabled={data?.savedAvailable !== true || busy}
+        addVoucher={() => { setError(null); setForm({ id: newVoucherId(), initial: blank, existing: false }); }} />
+      <MonthlyVoucherRoom onOpen={() => onViewChange("limits", true)} />
       {error && <div role="alert" className="rounded-xl border border-ruby/30 bg-peach p-3 text-sm text-ruby">{error}</div>}
       {form && <VoucherEditor key={form.id} initial={form.initial} existing={form.existing} busy={busy} onClose={() => { setForm(null); setError(null); }} onSave={saveForm} />}
       {data && data.walletReady === false && <p className="rounded-xl border border-rim bg-surface p-3 text-sm">Voucher decisions and stars will be available once the wallet database update is installed.</p>}
-      <div role="group" aria-label="Voucher views" className="view-switch flex-wrap">
-        {views.map(option => <button type="button" key={option} aria-pressed={view === option} onClick={() => filters({ view: option })}>
-          {option}{option === "Review" && ` (${reviewCount})`}
+      <div role="group" aria-label="Voucher views" className="view-switch flex-wrap [&>button]:!px-2 sm:[&>button]:!px-3">
+        {views.map(option => <button type="button" key={option} disabled={busy} aria-pressed={view === option}
+          onClick={() => filters({ view: option, sort: option === "Review" ? "Priority" : sort === "Priority" ? "Expiry first" : sort })}>
+          {option}{option === "Review" && ` (${review.length})`}
         </button>)}
       </div>
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(9rem,1fr)_minmax(9rem,1fr)]">
-        <input type="search" aria-label="Search vouchers" className={control} placeholder="Search brand, note or code ending…" value={search} onChange={e => filters({ search: e.target.value })} />
-        <WalletSelect aria-label="Voucher brand" value={brand} onChange={e => filters({ brand: e.target.value })}>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+        <input type="search" disabled={busy} aria-label="Search vouchers" className={`${control} col-span-2 sm:col-span-1`} placeholder="Search brand, note or code ending…" value={search} onChange={e => filters({ search: e.target.value })} />
+        <WalletSelect aria-label="Voucher brand" disabled={busy} value={brand} onChange={e => filters({ brand: e.target.value })}>
           <option value="">All brands</option>{brands.map(value => <option key={value} value={value}>{value}</option>)}
         </WalletSelect>
-        <WalletSelect aria-label="Sort vouchers" value={sort} onChange={e => filters({ sort: e.target.value as Order })}>
-          {sortModes.map(value => <option key={value}>{value}</option>)}
+        <WalletSelect aria-label="Sort vouchers" disabled={busy} value={sort} onChange={e => filters({ sort: e.target.value as Order })}>
+          {sortModes.filter(value => view === "Review" || value !== "Priority").map(value => <option key={value}>{value}</option>)}
         </WalletSelect>
       </div>
-      {view === "Review" && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-peach p-3 text-sm">
-        <p>These look fully used. Open one to see the evidence before deciding.</p>
-        <label className="inline-flex min-h-11 items-center gap-2"><input type="checkbox" checked={includeExpired} onChange={e => filters({ includeExpired: e.target.checked })} /> Include expired</label>
+      {filtered.length > 0 && !loadError && <div className={`flex flex-wrap items-center gap-2 ${selecting ? "rounded-xl border border-rim bg-sage p-2" : view === "Review" ? "rounded-xl bg-peach px-3 py-2" : ""}`}>
+        {view === "Review" && !selecting && <p className="min-w-0 flex-1 basis-40 text-sm">
+          Likely redemptions. Open a voucher to see the match before deciding.
+        </p>}
+        <button type="button" className={`${button} bg-surface`} disabled={busy} aria-pressed={selecting} onClick={() => {
+          setSelecting(!selecting);
+          clearSelection();
+        }}>{selecting ? "Done selecting" : "Select vouchers"}</button>
+        {selecting && <>
+          <span role="status" className="px-1 text-sm font-medium">{selectedItems.length} selected</span>
+          <button type="button" className={button} disabled={!selectedItems.length || busy} onClick={() => void saveSelection("used")}>Mark selected used</button>
+          <button type="button" className={button} disabled={!selectedItems.length || busy} onClick={() => void saveSelection("unused")}>Mark selected unused</button>
+        </>}
+      </div>}
+      {bulkMessage && <div role={retryBulk ? "alert" : "status"} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rim bg-surface px-3 py-2 text-sm">
+        <span>{bulkMessage}</span>
+        {retryBulk && selectedItems.length > 0 && <button type="button" className={button} disabled={busy} onClick={() => void saveSelection(retryBulk)}>Retry remaining</button>}
       </div>}
       {loading && !data ? <p role="status" className="text-sm">Loading vouchers…</p> : loadError ? (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ruby/30 bg-surface p-3 text-sm">
@@ -308,46 +516,48 @@ function VoucherWallet({ onChanged }: { onChanged?: () => void }) {
         </div>
       ) : filtered.length === 0 ? <p className="rounded-xl border border-rim bg-surface p-5 text-sm">No vouchers match this view.</p> : (
         <>
-          <div className="divide-y divide-wire overflow-hidden rounded-2xl border border-rim bg-surface shadow-card">
-            {filtered.slice((currentPage - 1) * PAGE, currentPage * PAGE).map(item => {
-              const key = itemKey(item);
-              const enabled = item.source.kind === "purchased" ? data?.walletReady === true : data?.savedWalletReady === true;
-              const expanded = open === key;
-              return <article key={key} aria-label={item.brand}>
-                <div className="flex items-start gap-2 p-3 sm:p-4">
-                  <button type="button" disabled={busy || !enabled} aria-label={`Star ${item.brand}`} aria-pressed={item.starred}
-                    className={`${button} shrink-0 text-lg ${item.starred ? "bg-peach text-gold" : ""}`}
-                    onClick={() => void change("PATCH", { kind: item.source.kind, id: item.id, action: "star", value: !item.starred })}>
-                    <span aria-hidden="true">{item.starred ? "★" : "☆"}</span>
-                  </button>
-                  <button type="button" aria-expanded={expanded} className="flex min-h-11 min-w-0 flex-1 flex-wrap justify-between gap-x-3 gap-y-1 rounded-lg px-2 py-1.5 text-left hover:bg-raised"
-                    onClick={() => setOpen(expanded ? null : key)}>
-                    <span className="min-w-0 flex-1">
-                      <span className="block break-words font-semibold text-mist">{item.brand}{item.title && ` · ${item.title}`}</span>
-                      <span className={`block text-sm ${walletItemNeedsReview(item) ? "text-amber" : "text-mist/85"}`}>{stateLabel(item)}</span>
-                      <span className={`block text-xs ${item.expired ? "text-ruby" : "text-mist/85"}`}>{item.expires ? `${item.expired ? "Expired" : "Expires"} ${date(item.expires)}` : item.expired ? "Marked expired" : "Expiry unknown"}{item.archived && " · Archived"}</span>
-                    </span>
-                    <span className="shrink-0 text-right text-sm font-semibold tabular-nums">
-                      {item.value === null ? "" : inr(item.value)} <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
-                      {item.value !== null && <span className="block text-xs font-normal text-mist/80">{item.source.kind === "purchased" ? "Face value" : "Saved value"}</span>}
-                    </span>
-                  </button>
-                </div>
-                {expanded && <WalletDetails key={`${key}:${item.notes ?? ""}`} item={item} enabled={enabled} busy={busy}
-                  onPatch={(action, value) => void change("PATCH", { kind: item.source.kind, id: item.id, action, value })}
-                  onEdit={() => { if (item.source.kind === "saved") setForm({ id: item.id, initial: fromSaved(item.source.row), existing: true }); }}
-                  onRemove={() => { if (window.confirm("Remove this saved voucher?")) void change("DELETE", undefined, item.id); }} />}
-              </article>;
+          <div className="space-y-2">
+            {visibleGroups.map(group => {
+              const { key, brand: groupBrand, items: members, day } = group;
+              const expanded = openGroups.has(key) || members.some(item => walletItemKey(item) === open);
+              const allowed = members.filter(item => canChange(item) && walletItemCanSetUsage(item));
+              const allSelected = allowed.length > 0 && allowed.every(item => selected.has(walletItemKey(item)));
+              const selectedInGroup = allowed.filter(item => selected.has(walletItemKey(item))).length;
+              const labels = new Map<string, number>();
+              for (const item of members) labels.set(stateLabel(item), (labels.get(stateLabel(item)) ?? 0) + 1);
+              const breakdown = [...labels].map(([label, count]) => `${count} ${label.toLocaleLowerCase("en-IN")}`).join(" · ");
+              return <div key={key} className="overflow-hidden rounded-xl border border-rim bg-surface shadow-card">
+                {members.length === 1 ? voucherRow(members[0], false, day) : <>
+                  <div className="flex items-center gap-1.5 bg-raised/55 px-2 py-1.5 sm:gap-3 sm:px-3">
+                    {selecting && <VoucherCheck checked={allSelected} disabled={busy || !allowed.length}
+                      label={`Select this ${groupBrand} purchase group`} onChange={() => setSelection(allowed, !allSelected)} />}
+                    <button type="button" aria-expanded={expanded} className="flex min-h-11 min-w-0 flex-1 items-start gap-2 rounded-lg px-1 py-1 text-left hover:bg-raised"
+                      onClick={() => { if (expanded) setOpen(null); if (openGroups.has(key) || !expanded) toggleGroup(key); }}>
+                      <VoucherIcon brand={groupBrand} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words font-semibold">{groupBrand}</span>
+                        <span className="block text-sm text-mist/85">{date(day ?? "")} · {members.length} vouchers{selecting && selectedInGroup > 0 && ` · ${selectedInGroup} selected`}</span>
+                        <span className="block text-sm text-mist/85">{breakdown}</span>
+                      </span>
+                      <span className="shrink-0 text-right text-sm font-semibold tabular-nums">
+                        {inr(members.reduce((total, item) => total + (item.value ?? 0), 0))} <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
+                        <span className="block text-xs font-normal text-mist/85">Face value</span>
+                      </span>
+                    </button>
+                  </div>
+                  {expanded && members.map(item => voucherRow(item, true, null))}
+                </>}
+              </div>;
             })}
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          {(view !== "Review" || search.trim() || brand || pageCount > 1) && <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span role="status">{filtered.length.toLocaleString("en-IN")} voucher{filtered.length === 1 ? "" : "s"}</span>
             {pageCount > 1 && <div className="flex items-center gap-2">
-              <button type="button" className={button} disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>Previous</button>
+              <button type="button" className={button} disabled={busy || currentPage <= 1} onClick={() => { clearSelection(); setPage(currentPage - 1); remember({ page: currentPage - 1 }); }}>Previous</button>
               <span>{currentPage} of {pageCount}</span>
-              <button type="button" className={button} disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>Next</button>
+              <button type="button" className={button} disabled={busy || currentPage >= pageCount} onClick={() => { clearSelection(); setPage(currentPage + 1); remember({ page: currentPage + 1 }); }}>Next</button>
             </div>}
-          </div>
+          </div>}
         </>
       )}
     </div>

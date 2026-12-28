@@ -47,3 +47,32 @@ it("retries the same saved voucher ID without rewriting any existing row", async
   expect(chain.upsert).toHaveBeenLastCalledWith(expect.objectContaining({ id, user_id: owner, expires_on: null }),
     { onConflict: "id", ignoreDuplicates: true });
 });
+
+it("reports exactly which requested vouchers were saved when a table update fails", async () => {
+  const chain = () => ({ update: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+    in: vi.fn().mockReturnThis(), select: vi.fn() });
+  const purchased = chain();
+  purchased.select.mockResolvedValue({ data: [{ id }], error: null });
+  const saved = chain();
+  saved.select.mockRejectedValue(new Error("injected saved voucher failure"));
+  mocks.from.mockImplementation(table => table === "vouchers" ? purchased : saved);
+  const result = await PATCH(request("PATCH", { action: "bulk-usage", value: "unused",
+    user_id: "foreign", targets: [{ kind: "purchased", id }, { kind: "saved", id }, { kind: "purchased", id }] }));
+  expect(result.status).toBe(200);
+  expect(await result.json()).toEqual({
+    updated: [{ kind: "purchased", id }], skipped: 1, error: "Some voucher changes couldn’t be saved.",
+  });
+  expect(purchased.update).toHaveBeenCalledWith({ wallet_status: "unused" });
+  expect(saved.update).toHaveBeenCalledWith({ status: "unused", wallet_reviewed: true, updated_at: expect.any(String) });
+  expect(purchased.eq).toHaveBeenCalledWith("user_id", owner);
+  expect(saved.eq).toHaveBeenCalledWith("user_id", owner);
+  expect(purchased.in.mock.calls).toEqual([["id", [id]]]);
+  expect(saved.in.mock.calls).toEqual([["id", [id]], ["status", ["used", "unused"]]]);
+});
+
+it.each([[], [{ kind: "voucher", id }], [{ kind: "saved", id: "bad" }],
+  Array(101).fill({ kind: "purchased", id })].map(targets => ({ targets })))("rejects invalid bulk target lists before writing", async ({ targets }) => {
+  const result = await PATCH(request("PATCH", { action: "bulk-usage", value: "used", targets }));
+  expect(result.status).toBe(400);
+  expect(mocks.from).not.toHaveBeenCalled();
+});

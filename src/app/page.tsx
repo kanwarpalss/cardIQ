@@ -169,9 +169,9 @@ export default function Home() {
           setSpendView(view); setViewUrl(view === "cards" ? "spend-by-card" : "spend");
         }} />}
         {tab === "Orders"   && <OrdersTab onReview={focus => { navigate("Review"); setReviewFocus(focus); }} />}
-        {tab === "Vouchers" && <VouchersTab view={voucherView} openCurrent={voucherOpenCurrent} onViewChange={view => {
+        {tab === "Vouchers" && <VouchersTab view={voucherView} openCurrent={voucherOpenCurrent} onViewChange={(view, current = false) => {
           if (view === voucherView) return;
-          setVoucherOpenCurrent(false);
+          setVoucherOpenCurrent(current);
           setVoucherView(view);
           setViewUrl(view === "limits" ? "voucher-limits" : "vouchers");
         }} onChanged={refreshExpiringCount} />}
