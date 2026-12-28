@@ -87,7 +87,7 @@ export default function PartnerSheet({ program, cards, rateChange, accounts, nex
         {trips.map((t) => (
           <button key={t.kind + t.place} type="button" className="li" onClick={() => onTrip(tripOf(t.kind, t.place))}>
             <span>{placeName(t.place)}<br /><span className="sm soft">{t.kind === "flight" ? [t.detail, t.title].filter(Boolean).join(" on ") : t.title}</span></span>
-            <b className="num">{fmtNum(t.points)}{t.kind === "hotel" && <span className="sm soft plain"> a night</span>}</b>
+            <b className="num">{fmtNum(t.points)}<span className="sm soft plain">{t.kind === "hotel" ? " a night" : " a seat"}</span></b>
           </button>
         ))}
       </> : guide?.examples?.length ? <>

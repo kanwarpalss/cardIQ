@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AwardPrice } from "@/lib/award-prices/book";
 import type { LoyaltyRow, RewardBalanceRow } from "@/lib/perks";
 import { planWallet, pointsCards } from "@/lib/points/wallet";
@@ -30,6 +30,11 @@ const BOOK = [
   hotel("marriott", "Made-up Palace", 50000), hotel("hilton", "Made-up Towers", 60000), hotel("ihg", "Made-up Inn", 30000, { currency: "SGD" }),
 ];
 
+// What the browser remembers. One seat keeps the sums below easy to check.
+let seats: number | null = 1;
+vi.stubGlobal("window", globalThis);
+vi.stubGlobal("localStorage", { getItem: (k: string) => (k === "cardiq-points:travellers" && seats != null ? String(seats) : null), setItem: () => {} });
+
 const render = (over: Partial<PlanProps> = {}, state: CheckState = { status: "idle" }) => renderToStaticMarkup(createElement(Plan, {
   book: BOOK, wallet: WALLET, now: NOW, trip: null, onTrip: () => {}, only: null, onOnly: () => {}, home: "BLR", setHome: () => {},
   check: { stateOf: () => state, start: () => {} }, health: { ok: true, text: "Prices that move are checked again every month." }, offers: {}, ...over }));
@@ -47,6 +52,15 @@ describe("the start page", () => {
       "Bengaluru to Singapore Singapore Airlines, business, nonstop KrisFlyer 45,000 60,000",
       "Singapore, 3 nights Made-up Palace Marriott 1,50,000 1,60,000",
     ]);
+  });
+  it("plans for three seats until he picks another number", () => {
+    seats = null;
+    try {
+      // 60,000 miles cover one 45,000 seat, not three, so only the hotel is covered.
+      expect(rowsOf(render())).toEqual(["Singapore, 3 nights Made-up Palace Marriott 1,50,000 1,60,000"]);
+      expect(rowsOf(render({ book: [flight("krisflyer", "Singapore Airlines", 20000)] }))).toEqual(["Bengaluru to Singapore, 3 seats Singapore Airlines, business, nonstop KrisFlyer 60,000 60,000"]);
+      expect(text(render({ trip: FLY }))).toMatch(/1,35,000 miles needed .*₹18,000 taxes, about .*Find 3 seats on Singapore Airlines/);
+    } finally { seats = 1; }
   });
   it("narrowed to one programme, shows what to move from which card", () => {
     const t = text(render({ only: "miles_and_more" }));

@@ -22,6 +22,8 @@ import type { PriceCheck } from "./usePriceCheck";
 /** Where a flight starts when he flies to the city he usually leaves from. */
 const BACKUP_HOME = "DEL";
 const MOST_TRAVELLERS = 9, MOST_NIGHTS = 14;
+/** The family flies together, so a plan starts with three seats, never one. */
+const FAMILY_SEATS = 3;
 const FIRST_ROWS = 7;
 
 export type PlanProps = {
@@ -50,7 +52,7 @@ type Choices = {
 
 export default function Plan(props: PlanProps) {
   const [style, setStyle] = useRemembered<Style>("style", "luxury", oneOf("economy", "luxury"));
-  const [travellers, setTravellers] = useRemembered("travellers", 1, wholeBetween(1, MOST_TRAVELLERS));
+  const [travellers, setTravellers] = useRemembered("travellers", FAMILY_SEATS, wholeBetween(1, MOST_TRAVELLERS));
   const [nights, setNights] = useRemembered("nights", 3, wholeBetween(1, MOST_NIGHTS));
   const choices: Choices = { style, setStyle, travellers, setTravellers, nights, setNights };
   return <>
@@ -61,7 +63,7 @@ export default function Plan(props: PlanProps) {
 
 // ── Start ───────────────────────────────────────────────────────────────────
 
-function Start({ book, wallet, onTrip, only, onOnly, style, setStyle, nights, setNights, home, setHome }: PlanProps & Choices) {
+function Start({ book, wallet, onTrip, only, onOnly, style, setStyle, travellers, nights, setNights, home, setHome }: PlanProps & Choices) {
   const [from, setFrom] = useState(home);
   const [to, setTo] = useState<string | null>(null);
   const [place, setPlace] = useState<string | null>(null);
@@ -69,11 +71,11 @@ function Start({ book, wallet, onTrip, only, onOnly, style, setStyle, nights, se
   const [stayError, setStayError] = useState<string | null>(null);
 
   const rows = useMemo(() => {
-    if (!only) return coveredTrips(book, style, wallet, home, nights);
+    if (!only) return coveredTrips(book, style, wallet, home, nights, travellers);
     return book.filter((p) => p.program === only && p.style === style)
-      .flatMap((p) => planTrip([p], p.kind === "hotel" ? nights : 1, wallet))
+      .flatMap((p) => planTrip([p], p.kind === "hotel" ? nights : travellers, wallet))
       .sort((a, b) => Number(b.price.place.startsWith(`${home}>`)) - Number(a.price.place.startsWith(`${home}>`)) || effort(a.topUp) - effort(b.topUp) || a.total - b.total);
-  }, [only, book, style, wallet, home, nights]);
+  }, [only, book, style, wallet, home, nights, travellers]);
   const { shown, hidden, showAll } = useMore(rows, 10, `${only}${style}`);
 
   return <>
@@ -123,7 +125,7 @@ function Start({ book, wallet, onTrip, only, onOnly, style, setStyle, nights, se
         const { price } = o;
         return (
           <button key={`${price.kind}${price.place}${o.id}`} type="button" className="row idea" onClick={() => onTrip(tripOf(price.kind, price.place))}>
-            <b>{placeName(price.place)}{price.kind === "hotel" && `, ${plural(nights, "night")}`}</b>
+            <b>{placeName(price.place)}{price.kind === "hotel" ? `, ${plural(nights, "night")}` : travellers > 1 ? `, ${travellers} seats` : ""}</b>
             <span className="soft">{price.title}{price.kind === "flight" && price.detail ? `, ${lowerFirst(price.detail)}` : ""}</span>
             <span className="path plain">{only ? <Chain moves={shownMoves(o.topUp)} program={price.program} /> : <Prog program={price.program} />}</span>
             <b className="num">{fmtNum(o.total)}</b>

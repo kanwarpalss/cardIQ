@@ -411,11 +411,12 @@ export function planTrip(prices: AwardPrice[], units: number, wallet: Wallet): O
   });
 }
 
-/** Trips the saved balances already pay for, one per programme and place. */
-export function coveredTrips(book: AwardPrice[], style: Style, wallet: Wallet, home: string, nights = 3, most = 5): Option[] {
+/** Trips the saved balances already pay for, one per programme and place:
+ *  this many seats, or nights in one room. */
+export function coveredTrips(book: AwardPrice[], style: Style, wallet: Wallet, home: string, nights = 3, seats = 1, most = 5): Option[] {
   const where = (p: AwardPrice) => p.place.split(">").at(-1)!;
   const covered = book.filter((p) => p.style === style)
-    .flatMap((p) => planTrip([p], p.kind === "hotel" ? nights : 1, wallet))
+    .flatMap((p) => planTrip([p], p.kind === "hotel" ? nights : seats, wallet))
     .filter((o) => o.topUp.gap === 0 && o.topUp.have != null && !o.parts)
     .sort((a, b) =>
       Number(a.by != null) - Number(b.by != null)

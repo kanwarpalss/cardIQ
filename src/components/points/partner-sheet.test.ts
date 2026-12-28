@@ -25,7 +25,7 @@ describe("one programme's sheet", () => {
     const t = text(render("krisflyer", { accounts: [account(60000)], next: { on: "2027-05-31", amount: 2300 }, book: [price("BLR>SIN", "luxury", 45000)] }));
     expect(t).toContain("Star Alliance Singapore KrisFlyer You have 60,000 miles");
     expect(t).toMatch(/From Now From 1 Jan Infinia 1:1 1:1 Magnus .*5:4 5:2/);
-    expect(t).toContain("Bengaluru to Singapore Business, nonstop on Singapore Airlines 45,000");
+    expect(t).toContain("Bengaluru to Singapore Business, nonstop on Singapore Airlines 45,000 a seat");
     expect(t).toContain("2,300 of yours expire on 31 May 2027.");
   });
   it("one ratio column when January changes nothing for this programme", () => {
