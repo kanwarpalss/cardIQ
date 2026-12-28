@@ -85,7 +85,7 @@ export const PROGRAM_GROUPS: { key: Alliance | "hotel"; label: string }[] = [
   { key: "star", label: "Star Alliance" },
   { key: "oneworld", label: "oneworld" },
   { key: "skyteam", label: "SkyTeam" },
-  { key: "none", label: "Other airlines" },
+  { key: "none", label: "No alliance" },
   { key: "hotel", label: "Hotels" },
 ];
 

@@ -1,5 +1,5 @@
 // Shapes shared by the deal finder: the daily job (scripts/find-deals.ts)
-// writes Deals, the Rewards → Deals screen reads and scores them.
+// writes Deals, the Points → Deals screen reads and scores them.
 //
 // Only FACTS are stored (what the email or post said). Whether a deal is
 // reachable from KP's cards, and how good it is, is worked out at read time

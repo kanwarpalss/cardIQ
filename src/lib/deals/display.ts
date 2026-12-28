@@ -1,5 +1,5 @@
-// How a deal is worded on screen — shared by Rewards → Live deals and the
-// Home panel, so the two can never describe the same deal differently.
+// How a deal is worded on screen — shared by Points → Deals and the Home
+// panel, so the two can never describe the same deal differently.
 
 import { fmtDate } from "@/lib/format";
 import { PROGRAMS } from "@/lib/transfer-partners/programs";
@@ -28,4 +28,18 @@ export function kindLine(d: Pick<StoredDeal, "kind" | "from_bank" | "from_progra
   if (d.kind === "ratio_change") return "Partner change";
   const from = d.from_bank ? BANK_NAMES[d.from_bank] : d.from_program ? PROGRAMS[d.from_program].name : d.from_other;
   return from ? `Transfer bonus from ${from}` : "Transfer bonus";
+}
+
+/** The offer in a few words, for a list that already names the programme:
+ *  "Up to 55% extra on bought points", "50% off bought Avios". */
+export function offerLine(d: Pick<StoredDeal, "kind" | "program" | "from_bank" | "from_program" | "from_other" | "bonus_pct" | "discount_pct" | "headline" | "evidence">): string {
+  if (d.kind === "ratio_change" || (d.bonus_pct == null && d.discount_pct == null)) {
+    const said = d.headline.replace(/^[^:]{2,40}: /, ""); // the row already names the programme
+    return said.charAt(0).toUpperCase() + said.slice(1);
+  }
+  const upTo = /\bup to\b/i.test(`${d.headline} ${d.evidence}`);
+  const line = d.discount_pct != null ? `${d.discount_pct}% off bought ${PROGRAMS[d.program].unit}`
+    : d.kind === "buy_points" ? `${d.bonus_pct}% extra on bought ${PROGRAMS[d.program].unit}`
+    : `${d.bonus_pct}% extra on points moved from ${d.from_bank ? BANK_NAMES[d.from_bank] : d.from_program ? PROGRAMS[d.from_program].name : d.from_other ?? "partners"}`;
+  return upTo ? `Up to ${line}` : line;
 }

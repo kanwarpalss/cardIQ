@@ -1,5 +1,5 @@
 // Transfer arithmetic and route finding. Pure functions — no React, no I/O —
-// so every number the Transfer partners screen shows is unit-tested here.
+// so every number the Points screens show is unit-tested here.
 
 import { PROGRAMS, BRIDGES, type Bridge, type ProgramKey, type Ratio } from "./programs";
 import type { TransferSpec } from "./cards";

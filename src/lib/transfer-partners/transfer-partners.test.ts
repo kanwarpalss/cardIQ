@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { PROGRAMS, BRIDGES, type ProgramKey } from "./programs";
 import { TRANSFER_SPECS } from "./cards";
-import { ROUTES } from "./routes";
+import { SEED } from "@/lib/award-prices/seed";
 import {
   convert, usablePoints, pathsTo, convertAlong, bestPath, matchProgram, strength, fmtRatio,
   betterIndirect, parsePointsInput,
@@ -57,9 +57,9 @@ describe("transfer partner data", () => {
     }
   });
 
-  it("every route is reachable from at least one card", () => {
-    for (const r of ROUTES) {
-      expect(bestPath(Object.values(TRANSFER_SPECS), r.target), r.id).not.toBeNull();
+  it("every programme the price book starts with is reachable from at least one card", () => {
+    for (const p of SEED) {
+      expect(bestPath(Object.values(TRANSFER_SPECS), p.program), `${p.program} ${p.place}`).not.toBeNull();
     }
   });
 

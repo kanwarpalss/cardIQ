@@ -15,7 +15,7 @@ describe("phone navigation", () => {
     const primary = html.split('aria-label="Phone navigation"')[1].split("</nav>")[0];
     const more = html.split('aria-label="More sections"')[1].split("</nav>")[0];
     expect(primary.match(/<button/g)).toHaveLength(5);
-    for (const label of ["Home", "Spend", "Rewards", "Cards", "More"]) expect(primary).toContain(`>${label}</span>`);
+    for (const label of ["Home", "Spend", "Points", "Cards", "More"]) expect(primary).toContain(`>${label}</span>`);
     for (const label of TABS.filter(tab => !["Overview", "Spend", "Redemptions", "Cards"].includes(tab))) {
       expect(more).toContain(`<strong>${label}</strong>`);
     }

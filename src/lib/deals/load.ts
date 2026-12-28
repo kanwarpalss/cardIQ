@@ -1,4 +1,4 @@
-// Browser-side loader for Rewards → Live deals. Reads through Supabase RLS
+// Browser-side loader for Points → Deals. Reads through Supabase RLS
 // (own rows only), the same way the rest of the Redemptions section loads.
 
 import { createClient } from "@/lib/supabase/client";

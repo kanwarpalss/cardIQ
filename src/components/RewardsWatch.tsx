@@ -66,7 +66,7 @@ export function RewardsWatchView({
         <button type="button" className={link} onClick={onDismissError}>Dismiss error</button>
       </p>}
       {open[0] && !expanded ? <div className="mt-2">{renderRow(open[0])}</div> : null}
-      <details className="mt-2" open={expanded || undefined}>
+      <details className="mt-2">
         <summary className="cursor-pointer text-xs text-gold">{expanded ? "Alerts and source coverage" : "More alerts and options"}</summary>
         <div className="mt-3 space-y-3">
           {details.filter(notice => !voucherAlert(notice) && !emailAlert(notice)).map(renderRow)}
@@ -122,8 +122,11 @@ function AlertRow({ notice, onDecision, busy }: { notice: RewardNotice; onDecisi
   </div>;
 }
 
-export default function RewardsWatch({ expanded = false, onOpen, onVouchers }: {
-  expanded?: boolean; onOpen?: () => void; onVouchers?: () => void;
+export default function RewardsWatch({ expanded = false, quiet = false, onOpen, onVouchers }: {
+  expanded?: boolean;
+  /** Keep checking and sending browser alerts, but show nothing here. */
+  quiet?: boolean;
+  onOpen?: () => void; onVouchers?: () => void;
 }) {
   const [data, setData] = useState<WatchData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -223,6 +226,7 @@ export default function RewardsWatch({ expanded = false, onOpen, onVouchers }: {
     try { localStorage.setItem(visibilityKey, hidden ? "1" : "0"); } catch { /* session preference still applies */ }
   }
 
+  if (quiet) return null;
   return <>
     <RewardsWatchView data={data} expanded={expanded} inAppHidden={inAppHidden} onVisibilityChange={setAlertVisibility}
       onDecision={(notice, decision) => void decide(notice, decision)} busy={busy} saveError={saveError}

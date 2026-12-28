@@ -5,26 +5,17 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { istDay } from "@/lib/rewards/dates";
-import { priceKey, type AwardPrice, type PriceKind } from "./book";
+import { priceKey, type AwardPrice } from "./book";
 import type { FoundPrice } from "./evidence";
 import { lookUpPrices, LookupError } from "./lookup";
 import { placeName } from "./places";
+import { loadSavedPrices, REFRESH_DAYS, type Place, type PriceRun, type SavedPrice, type Trigger } from "./saved";
 import { SEED } from "./seed";
 
-export type Trigger = "monthly" | "button";
-export type PriceRun = {
-  kind: PriceKind; place: string; trigger: Trigger; started_at: string; finished_at: string | null;
-  ok: boolean; found: number; summary: string; cost_usd: number;
-};
-export type SavedPrice = AwardPrice & {
-  price_key: string; source_title: string; evidence: string; pending_points: number | null;
-};
-export type Place = { kind: PriceKind; place: string };
+export { isRunning, loadRuns, loadSavedPrices, pricesHealth, REFRESH_DAYS } from "./saved";
+export type { Place, PriceRun, SavedPrice, Trigger } from "./saved";
 
 const DAY = 86400000;
-export const REFRESH_DAYS = 30;
-/** A run with no end after this long has died; it no longer blocks a new one. */
-export const RUN_DIES_AFTER_MS = 6 * 60000;
 /** Button presses in a day, so a stuck finger can't run up the bill. */
 export const BUTTON_LIMIT = 15;
 
@@ -57,8 +48,6 @@ export function placesDue(runs: PriceRun[], now: number): Place[] {
     return { place, last, due: now - last >= wait * DAY - 3600000, since: good ? Date.parse(good.started_at) : -Infinity };
   }).filter((x) => x.due).sort((a, b) => (a.since === b.since ? 0 : a.since - b.since)).map((x) => x.place);
 }
-
-export const isRunning = (r: PriceRun, now: number) => !r.finished_at && now - Date.parse(r.started_at) < RUN_DIES_AFTER_MS;
 
 export type Save = { rows: Omit<SavedPrice, "id">[]; held: string[]; changed: number };
 
@@ -101,32 +90,6 @@ function asSaved(p: AwardPrice, key: string): Omit<SavedPrice, "id"> {
     previous_points: p.previous_points ?? null, price_key: key, source_title: s.source_title ?? "", evidence: s.evidence ?? "",
     pending_points: s.pending_points ?? null,
   };
-}
-
-const PRICE_COLUMNS = "price_key,kind,place,style,program,title,detail,stops,points,cash,currency,moves,source_url,source_title,evidence,checked_on,previous_points,pending_points";
-export const RUN_COLUMNS = "kind,place,trigger,started_at,finished_at,ok,found,summary,cost_usd";
-const PAGE = 1000;
-
-export async function loadSavedPrices(sb: SupabaseClient, only?: Place & { uid: string }): Promise<SavedPrice[]> {
-  const out: SavedPrice[] = [];
-  for (let from = 0; ; from += PAGE) {
-    let query = sb.from("award_prices").select(PRICE_COLUMNS).order("price_key").range(from, from + PAGE - 1);
-    if (only) query = query.eq("user_id", only.uid).eq("kind", only.kind).eq("place", only.place);
-    const { data, error } = await query;
-    if (error) throw error;
-    // Postgres numerics arrive as text.
-    out.push(...(data ?? []).map((r) => ({ ...r, cash: r.cash == null ? null : Number(r.cash) }) as SavedPrice));
-    if (!data || data.length < PAGE) return out;
-  }
-}
-
-export async function loadRuns(sb: SupabaseClient, uid?: string, days = 120): Promise<PriceRun[]> {
-  let query = sb.from("award_price_runs").select(RUN_COLUMNS)
-    .gte("started_at", new Date(Date.now() - days * DAY).toISOString()).order("started_at", { ascending: false }).limit(PAGE);
-  if (uid) query = query.eq("user_id", uid);
-  const { data, error } = await query;
-  if (error) throw error;
-  return (data ?? []).map((r) => ({ ...r, cost_usd: Number(r.cost_usd) }) as PriceRun);
 }
 
 export type Refreshed = { ok: boolean; found: number; summary: string; costUsd: number; rejected: string[] };
@@ -184,15 +147,4 @@ export function failureText(e: unknown): string {
   if (status === 429 || status === 529) return "Claude is busy right now. Try again in a few minutes.";
   if (/abort|timed? ?out/i.test(message)) return "The check took too long and was stopped.";
   return `The check failed: ${message.slice(0, 200)}`;
-}
-
-/** The line at the bottom of Plan: is the monthly check really happening? */
-export function pricesHealth(runs: PriceRun[], now: number): { ok: boolean; text: string } {
-  const monthly = runs.filter((r) => r.trigger === "monthly" && r.finished_at);
-  const good = monthly.find((r) => r.ok);
-  if (!monthly.length) return { ok: false, text: "The monthly price check hasn’t run yet." };
-  if (!good) return { ok: false, text: `The monthly price check is failing: ${monthly[0].summary}` };
-  const days = Math.floor((now - Date.parse(good.started_at)) / DAY);
-  if (days > REFRESH_DAYS + 7) return { ok: false, text: `The monthly price check last worked ${days} days ago.` };
-  return { ok: true, text: "Prices that move are checked again every month." };
 }

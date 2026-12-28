@@ -77,7 +77,7 @@ describe("reach — can KP use it with his cards?", () => {
   it("a ratio change at his bank is flagged even without a matching partner", () => {
     const a = assess(deal({ kind: "ratio_change", from_bank: "axis", program: "marriott", bonus_pct: null }));
     expect(a.reach).toBe("yours");
-    expect(a.reachNote).toMatch(/partner data may need updating/);
+    expect(a.reachNote).toMatch(/Transfer map may need updating/);
   });
 });
 

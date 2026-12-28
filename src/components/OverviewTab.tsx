@@ -14,7 +14,7 @@ import { CardFace } from "./CardVisual";
 import MissingTableNotice from "./MissingTableNotice";
 import { VoucherRoomLine } from "./VoucherRoom";
 import { loadDeals } from "@/lib/deals/load";
-import { rankLive, scoreWallet } from "@/lib/deals/status";
+import { scoreCards, sortOffers } from "@/lib/points/offers";
 import { figureOf, kindLine, timeLeft } from "@/lib/deals/display";
 import type { StoredDeal } from "@/lib/deals/types";
 import { PROGRAMS } from "@/lib/transfer-partners/programs";
@@ -101,13 +101,11 @@ export default function OverviewTab({
   }, [loyalty]);
 
   const cards = allData?.cards ?? [];
-  // Ranked exactly as Rewards → Live deals ranks them; "not for your cards"
-  // left out — Home shows only what he can act on.
+  // The same list as Points → Deals; "not for your cards" left out, because
+  // Home shows only what he can act on.
   const topDeals = useMemo(() => {
     if (!deals) return [];
-    const wallet = scoreWallet((allData?.cards ?? []).map((c) => c.product_key)).cards;
-    const today = new Date(deals.now).toLocaleDateString("en-CA");
-    return rankLive(deals.list, wallet, today).filter((r) => r.assessment.reach !== "not_yours");
+    return sortOffers(deals.list, scoreCards((allData?.cards ?? []).map((c) => c.product_key)), deals.now).live;
   }, [deals, allData]);
   const monthName = new Date().toLocaleDateString("en-IN", { month: "long", year: "numeric" });
 
@@ -217,7 +215,7 @@ export default function OverviewTab({
               cta="See deals →" onClick={() => onNavigate("Redemptions", "deals")} />
           ) : (
             <ul className="space-y-3">
-              {topDeals.slice(0, 4).map(({ d, assessment: a }) => {
+              {topDeals.slice(0, 4).map(({ d, a }) => {
                 const fig = figureOf(d);
                 const time = timeLeft(a, d);
                 return (

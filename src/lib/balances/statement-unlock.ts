@@ -13,8 +13,12 @@ const SAME_STATEMENT_DAYS = 5;
 export const POINTS_PROGRAM: Record<string, string> = { axis: "EDGE Rewards", hdfc: "HDFC Reward Points" };
 const bankOf = (productKey: string) => productKey.split("_")[0];
 
-/** Cards whose statement PDF prints a points balance this app can read. */
-export const statementHasPoints = (productKey: string) => bankOf(productKey) in POINTS_PROGRAM && !!transferSpecFor(productKey);
+/** Cards whose statement PDF prints a points balance this app can read. A
+ *  cashback card (HDFC Swiggy) has a statement but no points in it. */
+export const statementHasPoints = (productKey: string) => {
+  const spec = transferSpecFor(productKey);
+  return bankOf(productKey) in POINTS_PROGRAM && !!spec && !spec.none_reason;
+};
 
 export type NewestStatement = { mail: StatementMail; closed_on: string };
 

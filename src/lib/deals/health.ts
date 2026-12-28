@@ -56,7 +56,7 @@ export function runHealth(runs: DealRun[], now: number): Health {
   }
   const age = now - Date.parse(lastGood.finished_at!);
   if (!Number.isFinite(age) || age > STALE_AFTER_HOURS * 3600000) {
-    return { level: "stale", text: `Last successful check was ${ago(age)} — the daily job may have stopped` };
+    return { level: "stale", text: `Last successful check was ${ago(age)}, so the daily check may have stopped` };
   }
   return { level: "ok", text: `Last checked ${ago(age)}` };
 }

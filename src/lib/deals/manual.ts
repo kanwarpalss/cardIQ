@@ -1,4 +1,4 @@
-// Deals KP adds himself (Rewards → Live deals → "Add a deal"), for offers the
+// Deals KP adds himself (Points → Deals → "Add a deal"), for offers the
 // daily job can't see: an app-only promo, a WhatsApp tip, a targeted offer on
 // a program's own site.
 //

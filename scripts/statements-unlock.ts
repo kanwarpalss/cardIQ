@@ -19,12 +19,10 @@ import { config } from "dotenv";
 config({ path: ".env.local" });
 
 import { createClient } from "@supabase/supabase-js";
-import { getDocumentProxy } from "unpdf";
+import { extractLines, openPdf } from "../src/lib/statements/pdf-rows";
 import { unlockFlow } from "../src/lib/statements/unlock-flow";
 
 type Entry = { uid: number; gmail_id: string | null; family: string; subject: string | null; date: string | null; name: string; sha256: string; file: string };
-type Cell = { x: number; s: string };
-type Line = { y: number; cells: Cell[] };
 
 let pipedLines: string[] | null = null;
 
@@ -62,37 +60,6 @@ function askHidden(prompt: string): Promise<string> {
     };
     process.stdin.on("data", onData);
   });
-}
-
-/** Opens a PDF; returns null only for a wrong password, so other failures stay visible. */
-async function open(bytes: Uint8Array, password: string) {
-  try {
-    return await getDocumentProxy(new Uint8Array(bytes), { password, verbosity: 0 } as Parameters<typeof getDocumentProxy>[1]);
-  } catch (e) {
-    if ((e as Error).name === "PasswordException") return null;
-    throw e;
-  }
-}
-
-async function extractLines(pdf: Awaited<ReturnType<typeof getDocumentProxy>>): Promise<Line[][]> {
-  const pages: Line[][] = [];
-  for (let n = 1; n <= pdf.numPages; n++) {
-    const page = await pdf.getPage(n);
-    const content = await page.getTextContent();
-    const lines: Line[] = [];
-    for (const item of content.items as { str?: string; transform?: number[] }[]) {
-      if (!item.str?.trim() || !item.transform) continue;
-      const x = Math.round(item.transform[4] * 10) / 10;
-      const y = Math.round(item.transform[5] * 10) / 10;
-      const line = lines.find((l) => Math.abs(l.y - y) <= 2);
-      if (line) line.cells.push({ x, s: item.str });
-      else lines.push({ y, cells: [{ x, s: item.str }] });
-    }
-    lines.sort((a, b) => b.y - a.y);
-    for (const l of lines) l.cells.sort((a, b) => a.x - b.x);
-    pages.push(lines);
-  }
-  return pages;
 }
 
 function cardLabel(e: Entry): string {
@@ -135,7 +102,7 @@ async function main() {
     for (const password of known ? [known, ...passwords.filter((p) => p !== known)] : passwords) {
       let pdf;
       try {
-        pdf = await open(bytes, password);
+        pdf = await openPdf(bytes, password);
       } catch (err) {
         failures.push(`${cardLabel(e)} (${(err as Error).message})`);
         return true;

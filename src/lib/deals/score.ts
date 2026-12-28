@@ -149,14 +149,14 @@ function reachOf(d: StoredDeal, cards: ScoreCard[]): Pick<Assessment, "reach" | 
   if (d.from_bank) {
     const banks = new Set(cards.map((c) => bankOfIssuer(c.issuer)));
     if (!banks.has(d.from_bank)) {
-      return { reach: "not_yours", reachNote: `For ${d.from_bank.toUpperCase()} cardholders — you hold none`, routes: [] };
+      return { reach: "not_yours", reachNote: `For ${d.from_bank.toUpperCase()} cardholders, and you have none`, routes: [] };
     }
     const routes = routesInto(d, cards, d.program, d.from_bank);
     if (!routes.length && d.kind === "transfer_bonus") {
       return { reach: "not_yours", reachNote: `Your ${d.from_bank.toUpperCase()} cards don't transfer to ${name(d.program)}`, routes };
     }
     return { reach: "yours", reachNote: d.kind === "ratio_change"
-      ? `Changes your ${d.from_bank.toUpperCase()} cards' transfers — partner data may need updating`
+      ? `Changes your ${d.from_bank.toUpperCase()} cards' transfers, so the Transfer map may need updating`
       : `Your ${d.from_bank.toUpperCase()} points transfer to ${name(d.program)}`, routes };
   }
   if (d.from_program) {
@@ -181,7 +181,7 @@ function gradeOf(d: StoredDeal, history: StoredDeal[]): Pick<Assessment, "grade"
     .filter((h) => { const t = dayNum(h.first_seen_at); return t <= at && at - t <= HISTORY_DAYS; })
     .map((h) => ({ m: multiplierOf(h), h }))
     .filter((x): x is { m: number; h: StoredDeal } => x.m != null);
-  if (!prior.length) return { grade: "first_seen", gradeNote: "First offer like this on record — no history to compare yet" };
+  if (!prior.length) return { grade: "first_seen", gradeNote: "First offer like this on record, so there’s nothing to compare it with yet" };
 
   const best = prior.reduce((a, b) => (b.m > a.m ? b : a));
   const sorted = prior.map((x) => x.m).sort((a, b) => a - b);
