@@ -31,10 +31,9 @@ describe("dated Magnus partner terms", () => {
     expect(TRANSFER_SPECS).toEqual(original);
   });
 
-  it("covers every programme’s best use and expiry in the guide", () => {
+  it("covers every programme’s best use in the guide", () => {
     for (const program of Object.keys(PROGRAMS) as ProgramKey[]) {
       expect(PARTNER_GUIDES[program]?.use, program).toBeTruthy();
-      expect(PARTNER_GUIDES[program]?.expiry, program).toBeTruthy();
       expect(PARTNER_GUIDES[program]?.sources.length, program).toBeGreaterThan(0);
     }
   });

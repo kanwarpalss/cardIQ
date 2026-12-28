@@ -171,7 +171,7 @@ export function collectExpiring(
     push({
       id: makeId("miles", l.id),
       kind: "miles",
-      label: l.program_name,
+      label: l.owner ? `${l.owner}’s ${l.program_name}` : l.program_name,
       detail: [l.tier, "expiry portion unconfirmed"].filter(Boolean).join(" · "),
       expires_on: l.points_expire_on,
       days: daysUntil(l.points_expire_on, now),

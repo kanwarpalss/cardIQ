@@ -13,9 +13,10 @@ import {
   type Account, type AccountForm, type Need,
 } from "@/lib/points/accounts";
 import { progGroup, progName } from "@/lib/points/labels";
-import { cardFullName, cashbackCards, nextExpiry, type PlanWallet, type PointsCard } from "@/lib/points/wallet";
+import { cardFullName, cashbackCards, familyNames, nextExpiry, type PlanWallet, type PointsCard } from "@/lib/points/wallet";
 import { cardLabel, type RedemptionsData } from "@/lib/redemptions-data";
 import { istDay } from "@/lib/rewards/dates";
+import { MEMBER_RULES } from "@/lib/transfer-partners/member-rules";
 import { balanceOf, type PartnerExpiry } from "@/lib/transfer-partners/partner-holdings";
 import { PROGRAM_GROUPS, type ProgramKey } from "@/lib/transfer-partners/programs";
 import Certificates from "./Certificates";
@@ -59,7 +60,7 @@ export default function MyPoints(props: MyPointsProps) {
     </div>}
 
     {cards.length + data.loyalty.length > 0 ? <div className="panel rows">
-      <div className="hd acct"><span>Account</span><span className="num">Balance</span><span className="src">Updates from</span><span>Last updated</span><span>Expires</span><span /></div>
+      <div className="hd acct"><span>Account</span><span className="num">Balance</span><span className="up">Last updated</span><span>Expires</span><span /></div>
       {cards.length > 0 && <div className="sec"><h3>Cards</h3></div>}
       {cards.map((c) => <CardRow key={c.id} {...props} card={c} history={data.rewards.filter((r) => r.card_id === c.id)} />)}
       {groups.map((g) => [
@@ -71,7 +72,7 @@ export default function MyPoints(props: MyPointsProps) {
       <p className="soft">Add an airline or hotel account here. Card points appear once you add a card.</p>
       <button type="button" className="btn q" onClick={() => onNavigate("Cards")}>Go to Cards</button>
     </div>}
-    <p className="note">A balance you type stays until a newer email or statement replaces it.{cashback && ` ${cashback}`}</p>
+    <p className="note">A balance you type stays until a newer email or statement replaces it. Dates marked “about” are worked out from the programme’s rule and your emails. Tap a programme for its full rules.{cashback && ` ${cashback}`}</p>
 
     <Certificates data={data} now={now} open={certificate} onOpen={setCertificate} onSaved={onSaved} onWallet={() => onNavigate("Vouchers")} />
     <Lounges data={data} />
@@ -164,9 +165,9 @@ function Unlock({ card, onSaved, onCancel }: { card: PointsCard; onSaved: MyPoin
 // ── Rows ────────────────────────────────────────────────────────────────────
 
 /** The parts every row shares: a balance to tap, or a box to fill when none is saved. */
-function Row({ mark, name, small, card = false, balance, source, updated, expires, noExpiry = false, open, onOpen, onName, onQuickSave, children }: {
+function Row({ mark, name, small, card = false, balance, source, updated, expires, noExpiry, rule, open, onOpen, onName, onQuickSave, children }: {
   mark: React.ReactNode; name: string; small?: string; card?: boolean; balance: number | null; source: string;
-  updated: string | null; expires: ReturnType<typeof expiryText> | null; noExpiry?: boolean; open: boolean; onOpen: (open: boolean) => void;
+  updated: string | null; expires: ReturnType<typeof expiryText> | null; noExpiry?: string; rule?: string; open: boolean; onOpen: (open: boolean) => void;
   onName?: () => void; onQuickSave: (balance: string) => Promise<string | null>; children: React.ReactNode;
 }) {
   const id = useId();
@@ -189,9 +190,8 @@ function Row({ mark, name, small, card = false, balance, source, updated, expire
             <button className="btn s" disabled={busy || !typed.trim()}>Save</button>
           </form>
         )}</span>
-      <span className="soft src">{source}</span>
-      <span className="soft up">{updated ? <><span className="only">Updated </span>{updated}</> : <span className="nv">Never</span>}</span>
-      <span className="ex">{expires && <span className={expires.urgent ? "alert" : "soft"}><span className="only">{expires.alone}</span><span className="nv">{expires.text}</span></span>}{noExpiry && <span className="soft"><span className="only">Expiry not stated</span><span className="nv">Not stated</span></span>}</span>
+      <span className="soft up">{updated ? <><span className="only">Updated </span>{updated}</> : <span className="nv">Never</span>}<small className="src">{source}</small></span>
+      <span className="ex">{expires && <span className={expires.urgent ? "alert" : "soft"}><span className="only">{expires.alone}</span><span className="nv">{expires.text}</span></span>}{noExpiry && <span className="soft"><span className="only">{noExpiry === "Never" ? "Never expires" : "Expiry not stated"}</span><span className="nv">{noExpiry}</span></span>}{rule && <small>{rule}</small>}</span>
       <span className="num ed"><button type="button" className="link" aria-expanded={open} aria-controls={id} aria-label={`${open ? "Close" : "Edit"} ${name}`} onClick={() => onOpen(!open)}>{open ? "Close" : "Edit"}</button></span>
     </div>
     {error && <p role="alert" className="alert row-error">{error}</p>}
@@ -199,14 +199,15 @@ function Row({ mark, name, small, card = false, balance, source, updated, expire
   </>;
 }
 
-function AccountRow({ account: { row, program }, data, expiries, now, editing, onEditing, onSaved, onPartner }: MyPointsProps & { account: Account }) {
+function AccountRow({ account: { row, program }, data, cards, expiries, now, editing, onEditing, onSaved, onPartner }: MyPointsProps & { account: Account }) {
   const target = `account:${row.id}`;
   const group = program ? progGroup(program) : "none";
   const balance = balanceOf(row);
   const today = istDay(now);
   const next = program ? nextExpiry(program, row, expiries, today) : row.points_expire_on ? { on: row.points_expire_on, amount: null } : null;
-  const name = program ? progName(program) : row.program_name;
-  const twins = data.loyalty.filter((l) => l.program_name === row.program_name).length > 1;
+  const name = `${row.owner ? `${row.owner}’s ` : ""}${program ? progName(program) : row.program_name}`;
+  const twins = data.loyalty.filter((l) => l.program_name === row.program_name && l.owner === row.owner).length > 1;
+  const rule = program ? MEMBER_RULES[program].expiry : null;
   const alliance = group !== "hotel" && program ? PROGRAM_GROUPS.find((g) => g.key === group)!.label : "";
   const save = async (form: AccountForm) => {
     const failed = await saveAccount(form, row);
@@ -215,11 +216,11 @@ function AccountRow({ account: { row, program }, data, expiries, now, editing, o
   };
   return (
     <Row mark={<Mark group={group} />} name={name} small={[alliance, twins ? row.member_id ?? "" : "", row.tier === name ? "" : row.tier ?? ""].filter(Boolean).join(", ")} balance={balance}
-      source={accountSource(program)} updated={balance == null ? null : shortDay(istDay(new Date(row.updated_at)), now)}
-      expires={next && balance !== 0 ? expiryText(next, now) : null} noExpiry={!next && !!balance}
+      source={accountSource(program, row.owner)} updated={balance == null ? null : shortDay(istDay(new Date(row.updated_at)), now)}
+      expires={next && balance !== 0 ? expiryText(next, now) : null} noExpiry={next || !balance ? undefined : rule?.never ? "Never" : "Not stated"} rule={balance && !rule?.never ? rule?.short : undefined}
       open={editing === target} onOpen={(open) => onEditing(open ? target : null)} onName={program ? () => onPartner(program) : undefined}
       onQuickSave={(typed) => save({ ...formOf(row), balance: typed })}>
-      <EditAccount row={row} data={data} onSave={save} onRemove={async () => {
+      <EditAccount row={row} data={data} family={familyNames(cards, data.loyalty)} onSave={save} onRemove={async () => {
         if (!window.confirm(`Remove ${name} and its saved balance? This can’t be undone.`)) return null;
         const failed = await removeAccount(row.id);
         if (!failed) { onEditing(null); await onSaved(`${name} removed.`); }
@@ -229,8 +230,8 @@ function AccountRow({ account: { row, program }, data, expiries, now, editing, o
   );
 }
 
-function EditAccount({ row, data, onSave, onRemove }: {
-  row: LoyaltyRow; data: RedemptionsData; onSave: (form: AccountForm) => Promise<string | null>; onRemove: () => Promise<string | null>;
+function EditAccount({ row, data, family, onSave, onRemove }: {
+  row: LoyaltyRow; data: RedemptionsData; family: string[]; onSave: (form: AccountForm) => Promise<string | null>; onRemove: () => Promise<string | null>;
 }) {
   const [f, setF] = useState(() => formOf(row));
   const [busy, setBusy] = useState(false);
@@ -254,7 +255,11 @@ function EditAccount({ row, data, onSave, onRemove }: {
         {f.linked_card && !linked.includes(f.linked_card) && <option value={f.linked_card}>{f.linked_card}</option>}
         {linked.map((l) => <option key={l} value={l}>{l}</option>)}
       </select></label>
-      <label className="f span2">Notes<input value={f.notes} onChange={set("notes")} /></label>
+      {family.length > 0 && <label className="f">Whose account<select value={f.owner} onChange={set("owner")}>
+        <option value="">Yours</option>
+        {[...new Set([...family, ...(f.owner ? [f.owner] : [])])].map((n) => <option key={n} value={n}>{n}</option>)}
+      </select></label>}
+      <label className={`f ${family.length ? "" : "span2"}`}>Notes<input value={f.notes} onChange={set("notes")} /></label>
       {error && <p role="alert" className="alert full">{error}</p>}
       <div className="acts full">
         <button className="btn s" disabled={busy}>{busy ? "Saving…" : "Save"}</button>

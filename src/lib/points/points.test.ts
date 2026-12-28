@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { AwardPrice } from "@/lib/award-prices/book";
-import { planTrip } from "@/lib/award-prices/plan";
+import { planTrip, topUp } from "@/lib/award-prices/plan";
 import type { LoyaltyRow, RewardBalanceRow } from "@/lib/perks";
 import type { RedemptionCard } from "@/lib/redemptions-data";
 import { AXIS_TRANSFER_CUTOVER } from "@/lib/transfer-partners/cards";
 import type { ProgramKey } from "@/lib/transfer-partners/programs";
 import { chainRatio, fmtMoney, hostOf, listOf, progName, ALL_PROGRAMS } from "./labels";
-import { bestWay, cardFullName, mapCards, nextExpiry, ownerOf, planWallet, pointsCards, reachOf } from "./wallet";
-import { anyHotel, bestWords, goodToKnow, sourceLine, stepsFor } from "./words";
+import { bestWay, cardFullName, mapCards, nextExpiry, nextOf, ownerOf, planWallet, pointsCards, reachOf } from "./wallet";
+import { anyHotel, bestWords, goodToKnow, sourceLine, stepsFor, whyShort } from "./words";
 
 // Made-up cards, endings and balances throughout.
 const NOW = new Date("2026-12-28T06:00:00Z");
@@ -46,16 +46,29 @@ describe("whose card is it", () => {
 describe("cards and balances", () => {
   it("lists earning cards, drops cashback ones, and never turns a missing balance into zero", () => {
     const { cards } = build();
-    expect(cards.map(cardFullName)).toEqual(["Magnus", "Infinia", "Magnus, Papa", "HSBC Premier"]);
+    expect(cards.map(cardFullName)).toEqual(["Magnus", "Infinia", "Papa’s Magnus", "HSBC Premier"]);
     expect(cards.find((c) => c.id === "h")!.balance).toBeNull();
   });
   it("tells two of his own cards apart by their endings", () => {
     const { cards } = build(NOW, { ...DATA, cards: [card("a", "hdfc_infinia", null, "1234"), card("b", "hdfc_infinia", null, "5678")] });
     expect(cards.map((c) => c.name)).toEqual(["Infinia ••1234", "Infinia ••5678"]);
   });
-  it("plans only from his own cards: Papa's points never pay for his trip", () => {
+  it("plans with the family's cards too, his own first, each marked with its owner", () => {
     const { wallet } = build();
-    expect(wallet.sources.map((s) => s.id)).toEqual(["m", "i", "h"]);
+    expect(wallet.sources.filter((s) => s.spec).map((s) => [s.id, s.owner ?? null, s.name])).toEqual([
+      ["m", null, "Magnus"], ["i", null, "Infinia"], ["h", null, "HSBC Premier"], ["p", "Papa", "Papa’s Magnus"]]);
+    expect(wallet.family.map((f) => f.owner)).toEqual(["Papa"]);
+  });
+  it("keeps each person's accounts apart, however the name was typed", () => {
+    const { wallet } = build(NOW, { ...DATA, loyalty: [account("KrisFlyer", 60000), account("KrisFlyer", 9000, { id: "k2", owner: "papa " }), account("Hilton Honors", 500, { owner: "Asha", tier: "Gold" })] });
+    expect(wallet.held).toEqual({ krisflyer: 60000 });
+    expect(wallet.hiltonStatus).toBe(false);
+    expect(wallet.family.map((f) => [f.owner, f.held, f.hiltonStatus])).toEqual([["Papa", { krisflyer: 9000 }, false], ["Asha", { hilton: 500 }, true]]);
+  });
+  it("an email about his account never dates a family member's", () => {
+    const expiries = [{ program: "krisflyer" as const, asOf: "2026-12-01", batches: [{ on: "2027-05-31", amount: 2300 }] }];
+    expect(nextExpiry("krisflyer", account("KrisFlyer", 60000, { owner: "Asha", points_expire_on: "2028-01-01" }), expiries, "2026-12-28")).toEqual({ on: "2028-01-01", amount: null });
+    expect(nextExpiry("krisflyer", account("KrisFlyer", 60000, { owner: "Asha" }), expiries, "2026-12-28")).toBeNull();
   });
   it("uses the fuller of two accounts in one programme instead of adding them up", () => {
     const { wallet } = build(NOW, { ...DATA, loyalty: [account("KrisFlyer", 10000), account("KrisFlyer Singapore Airlines", 30000, { id: "two" })] });
@@ -84,6 +97,13 @@ describe("what expires next", () => {
   });
   it("falls back to the saved date, without inventing how many", () => {
     expect(nextExpiry("krisflyer", row, [], "2026-12-28")).toEqual({ on: "2028-01-01", amount: null });
+  });
+  it("a date he typed stays after a later email that only brings a new balance", () => {
+    const old = [{ program: "accor" as const, asOf: "2026-09-28", batches: [{ on: "2027-01-15", amount: 900 }] }];
+    const row = account("Accor ALL", 6000, { program_type: "hotel", source: "parsed", updated_at: "2026-12-20T00:00:00Z", points_expire_on: "2027-11-02", expiry_as_of: "2026-12-10" });
+    expect(nextExpiry("accor", row, old, "2026-12-28")).toEqual({ on: "2027-11-02", amount: null });
+    // A newer notice still wins over it.
+    expect(nextExpiry("accor", row, [{ ...old[0], asOf: "2026-12-15" }], "2026-12-28")).toEqual({ on: "2027-01-15", amount: 900 });
   });
   it("a date already past never steers a plan", () => {
     const { wallet } = build(NOW, { ...DATA, loyalty: [account("KrisFlyer", 60000, { points_expire_on: "2026-12-01" })] });
@@ -200,19 +220,101 @@ describe("the sentences", () => {
   });
 });
 
+describe("the sentences for a family", () => {
+  const FAMILY = {
+    cards: [card("i", "hdfc_infinia"), card("a", "hsbc_premier", "HSBC Premier - Asha", "2222")],
+    rewards: [balance("i", 300000), balance("a", 100000)], loyalty: [] as LoyaltyRow[],
+  };
+  const his = (name: string, n: number, extra: Partial<LoyaltyRow> = {}) => account(name, n, extra);
+  const ashas = (name: string, n: number, extra: Partial<LoyaltyRow> = {}) => account(name, n, { id: `asha-${name}`, owner: "Asha", ...extra });
+  const say = (p: AwardPrice, units: number, loyalty: LoyaltyRow[], over: Partial<typeof FAMILY> = {}) => {
+    const data = { ...FAMILY, ...over, loyalty };
+    const wallet = planWallet(data, pointsCards(data, NOW), [], NOW);
+    const o = planTrip([p], units, wallet)[0];
+    return { o, best: bestWords(o, units, "2026-12-28", nextOf(wallet, o.by, p.program)), steps: stepsFor(o, units), know: goodToKnow(o, units, wallet) };
+  };
+
+  it("pools Marriott: into Asha's account first, then across to his", () => {
+    const { best, steps, know } = say(hotel("marriott", "The St. Regis", 60000), 1, [his("Marriott Bonvoy", 40000)]);
+    expect(best).toMatchObject({ reached: true, headline: "The St. Regis, on topped-up Marriott points" });
+    expect(best.reason).toBe("1 night. You are 20,000 short: move 20,000 points from Asha’s HSBC Premier, 1:1. Then send Asha’s Marriott points to your account for free.");
+    expect(steps).toEqual(["Check the points price for your dates.", "Move 20,000 points from Asha’s HSBC Premier to Asha’s Marriott account.",
+      "Send 20,000 Marriott points from Asha’s account to yours. It’s free.", "Book with Marriott."]);
+    expect(know).toContain("Using only your own points, it would take 40,000 Infinia points.");
+    expect(know).toContain("Asha needs a Marriott account, because the bank only moves points to the cardholder’s own.");
+    expect(know.some((k) => k.startsWith("Free between two members: at least 1,000 at a time"))).toBe(true);
+  });
+  it("doesn't ask for an account Asha already has", () => {
+    const { know } = say(hotel("marriott", "The St. Regis", 60000), 1, [his("Marriott Bonvoy", 40000), ashas("Marriott Bonvoy", 0)]);
+    expect(know.join(" ")).not.toContain("Asha needs a");
+  });
+  it("sends two saved balances together with nothing to move from a bank", () => {
+    const { best, steps } = say(hotel("marriott", "The St. Regis", 60000), 1, [his("Marriott Bonvoy", 40000), ashas("Marriott Bonvoy", 30000)], { cards: [], rewards: [] });
+    expect(best.reason).toBe("1 night. You are 20,000 short: send 20,000 points from Asha’s Marriott Bonvoy to your account for free.");
+    expect(steps).toEqual(["Check the points price for your dates.", "Send 20,000 Marriott points from Asha’s account to yours. It’s free.", "Book with Marriott."]);
+  });
+  it("joins a family pool where the programme has one", () => {
+    const { best, steps } = say(flight("aeroplan", 50000), 1, [his("Air Canada Aeroplan", 20000), ashas("Air Canada Aeroplan", 30000)], { cards: [], rewards: [] });
+    expect(best.headline).toBe("Use Asha’s Aeroplan points too");
+    expect(steps[1]).toBe("Join Aeroplan’s free family pool with Asha, so both balances count.");
+  });
+  it("books separately where miles can't be pooled, and says who books what", () => {
+    const { best, steps, know } = say(flight("krisflyer", 45000), 2, [his("KrisFlyer", 50000), ashas("KrisFlyer", 50000)], { cards: [], rewards: [] });
+    expect(best).toMatchObject({ reached: true, headline: "Book from two KrisFlyer accounts" });
+    expect(best.reason).toBe("Singapore Airlines, business, nonstop. 1 seat from your KrisFlyer account and 1 seat from Asha’s KrisFlyer account. Nothing to transfer.");
+    expect(steps).toEqual(["Find 2 seats on Singapore Airlines.", "Book 1 seat with KrisFlyer from your account.", "Book 1 seat with KrisFlyer from Asha’s account."]);
+    expect(know.some((k) => k.startsWith("Add the traveller as a nominee first."))).toBe(true);
+  });
+  it("says what one booking would take when separate ones save moving points", () => {
+    const { o, know } = say(flight("krisflyer", 45000), 2, [his("KrisFlyer", 50000), ashas("KrisFlyer", 50000)]);
+    expect(o.parts).toHaveLength(2);
+    expect(know).toContain("On one booking, it would take 40,000 Infinia points.");
+  });
+  it("books from Asha's account when Asha has the miles, and warns if the rule on that isn't known", () => {
+    const { best, steps, know } = say(flight("jal", 40000), 1, [ashas("JAL Mileage Bank", 41000, { points_expire_on: "2027-05-31" })]);
+    expect(best.headline).toBe("Use the JAL miles Asha already has");
+    expect(best.reason).toBe("Singapore Airlines, business, nonstop. Book from Asha’s account. Asha’s miles expire on 31 May 2027, so spend these first.");
+    expect(steps.at(-1)).toBe("Book with JAL from Asha’s account.");
+    expect(know).toContain("We couldn’t confirm JAL’s rule on booking for someone else, so check it before you move any points.");
+  });
+  it("moves Asha's card to Asha's own miles, never to his", () => {
+    const { best, steps } = say(flight("eva", 40000), 1, []);
+    expect(best.headline).toBe("Move Asha’s HSBC Premier points to EVA Air");
+    expect(best.reason).toContain("Move 80,000 points from Asha’s HSBC Premier, 2:1. Book from Asha’s account.");
+    expect(steps.slice(1)).toEqual(["Move 80,000 points from Asha’s HSBC Premier to Asha’s EVA Air account.", "Book with EVA Air from Asha’s account."]);
+  });
+  it("points at Asha's card when its balance isn't saved, and says whose account it would book from", () => {
+    const { know } = say(flight("krisflyer", 45000), 1, [], { rewards: [balance("i", 1000000)], cards: [card("i", "axis_magnus_burgundy"), FAMILY.cards[1]] });
+    expect(know).toContain("Asha’s HSBC Premier would need only 45,000 points, booked from Asha’s own KrisFlyer account. Add its balance to compare.");
+  });
+  it("names the programme's own limit when that is what stops it", () => {
+    const data = { ...FAMILY, cards: [FAMILY.cards[1]], rewards: [balance("a", 900000)], loyalty: [] };
+    const { wanted } = topUp("marriott", 250000, 120000, planWallet(data, pointsCards(data, NOW), [], NOW).sources);
+    expect(whyShort(wanted!)).toBe("With one card it would take 1,30,000 points from Asha’s HSBC Premier, and one member can send at most 1,00,000 a year.");
+  });
+  it("answers for a hotel he types too", () => {
+    const data = { ...FAMILY, loyalty: [his("Marriott Bonvoy", 40000)] };
+    const wallet = planWallet(data, pointsCards(data, NOW), [], NOW);
+    expect(anyHotel("marriott", 60000, 1, wallet)).toEqual({ covered: false, extra: null,
+      text: "20,000 short for 1 night. Move 20,000 points from Asha’s HSBC Premier, 1:1. Then send Asha’s Marriott points to your account for free." });
+    const hers = { ...data, loyalty: [ashas("IHG One Rewards", 90000, { program_type: "hotel" })] };
+    expect(anyHotel("ihg", 40000, 2, planWallet(hers, pointsCards(hers, NOW), [], NOW))).toMatchObject({ covered: true, text: "80,000 of Asha’s 90,000 points." });
+  });
+});
+
 describe("another hotel?", () => {
   const { wallet } = build();
   it("covered, short with a card that covers it, and out of reach", () => {
-    expect(anyHotel("hilton", 3000, 3, 9000, wallet.sources)).toMatchObject({ covered: true, text: "9,000 of your 9,000 points." });
-    expect(anyHotel("ihg", 40000, 3, null, wallet.sources)).toMatchObject({ covered: false, text: "1,20,000 short for 3 nights. Move 1,20,000 of your 1,50,000 Infinia points." });
-    expect(anyHotel("postcard", 900000, 3, null, wallet.sources)!.text).toBe("27,00,000 short for 3 nights. No single saved balance covers it.");
+    expect(anyHotel("hilton", 3000, 3, wallet)).toMatchObject({ covered: true, text: "9,000 of your 9,000 points." });
+    expect(anyHotel("ihg", 40000, 3, wallet)).toMatchObject({ covered: false, text: "1,20,000 short for 3 nights. Move 1,20,000 of your 1,50,000 Infinia points." });
+    expect(anyHotel("postcard", 900000, 3, wallet)!.text).toBe("27,00,000 short for 3 nights. Your saved balances don’t cover it.");
   });
   it("mentions a cheaper card without a balance instead of recommending it", () => {
-    const r = anyHotel("marriott", 50000, 1, null, wallet.sources)!;
+    const r = anyHotel("marriott", 50000, 1, wallet)!;
     expect(r.text).toContain("Move 1,00,000 of your 1,50,000 Infinia points.");
-    expect(r.extra).toBe("HSBC Premier would need 50,000. Add its balance to compare.");
+    expect(r.extra).toBe("HSBC Premier would need 50,000 points. Add its balance to compare.");
   });
-  it.each([0, -5, NaN, 1.5, 99_999_999])("ignores %s", (n) => expect(anyHotel("marriott", n, 1, null, wallet.sources)).toBeNull());
+  it.each([0, -5, NaN, 1.5, 99_999_999])("ignores %s", (n) => expect(anyHotel("marriott", n, 1, wallet)).toBeNull());
 });
 
 describe("small wording", () => {

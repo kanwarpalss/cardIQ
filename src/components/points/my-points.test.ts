@@ -36,17 +36,39 @@ describe("every balance in one table", () => {
     expect(t).toContain("Swiggy pays cashback, so there are no points to move.");
   });
   it("a row says how much, from where, how fresh and when it expires", () => {
-    expect(row(html, "Magnus 5")).toContain("Magnus 5,00,000 Email, statement Updated 15 Dec Edit");
-    expect(row(html, "Magnus, Papa")).toContain("70,000 Monthly statement Updated 15 Dec");
-    expect(row(html, "Club ITC")).toContain("Member 3,000 Email Updated 1 Dec Expiry not stated Not stated Edit");
+    expect(row(html, "Magnus 5")).toContain("Magnus 5,00,000 Updated 15 Dec Email, statement Edit");
+    expect(row(html, "Papa’s Magnus")).toContain("70,000 Updated 15 Dec Monthly statement");
+    expect(row(html, "Club ITC")).toContain("Member 3,000 Updated 1 Dec Email Expiry not stated Not stated 24 months after you last earn or spend Edit");
   });
   it("a missing balance is a box to fill, and a real zero is a zero", () => {
     expect(html).toContain('aria-label="JAL balance"');
     expect(html).toContain('aria-label="HSBC Premier balance"');
-    expect(row(html, "Aeroplan")).toContain("Star Alliance 0 Email");
+    expect(row(html, "Aeroplan")).toContain("Star Alliance 0 Updated 1 Dec Email");
     expect(row(html, "Aeroplan")).not.toContain("not stated"); // nothing there to expire
   });
   it("doesn't repeat a status that is only the programme's name", () => expect(row(html, "KrisFlyer")).toMatch(/^KrisFlyer Star Alliance 60,000/));
+});
+
+describe("a family's accounts", () => {
+  const data = { ...DATA, loyalty: [...DATA.loyalty, account("ka", "KrisFlyer", 20000, { owner: "Asha", points_expire_on: "2028-02-29" })] };
+  const html = render({ data, expiries: [{ program: "krisflyer", asOf: "2026-12-01", batches: [{ on: "2027-05-31", amount: 2300 }] }] });
+  it("sit in the same table under their owner's name, typed by hand, never with his emailed dates", () => {
+    expect(row(html, "KrisFlyer Star")).toContain("2,300 on 31 May 2027");
+    const asha = row(html, "Asha’s KrisFlyer");
+    expect(asha).toContain("20,000 Updated 1 Dec You type it");
+    expect(asha).toContain("29 Feb 2028");
+    expect(asha).not.toContain("2,300");
+  });
+  it("the edit form says whose it is, only once there is a family", () => {
+    expect(text(render({ data, editing: "account:ka" }))).toContain("Whose account Yours");
+    expect(render({ data, editing: "account:ka" })).toMatch(/<option value="Asha" selected="">/);
+    const alone = { ...DATA, cards: DATA.cards.filter((c) => !c.nickname) };
+    expect(text(render({ data: alone, editing: "account:k" }))).not.toContain("Whose account");
+  });
+  it("a date worked out from the rule says so", () => {
+    const worked = { ...DATA, loyalty: [account("i", "Club ITC", 3000, { program_type: "hotel", points_expire_on: "2028-08-31", expiry_worked_out: true })] };
+    expect(row(render({ data: worked }), "Club ITC")).toContain("About 31 Aug 2028 24 months after you last earn or spend");
+  });
 });
 
 describe("changing one in place", () => {

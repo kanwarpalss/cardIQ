@@ -88,6 +88,10 @@ function readRewardPart(from: string, text: string, source: RewardSource): Rewar
       const n = m && wholePoints(m[1]);
       if (n == null) return null;
       reading = { program, balance: n, as_of: received, tier: old?.tier ?? undefined, source };
+      // "Thank you for your recent stay on 05-03-2026 at …", day first, sent once the points are in.
+      const stay = /\brecent stay on (\d{2})-(\d{2})-(\d{4})\b/i.exec(source.title);
+      const day = stay && `${stay[3]}-${stay[2]}-${stay[1]}`;
+      if (day && validDay(day) && day <= received) reading.activity_on = day;
     }
     if (program === "qatar_avios") {
       const m = /Your Avios\s+([\d,.]+)(?=\s|$)/i.exec(t);

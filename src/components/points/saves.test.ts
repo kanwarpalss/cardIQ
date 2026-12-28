@@ -61,6 +61,8 @@ describe("an account", () => {
       points_expire_on: null, linked_card: null, notes: null, updated_at: "2026-12-01T00:00:00Z" };
     await saveAccount({ ...EMPTY_ACCOUNT, program_name: "KrisFlyer", balance: "61000" }, before);
     expect(world.calls[1]).toMatchObject({ action: "update", id: "k", row: { points_balance: 61000 } });
+    await saveAccount({ ...EMPTY_ACCOUNT, program_name: "KrisFlyer", owner: "Asha", points_expire_on: "2028-02-29" }, null);
+    expect(world.calls[2]).toMatchObject({ action: "insert", row: { owner: "Asha", points_expire_on: "2028-02-29", expiry_as_of: "2026-12-28", expiry_worked_out: false } });
   });
 });
 

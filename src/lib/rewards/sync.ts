@@ -147,7 +147,7 @@ export async function saveReadings(sb: SupabaseClient, uid: string, state: Rewar
       updated++;
       continue;
     }
-    const plan = planLoyaltyFields(r, loyalty);
+    const plan = planLoyaltyFields(r, loyalty, state.readings);
     if (plan.reason?.startsWith("Multiple")) state.errors.push(`${programName(r.program)}: ${plan.reason}`);
     if (!Object.keys(plan.fields).length) continue;
     if (apply) {
@@ -256,9 +256,10 @@ export async function syncRewards(opts: { sb: SupabaseClient; imap: ImapSource; 
   for (const rule of state.rules) if (rule.error) state.errors.push(`${rule.name} rules: ${rule.error}`);
   for (const l of loyalty) {
     const key = matchProgram(l.program_name);
-    const r = newestReadings(state.readings.filter((r) => r.program === key && r.balance != null))[0];
+    // These emails are his, so they say nothing about a family member's account.
+    const r = l.owner ? undefined : newestReadings(state.readings.filter((r) => r.program === key && r.balance != null))[0];
     const batches = r?.batches?.filter((b) => b.amount > 0).map((b) => `${b.amount.toLocaleString("en-IN")} miles on ${b.on}`).join("; ");
-    state.coverage.push({ name: l.program_name, as_of: r?.as_of ?? (l.points_balance == null ? null : l.updated_at.slice(0, 10)),
+    state.coverage.push({ name: l.owner ? `${l.program_name} (${l.owner})` : l.program_name, as_of: r?.as_of ?? (l.points_balance == null ? null : l.updated_at.slice(0, 10)),
       message: r ? `Programme email snapshot. ${r.expires_on ? "Explicit expiry recorded." : "Current expiry is not established by this balance alone."}${batches ? ` Stated expiry batches: ${batches}; these are portions of the balance.` : ""}`
         : l.points_balance == null ? "Balance unknown; no supported balance-bearing email was found." : "Saved balance only; no supported balance-bearing email was found." });
     const byHand = handCheckedRule(key, now);
