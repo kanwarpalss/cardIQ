@@ -24,6 +24,14 @@ export type CardTransfer = {
   /** Set when sources disagree; says what the other claim is. */
   disputed?: string;
   note?: string;
+  /** Fewest partner miles or points one transfer may land. */
+  min_units?: number;
+};
+
+/** The most a bank lets one customer move. Applies to one group or partner when
+ *  named, else to the whole card. `units` counts partner miles, not card points. */
+export type TransferLimit = {
+  per: "month" | "year"; points?: number; units?: number; group?: string; program?: ProgramKey;
 };
 
 /** `date` is the page's own published/updated date; omitted when it shows none. */
@@ -36,6 +44,8 @@ export type TransferSpec = {
   min?: number;
   /** Transfers must be a multiple of this many card points. */
   increment?: number;
+  /** The same caps as `rules`, in numbers, so the planner can respect them. */
+  limits?: TransferLimit[];
   /** Plain-English caps, fees and timing — shown as-is. */
   rules: string[];
   /** Spec-wide doubt worth showing above the partner list. */
@@ -63,6 +73,11 @@ export const AXIS_BURGUNDY_REVISION = "https://www.axis.bank.in/docs/default-sou
 const AXIS_MAGNUS_BURGUNDY: TransferSpec = {
   product_key: "axis_magnus_burgundy",
   min: 300,
+  limits: [
+    { per: "year", points: 200000, group: AXIS_A },
+    { per: "year", points: 800000, group: AXIS_B },
+    { per: "year", units: 200000, program: "miles_and_more" },
+  ],
   partners: [
     { program: "krisflyer", ratio: r(5, 4), group: AXIS_A },
     { program: "aeroplan", ratio: r(5, 4), group: AXIS_A },
@@ -71,7 +86,7 @@ const AXIS_MAGNUS_BURGUNDY: TransferSpec = {
     { program: "thai", ratio: r(5, 4), group: AXIS_A },
     { program: "ethiopian", ratio: r(5, 4), group: AXIS_A },
     { program: "air_india", ratio: r(5, 4), group: AXIS_A },
-    { program: "miles_and_more", ratio: r(5, 4), group: AXIS_B,
+    { program: "miles_and_more", ratio: r(5, 4), group: AXIS_B, min_units: 3000,
       note: "Added Sep 2026. Own cap: 2,00,000 Miles & More miles a year, minimum 3,000 miles per transfer" },
     { program: "jal", ratio: r(5, 4), group: AXIS_A },
     { program: "qantas", ratio: r(5, 4), group: AXIS_A },
@@ -119,6 +134,11 @@ const AXIS_MAGNUS_BURGUNDY_2027: TransferSpec = {
     ...partner,
     ratio: r(5, partner.group === AXIS_A ? 2 : 3),
   })),
+  limits: [
+    { per: "year", points: 150000, group: AXIS_A },
+    { per: "year", points: 600000, group: AXIS_B },
+    { per: "year", units: 200000, program: "miles_and_more" },
+  ],
   rules: [
     "Calendar-year caps per customer ID: 1,50,000 EDGE points in Group A and 6,00,000 in Group B",
     "The 1 January 2027 outage runs 00:00–23:59 IST",
@@ -214,6 +234,7 @@ const HDFC_INFINIA: TransferSpec = {
   ],
   min: 1000,
   increment: 1000,
+  limits: [{ per: "month", points: 150000 }],
   rules: [
     "Up to 1,50,000 points a month, done through SmartBuy",
     "Minimum 1,000 points, in multiples of 1,000",

@@ -9,7 +9,7 @@ import { isRepeat, withoutRepeats } from "../voucher-repeats";
 import { readRewardEmail, rewardBody, REWARD_PROGRAM_SENDERS, programName, fromDomain } from "./readers";
 import { readPurchasedVouchers, redactVoucherPins } from "./vouchers";
 import { buildRewardAlerts, newestReadings, planLoyaltyFields, readingIsUsable, selectBalanceReadings, summarizeForAlerts, sortRewardAlerts } from "./plan";
-import { refreshOfficialRules, officialCardRules } from "./rules";
+import { refreshOfficialRules, officialCardRules, handCheckedRule } from "./rules";
 import { validDay, expiryDays } from "./dates";
 import type { RewardsState } from "./types";
 import { cachedRewardMail } from "./mail-cache";
@@ -261,7 +261,10 @@ export async function syncRewards(opts: { sb: SupabaseClient; imap: ImapSource; 
     state.coverage.push({ name: l.program_name, as_of: r?.as_of ?? (l.points_balance == null ? null : l.updated_at.slice(0, 10)),
       message: r ? `Programme email snapshot. ${r.expires_on ? "Explicit expiry recorded." : "Current expiry is not established by this balance alone."}${batches ? ` Stated expiry batches: ${batches}; these are portions of the balance.` : ""}`
         : l.points_balance == null ? "Balance unknown; no supported balance-bearing email was found." : "Saved balance only; no supported balance-bearing email was found." });
-    if (!state.rules.some((x) => x.key === key)) state.errors.push(`${l.program_name}: official rule source is not configured`);
+    const byHand = handCheckedRule(key, now);
+    if (byHand?.ok) state.coverage.push({ name: `${l.program_name} rules`, as_of: null, message: byHand.message });
+    else if (byHand) state.errors.push(`${l.program_name}: ${byHand.message}`);
+    else if (!state.rules.some((x) => x.key === key)) state.errors.push(`${l.program_name}: official rule source is not configured`);
   }
   for (const card of cards) {
     const latest = rewards.filter((r) => r.card_id === card.id).sort((a, b) => b.as_of.localeCompare(a.as_of))[0];

@@ -19,6 +19,25 @@ export const OFFICIAL_RULES = [
 ] as const;
 export type OfficialRule = { key: string; name: string; url: string; marker: RegExp };
 
+/** Programmes whose own site refuses automated reading (JAL answers 403 to every
+ *  page, 28 Dec 2026). A person checks these; after RECHECK_DAYS the daily run
+ *  reports them as a problem again, so an old reading can't pass as current. */
+export const HAND_CHECKED_RULES = [
+  { key: "jal", name: "JAL Mileage Bank", url: "https://www.jal.co.jp/jp/en/jmb/validity/", checked_on: "2026-12-28",
+    rule: "Miles last until the end of the 36th month after the month you earned them. Activity does not extend them." },
+] as const;
+export const RECHECK_DAYS = 180;
+
+/** What the daily run should say about a programme with no readable rules page. */
+export function handCheckedRule(key: string | null, now: Date): { ok: boolean; message: string } | null {
+  const rule = HAND_CHECKED_RULES.find((r) => r.key === key);
+  if (!rule) return null;
+  const age = Math.floor((now.getTime() - Date.parse(`${rule.checked_on}T00:00:00Z`)) / 86400000);
+  return age <= RECHECK_DAYS
+    ? { ok: true, message: `${rule.rule} Its site blocks automatic checks; read by hand on ${rule.checked_on}.` }
+    : { ok: false, message: `rules last read by hand on ${rule.checked_on} and need another look: ${rule.url}` };
+}
+
 export function officialCardRules(productKeys: string[]): OfficialRule[] {
   return [...new Set(productKeys)].flatMap((key) => {
     const card = CARD_REGISTRY[key];
