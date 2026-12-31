@@ -178,7 +178,7 @@ function Row({ mark, name, small, card = false, balance, source, updated, expire
   return <>
     <div className={`row acct ${card ? "cd" : ""}`}>
       <span className="nm">{mark}{onName ? <button type="button" className="who" onClick={onName}>{label}</button> : <span>{label}</span>}</span>
-      <span className="bl">{balance != null ? <button type="button" className="bal max-sm:min-h-11 max-sm:min-w-11" aria-expanded={open} aria-controls={id} aria-label={`${name}: ${fmtNum(balance)}, change`} onClick={() => onOpen(!open)}>{fmtNum(balance)}</button>
+      <span className="bl">{balance != null ? <button type="button" className="bal max-sm:min-h-11 max-sm:min-w-[44px]" aria-expanded={open} aria-controls={id} aria-label={`${name}: ${fmtNum(balance)}, change`} onClick={() => onOpen(!open)}>{fmtNum(balance)}</button>
         : open ? <span className="soft">Not added</span> : (
           <form className="edit" onSubmit={async (e) => {
             e.preventDefault();

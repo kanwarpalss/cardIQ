@@ -66,7 +66,7 @@ export default function PartnerSheet({ program, cards, rateChange, accounts, nex
         const balance = balanceOf(a);
         return <p key={a.id} className="soft">{balance == null ? `${a.owner ? `${a.owner}’s balance` : "Balance"} not added yet` : <>{a.owner ? `${a.owner} has` : "You have"} <b className="ink">{fmtNum(balance)} {p.unit}</b></>}
           {balance != null && a.source === "manual" && <> (saved manually)</>}
-          <button type="button" className="link gap max-sm:min-h-11 max-sm:min-w-11" onClick={() => onEdit(a.id)}>Edit</button></p>;
+          <button type="button" className="link gap max-sm:h-11 max-sm:w-11" onClick={() => onEdit(a.id)}>Edit</button></p>;
       })}
       {!own.length && <p className="soft">You haven’t added an account.<button type="button" className="link gap" onClick={() => onAdd(program)}>Add it</button></p>}
 
