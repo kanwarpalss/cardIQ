@@ -178,7 +178,7 @@ function Row({ mark, name, small, card = false, balance, source, updated, expire
   return <>
     <div className={`row acct ${card ? "cd" : ""}`}>
       <span className="nm">{mark}{onName ? <button type="button" className="who" onClick={onName}>{label}</button> : <span>{label}</span>}</span>
-      <span className="bl">{balance != null ? <button type="button" className="bal" aria-expanded={open} aria-controls={id} aria-label={`${name}: ${fmtNum(balance)}, change`} onClick={() => onOpen(!open)}>{fmtNum(balance)}</button>
+      <span className="bl">{balance != null ? <button type="button" className="bal max-sm:min-h-11 max-sm:min-w-11" aria-expanded={open} aria-controls={id} aria-label={`${name}: ${fmtNum(balance)}, change`} onClick={() => onOpen(!open)}>{fmtNum(balance)}</button>
         : open ? <span className="soft">Not added</span> : (
           <form className="edit" onSubmit={async (e) => {
             e.preventDefault();
@@ -192,7 +192,7 @@ function Row({ mark, name, small, card = false, balance, source, updated, expire
         )}</span>
       <span className="soft up">{updated ? <><span className="only">Updated </span>{updated}</> : <span className="nv">Never</span>}<small className="src">{source}</small></span>
       <span className="ex">{expires && <span className={expires.urgent ? "alert" : "soft"}><span className="only">{expires.alone}</span><span className="nv">{expires.text}</span></span>}{noExpiry && <span className="soft"><span className="only">{noExpiry === "Never" ? "Never expires" : "Expiry not stated"}</span><span className="nv">{noExpiry}</span></span>}{rule && <small>{rule}</small>}</span>
-      <span className="num ed"><button type="button" className="link" aria-expanded={open} aria-controls={id} aria-label={`${open ? "Close" : "Edit"} ${name}`} onClick={() => onOpen(!open)}>{open ? "Close" : "Edit"}</button></span>
+      <span className="num ed"><button type="button" className="link max-sm:min-h-11" aria-expanded={open} aria-controls={id} aria-label={`${open ? "Close" : "Edit"} ${name}`} onClick={() => onOpen(!open)}>{open ? "Close" : "Edit"}</button></span>
     </div>
     {error && <p role="alert" className="alert row-error">{error}</p>}
     <div id={id} hidden={!open}>{open && children}</div>
@@ -216,7 +216,7 @@ function AccountRow({ account: { row, program }, data, cards, expiries, now, edi
   };
   return (
     <Row mark={<Mark group={group} />} name={name} small={[alliance, twins ? row.member_id ?? "" : "", row.tier === name ? "" : row.tier ?? ""].filter(Boolean).join(", ")} balance={balance}
-      source={accountSource(program, row.owner)} updated={balance == null ? null : shortDay(istDay(new Date(row.updated_at)), now)}
+      source={row.source === "manual" ? "Saved manually" : accountSource(program, row.owner)} updated={balance == null ? null : shortDay(istDay(new Date(row.updated_at)), now)}
       expires={next && balance !== 0 ? expiryText(next, now) : null} noExpiry={next || !balance ? undefined : rule?.never ? "Never" : "Not stated"} rule={balance && !rule?.never ? rule?.short : undefined}
       open={editing === target} onOpen={(open) => onEditing(open ? target : null)} onName={program ? () => onPartner(program) : undefined}
       onQuickSave={(typed) => save({ ...formOf(row), balance: typed })}>
@@ -259,7 +259,7 @@ function EditAccount({ row, data, family, onSave, onRemove }: {
         <option value="">Yours</option>
         {[...new Set([...family, ...(f.owner ? [f.owner] : [])])].map((n) => <option key={n} value={n}>{n}</option>)}
       </select></label>}
-      <label className={`f ${family.length ? "" : "span2"}`}>Notes<input value={f.notes} onChange={set("notes")} /></label>
+      <label className="f full">Notes<textarea rows={3} value={f.notes} onChange={set("notes")} /></label>
       {error && <p role="alert" className="alert full">{error}</p>}
       <div className="acts full">
         <button className="btn s" disabled={busy}>{busy ? "Saving…" : "Save"}</button>

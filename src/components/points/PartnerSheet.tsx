@@ -65,7 +65,8 @@ export default function PartnerSheet({ program, cards, rateChange, accounts, nex
       {[...own, ...others].map((a) => {
         const balance = balanceOf(a);
         return <p key={a.id} className="soft">{balance == null ? `${a.owner ? `${a.owner}’s balance` : "Balance"} not added yet` : <>{a.owner ? `${a.owner} has` : "You have"} <b className="ink">{fmtNum(balance)} {p.unit}</b></>}
-          <button type="button" className="link gap" onClick={() => onEdit(a.id)}>Edit</button></p>;
+          {balance != null && a.source === "manual" && <> (saved manually)</>}
+          <button type="button" className="link gap max-sm:min-h-11 max-sm:min-w-11" onClick={() => onEdit(a.id)}>Edit</button></p>;
       })}
       {!own.length && <p className="soft">You haven’t added an account.<button type="button" className="link gap" onClick={() => onAdd(program)}>Add it</button></p>}
 
@@ -97,8 +98,12 @@ export default function PartnerSheet({ program, cards, rateChange, accounts, nex
 
       <h3>Expiry</h3>
       {next && <p><b>{next.amount != null ? `${fmtNum(next.amount)} of yours expire on ${fmtDate(next.on)}.` : next.about ? `Yours last until about ${fmtDate(next.on)}.` : `Yours show an expiry of ${fmtDate(next.on)}.`}</b>
+        {next.amount != null && !next.about && <> From your statement.</>}
         {next.about && <span className="soft"> cardIQ worked that out from your emails, so the real date can be a little later.</span>}</p>}
       {theirs.map((t) => <p key={t.owner}><b>{t.owner}’s show an expiry of {fmtDate(t.next.on)}.</b></p>)}
+      {[...own, ...others].map((a) => a.notes?.trim() && <p key={a.id} className="whitespace-pre-line break-words my-2">
+        {accounts.length > 1 && <b>{a.owner ? `${a.owner}’s notes` : "Your notes"}<br /></b>}{a.notes}
+      </p>)}
       <p>{rules.expiry.text}</p>
       <h3>Family</h3>
       <p>{rules.shareText}</p>

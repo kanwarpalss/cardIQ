@@ -28,6 +28,14 @@ describe("one programme's sheet", () => {
     expect(t).toContain("Bengaluru to Singapore Business, nonstop on Singapore Airlines 45,000 a seat");
     expect(t).toContain("2,300 of yours expire on 31 May 2027.");
   });
+  it("shows editable account notes alongside the statement expiry", () => {
+    const notes = "3,500 miles — 31 Aug 2028 (estimated)\n9,000 miles — 31 Oct 2029 (estimated)";
+    const html = render("krisflyer", { accounts: [{ ...account(14800), source: "manual", notes }], next: { on: "2027-05-31", amount: 2300 } });
+    expect(text(html)).toContain("14,800 miles (saved manually)");
+    expect(text(html)).toContain("Expiry 2,300 of yours expire on 31 May 2027. From your statement.");
+    expect(html).toContain(notes);
+    expect(html).toMatch(/class="[^"]*whitespace-pre-line/);
+  });
   it("one ratio column when January changes nothing for this programme", () => {
     const t = text(render("marriott"));
     expect(t).toContain("From Ratio Infinia");
