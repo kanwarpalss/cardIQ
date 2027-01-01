@@ -247,16 +247,15 @@ export type CheckReport = {
 /** Older unparsed mail was reviewed by hand on 31 Oct and 25 Dec 2026 (marketing and declines). */
 export const REPORT_UNPARSED_DAYS = 35;
 
-const shortDay = (iso: string | null) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : "undated");
-
 /** All the waiting statements as one item, because one sitting clears them all. A new month asks again. */
 function statementsItem(waiting: WatchCandidate[]): { key: string; text: string }[] {
   if (!waiting.length) return [];
   const newest = waiting.map((c) => c.date ?? "").sort().at(-1)!.slice(0, 7);
-  const names = waiting.map((c) => `${c.subject} (${shortDay(c.date)})`).join(", ");
+  const names = [...new Set(waiting.map((c) => c.subject))].join(", ");
   return [{
     key: `statements:${newest}`,
-    text: `${waiting.length === 1 ? "1 card statement hasn't" : `${waiting.length} card statements haven't`} been checked against cardIQ: ${names}. Until they are, missed refunds and bank fees on them stay hidden. Run “npm run statements” in the cardIQ folder and type what it asks for.`,
+    // What to do comes before the names: the list this goes to cuts a line at 300 characters.
+    text: `${waiting.length === 1 ? "1 card statement is" : `${waiting.length} card statements are`} unchecked, so missed refunds and bank fees stay hidden. Run “npm run statements” in the cardIQ folder and type what it asks for. Waiting: ${names}.`,
   }];
 }
 

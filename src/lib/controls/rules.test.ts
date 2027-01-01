@@ -1,7 +1,7 @@
 // Every name, card ending, amount and reference here is made up.
 import { describe, expect, it } from "vitest";
 import type { Bill, Conversion, Payment, Redemption } from "./mail";
-import { billedHigher, billFindings, doubleCharges, missingRefunds, pointsFindings, shortlist, tinyRepeats, untrackedCards, type ControlTxn, type Finding } from "./rules";
+import { LINE, billedHigher, billFindings, doubleCharges, missingRefunds, pointsFindings, shortlist, tinyRepeats, untrackedCards, type ControlTxn, type Finding } from "./rules";
 
 const name = (c: string) => `Card ••${c}`;
 let n = 0;
@@ -121,7 +121,7 @@ describe("bills", () => {
   it("puts late ones in a single line", () => {
     const late = run([bill(), bill({ last4: "7402", dueOn: "2027-01-05", total: 500 })], [pay(100000, "2027-01-08"), pay(500, "2027-01-06", "7402")], "2027-01-10");
     expect(rules(late)).toEqual(["bill_late"]);
-    expect(late[0].text).toContain("2 bills were finished after the due date: Card ••7402 ₹500 (due 5 Jan, paid 6 Jan), Card ••7301 ₹1,00,000 (due 7 Jan, paid 8 Jan)");
+    expect(late[0].text).toBe("2 bills were finished late: Card ••7402 ₹500 on 6 Jan, 1 day late; Card ••7301 ₹1,00,000 on 8 Jan, 1 day late. Banks can charge interest for this. Automatic full payment would stop it.");
   });
   it("counts one bill once when CRED and the bank both send it", () => {
     expect(run([bill({ billedOn: null }), bill()], [])).toHaveLength(1);
@@ -166,7 +166,7 @@ describe("points", () => {
   it("asks where points went when no transfer email followed, in one question", () => {
     const f = pointsFindings([redeem("TECP1", "2026-12-20T06:00:00Z", 10000, 50000), redeem("TECP2", "2026-12-21T06:00:00Z", 5000, 45000)], [], [], now, name);
     expect(rules(f)).toEqual(["points_unexplained"]);
-    expect(f[0].text).toContain("That's 15,000 points");
+    expect(f[0].text).toBe("2 times, Axis points left Travel EDGE with no transfer email: 10,000 on 20 Dec, 5,000 on 21 Dec. That's 15,000 in all. Did you do all of them? If you didn't, call Axis.");
   });
   it("is quiet for a transfer that went through, one from this morning, and a small booking fee", () => {
     expect(pointsFindings([redeem("TECP1", "2026-12-20T06:00:00Z", 10000, 50000)], [convert("TECP1", false), convert("TECP1", true)], [], now, name)).toEqual([]);
@@ -222,6 +222,21 @@ it("puts the urgent and the big first, and never drops the rest silently", () =>
   expect(shortlist([])).toEqual([]);
   // Small things share a line, each still named, and never push out or hide behind the rest.
   const mixed = shortlist([f("tip", 3, 9000), f("bill", 1, 10), f("fare", 3, 2), f("fee", 2, 1)], 1);
-  expect(mixed.map((i) => i.text)).toEqual(["bill", "2 small things, fine unless one looks wrong to you: (1) tip (2) fare", "1 more item after these. Ask Claude for “the full controls list”."]);
+  expect(mixed.map((i) => i.text)).toEqual(["bill", "2 small things, fine unless one looks wrong to you: tip; fare.", "1 more item after these. Ask Claude for “the full controls list”."]);
   expect(shortlist([f("tip", 3, 1)])).toEqual([{ key: "tip", text: "tip" }]);
+  expect(shortlist([{ ...f("tip", 3, 1), short: "a tip" }, f("fare", 3, 2)])[0].text).toContain(": fare; a tip.");
+});
+
+it("never writes a line KP's list would cut, and says how many it left out", () => {
+  const long = "HSBC Premier - Somebody ••";
+  const nameIt = (c: string) => `${long}${c}`;
+  const late = billFindings(Array.from({ length: 6 }, (_, i): Bill => ({ kind: "bill", id: `b${i}`, bank: "HSBC", last4: `730${i}`, total: 123456.78, dueOn: "2026-12-26", billedOn: "2026-12-07" })),
+    Array.from({ length: 6 }, (_, i): Payment => ({ kind: "payment", id: `p${i}`, source: "x", last4: `730${i}`, amount: 123456.78, on: "2026-12-29" })), "2027-01-02", (c) => c, nameIt);
+  const moved = pointsFindings(Array.from({ length: 12 }, (_, i): Redemption => ({ kind: "redemption", id: `r${i}`, ref: `TECP${i}`, account: "1122", points: 100000, left: 9000000 - i * 100000, at: `2026-12-${10 + i}T06:00:00Z` })), [], [], new Date("2027-01-02T06:00:00Z"), nameIt);
+  const small = Array.from({ length: 9 }, (_, i): Finding => ({ key: `s${i}`, rule: "x", rank: 3, amount: i, text: "x".repeat(200), short: `A Long Shop Name ₹1,23,456.78 twice on ${i} Dec` }));
+  const lines = shortlist([...late, ...moved, ...small]);
+  expect(lines).toHaveLength(3);
+  for (const l of lines) expect(l.text.length, l.text).toBeLessThanOrEqual(LINE);
+  for (const l of lines) expect(l.text).toMatch(/and \d+ more/);
+  expect(shortlist([{ key: "k", rule: "x", rank: 1, amount: 1, text: "y".repeat(400) }])[0].text).toMatch(/^y+… \(ask Claude for the rest\)$/);
 });

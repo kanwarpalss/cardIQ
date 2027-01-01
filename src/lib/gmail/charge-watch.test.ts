@@ -62,8 +62,11 @@ describe("what reaches KP", () => {
     const r = buildReport(result(waiting), null, now);
     expect(r.items).toHaveLength(1);
     expect(r.items[0].key).toBe("statements:2026-12");
-    expect(r.items[0].text).toContain("2 card statements haven't been checked against cardIQ: HDFC ••02 (16 Nov), AU CheQ (4 Dec).");
-    expect(buildReport(result([waiting[0]]), null, now).items[0]).toMatchObject({ key: "statements:2026-11", text: expect.stringContaining("1 card statement hasn't") });
+    expect(r.items[0].text).toMatch(/^2 card statements are unchecked.*Run “npm run statements”.*Waiting: HDFC ••02, AU CheQ\.$/);
+    // KP's list cuts a line at 300 characters, and two months of every card must still fit.
+    const all = ["IndusInd ••0001", "HDFC ••02", "HDFC ••03", "Axis ••04", "Axis ••05", "ICICI ••0006", "AU CheQ"].flatMap((subject) => ["2026-11-16", "2026-12-16"].map((date) => candidate({ key: `statement:${subject}${date}`, kind: "statement_ready", subject, date })));
+    expect(buildReport(result(all), null, now).items[0].text.length).toBeLessThanOrEqual(300);
+    expect(buildReport(result([waiting[0]]), null, now).items[0]).toMatchObject({ key: "statements:2026-11", text: expect.stringContaining("1 card statement is unchecked") });
     expect(buildReport(result([]), null, now).items).toEqual([]);
   });
   it("keeps every other kind whatever its date", () => {

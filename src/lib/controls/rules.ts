@@ -26,7 +26,10 @@ export type ControlTxn = {
 export type ControlRefund = { id: string; merchant: string; amount: number; on: string; /** The ledger credit already matched to it. */ creditId: string | null; /** Account it was promised to, when the shop said. */ card: string | null };
 /** In the order they were saved, so the last one for a day is that day's final balance. */
 export type PointsReading = { card: string; bank: string | null; balance: number; on: string };
-export type Finding = { key: string; rule: string; /** 1 needs action now, 2 worth asking about, 3 good to know. */ rank: 1 | 2 | 3; amount: number; text: string };
+export type Finding = { key: string; rule: string; /** 1 needs action now, 2 worth asking about, 3 good to know. */ rank: 1 | 2 | 3; amount: number; text: string; /** A few words, for when it shares a line. */ short?: string };
+
+/** AI HQ's list cuts a line here, without a word. Nothing below may write a longer one. */
+export const LINE = 300;
 
 const DAY = 86400000;
 export const inr = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -36,6 +39,14 @@ const gap = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) -
 const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const sum = (ns: number[]) => Math.round(ns.reduce((a, b) => a + b, 0) * 100) / 100;
 type Name = (card: string) => string;
+/** As many parts as fit on one line, then how many didn't. */
+function listed(before: string, parts: string[], between: string, after: string): string {
+  for (let n = parts.length; n > 0; n--) {
+    const line = `${before}${parts.slice(0, n).join(between)}${n < parts.length ? `${between}and ${parts.length - n} more` : ""}${after}`;
+    if (line.length <= LINE) return line;
+  }
+  return `${before}${parts.length} in all${after}`;
+}
 
 /** "Book Shop" and "THE BOOK SHOP PVT LTD" are one shop: banks spell a refund's shop their own way. */
 function sameShop(a: string, b: string): boolean {
@@ -75,7 +86,7 @@ export function doubleCharges(txns: ControlTxn[], name: Name): Finding[] {
     last.set(key, t);
     if (!before || (noTime(before.at) && noTime(t.at)) || Date.parse(t.at) - Date.parse(before.at) > 10 * 60000) continue;
     if ((before.orders > 0 && t.orders > 0) || refunded(t)) continue;
-    out.push({ key: `double:${t.id}`, rule: "double_charge", rank: t.amount >= 1000 ? 1 : 3, amount: t.amount,
+    out.push({ short: `${t.merchant} ${inr(t.amount)} twice on ${shortDay(t.day)}`, key: `double:${t.id}`, rule: "double_charge", rank: t.amount >= 1000 ? 1 : 3, amount: t.amount,
       text: `${t.merchant} charged ${name(t.card)} ${inr(t.amount)} twice within ten minutes on ${shortDay(t.day)}, and neither has been refunded. Did you buy two?` });
   }
   return out;
@@ -109,7 +120,7 @@ export function missingRefunds(refunds: ControlRefund[], txns: ControlTxn[], tod
     if (arrived) used.add(arrived.id);
     const age = gap(r.on, today);
     if (arrived || r.amount < 50 || age < 10 || age > 75) return [];
-    return [{ key: `refund:${r.id}`, rule: "refund_missing", rank: r.amount >= 500 ? 2 as const : 3 as const, amount: r.amount,
+    return [{ short: `${r.merchant} refund of ${inr(r.amount)}, promised ${shortDay(r.on)}, not seen`, key: `refund:${r.id}`, rule: "refund_missing", rank: r.amount >= 500 ? 2 as const : 3 as const, amount: r.amount,
       text: `${r.merchant} said on ${shortDay(r.on)} that ${inr(r.amount)} was being refunded${r.card ? ` to ${name(r.card)}` : ""}. ${age} days on, ${r.card ? "it isn't there" : "no card shows it"}.` }];
   });
 }
@@ -119,7 +130,7 @@ export function billedHigher(txns: ControlTxn[], name: Name): Finding[] {
   return txns.flatMap((t) => {
     const extra = Math.round((t.amount - t.alertAmount) * 100) / 100;
     if (!t.billed || t.type !== "debit" || t.alertAmount <= 0 || extra < 200 || extra / t.alertAmount < 0.05) return [];
-    return [{ key: `billed:${t.id}`, rule: "billed_higher", rank: 3 as const, amount: extra,
+    return [{ short: `${t.merchant} on ${shortDay(t.day)} billed ${inr(extra)} above its alert`, key: `billed:${t.id}`, rule: "billed_higher", rank: 3 as const, amount: extra,
       text: `${t.merchant} billed ${name(t.card)} ${inr(t.amount)} for ${shortDay(t.day)}, ${inr(extra)} more than the alert said. Usually a tip or a changed fare.` }];
   });
 }
@@ -170,9 +181,9 @@ export function billFindings(bills: Bill[], payments: Payment[], today: string, 
   if (!late.length) return open;
   late.sort((a, b) => a.bill.dueOn.localeCompare(b.bill.dueOn));
   const newest = late.at(-1)!;
-  const list = late.map((l) => `${name(l.account)} ${inr(l.bill.total)} (due ${shortDay(l.bill.dueOn)}, paid ${shortDay(l.clearedOn)})`).join(", ");
+  const list = late.map((l) => { const d = gap(l.bill.dueOn, l.clearedOn); return `${name(l.account)} ${inr(l.bill.total)} on ${shortDay(l.clearedOn)}, ${d} day${d === 1 ? "" : "s"} late`; });
   return [...open, { key: `late:${newest.account}:${newest.bill.dueOn}`, rule: "bill_late", rank: 2, amount: sum(late.map((l) => l.bill.total)),
-    text: `${late.length === 1 ? "A bill was" : `${late.length} bills were`} finished after the due date: ${list}. Banks can't add a late fee in the first three days, but can add interest. Automatic full payment would stop this.` }];
+    text: listed(`${late.length === 1 ? "A bill was" : `${late.length} bills were`} finished late: `, list, "; ", ". Banks can charge interest for this. Automatic full payment would stop it.") }];
 }
 
 /** Bills for a card cardIQ has no charges for. */
@@ -193,12 +204,12 @@ export function pointsFindings(redemptions: Redemption[], conversions: Conversio
   const quiet = redemptions.filter((r) => old(r.at, 1) && !conversions.some((c) => c.ref === r.ref) && (/^TECP/.test(r.ref) || r.points >= 1000))
     .sort((a, b) => a.at.localeCompare(b.at));
   if (quiet.length) {
-    const list = quiet.map((r) => `${num(r.points)} on ${shortDay(istDay(r.at))} (${r.ref})`).join(", ");
+    const list = quiet.map((r) => `${num(r.points)} on ${shortDay(istDay(r.at))}`);
     const total = sum(quiet.map((r) => r.points));
     out.push({ key: `redeemed:${quiet.at(-1)!.ref}`, rule: "points_unexplained", rank: 1, amount: total,
       text: quiet.length === 1
         ? `${num(total)} Axis points were spent on Travel EDGE on ${shortDay(istDay(quiet[0].at))} (reference ${quiet[0].ref}), and no transfer email followed. Did you do it, and where did they go? If you didn't, call Axis.`
-        : `${quiet.length} times, Axis points were spent on Travel EDGE with no transfer email after: ${list}. That's ${num(total)} points. Did you do all of them, and where did they go? If you didn't, call Axis.` });
+        : listed(`${quiet.length} times, Axis points left Travel EDGE with no transfer email: `, list, ", ", `. That's ${num(total)} in all. Did you do all of them? If you didn't, call Axis.`) });
   }
   for (const ref of new Set(conversions.map((c) => c.ref))) {
     const steps = conversions.filter((c) => c.ref === ref);
@@ -253,9 +264,11 @@ export function shortlist(findings: Finding[], limit = 12): { key: string; text:
   const sorted = findings.filter((f) => !seen.has(f.key) && seen.add(f.key)).sort((a, b) => a.rank - b.rank || b.amount - a.amount);
   const keyFor = (prefix: string, group: Finding[]) => `${prefix}:${createHash("sha256").update(group.map((f) => f.key).sort().join("|")).digest("hex").slice(0, 10)}`;
   const main = sorted.filter((f) => f.rank < 3), small = sorted.filter((f) => f.rank === 3);
-  const items = main.slice(0, limit).map(({ key, text }) => ({ key, text }));
-  if (small.length === 1) items.push({ key: small[0].key, text: small[0].text });
-  else if (small.length) items.push({ key: keyFor("small", small), text: `${small.length} small things, fine unless one looks wrong to you: ${small.map((f, i) => `(${i + 1}) ${f.text}`).join(" ")}` });
+  const cutMark = "… (ask Claude for the rest)";
+  const whole = (text: string) => (text.length <= LINE ? text : `${text.slice(0, LINE - cutMark.length)}${cutMark}`);
+  const items = main.slice(0, limit).map(({ key, text }) => ({ key, text: whole(text) }));
+  if (small.length === 1) items.push({ key: small[0].key, text: whole(small[0].text) });
+  else if (small.length) items.push({ key: keyFor("small", small), text: listed(`${small.length} small things, fine unless one looks wrong to you: `, small.map((f) => f.short ?? f.text), "; ", ".") });
   const rest = main.slice(limit);
   if (rest.length) items.push({ key: keyFor("more", rest), text: `${rest.length} more ${rest.length === 1 ? "item" : "items"} after these. Ask Claude for “the full controls list”.` });
   return items;
