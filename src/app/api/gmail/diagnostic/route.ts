@@ -1,4 +1,4 @@
-import { google } from "googleapis";
+import { createGmailApi } from "@/lib/gmail/client";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { decrypt } from "@/lib/crypto";
@@ -21,13 +21,6 @@ import { parseTxnEmail } from "@/lib/parsers/registry";
  *   "Why did Gmail only return 1 email when I asked for 5 years?"
  *   "Why are HDFC March/Apr/May transactions missing?"
  */
-
-function getOAuthClient() {
-  return new google.auth.OAuth2(
-    process.env.GOOGLE_CLIENT_ID,
-    process.env.GOOGLE_CLIENT_SECRET
-  );
-}
 
 function base64Decode(str: string): string {
   return Buffer.from(str.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf-8");
@@ -102,9 +95,7 @@ export async function GET(req: Request) {
   const query = `(${fromClause}) after:${afterSeconds}`;
 
   // ── 4. Run the Gmail query (LIST only, super lightweight) ─────────────────
-  const auth = getOAuthClient();
-  auth.setCredentials({ refresh_token: decrypt(settingsRes.data.google_refresh_token_encrypted) });
-  const gmail = google.gmail({ version: "v1", auth });
+  const gmail = createGmailApi(decrypt(settingsRes.data.google_refresh_token_encrypted));
 
   let gmailError: string | null = null;
   let allIds: string[] = [];

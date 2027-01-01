@@ -1,4 +1,4 @@
-import { google } from "googleapis";
+import { createGmailApi } from "@/lib/gmail/client";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { decrypt } from "@/lib/crypto";
@@ -17,13 +17,6 @@ import { parseTxnEmail } from "@/lib/parsers/registry";
  *
  *   /api/gmail/inspect?q=from:hdfcbank.net+after:2026/03/01+before:2026/04/01&n=10
  */
-
-function getOAuthClient() {
-  return new google.auth.OAuth2(
-    process.env.GOOGLE_CLIENT_ID,
-    process.env.GOOGLE_CLIENT_SECRET
-  );
-}
 
 function base64Decode(str: string): string {
   return Buffer.from(str.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf-8");
@@ -82,9 +75,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "no_refresh_token" }, { status: 400 });
   }
 
-  const auth = getOAuthClient();
-  auth.setCredentials({ refresh_token: decrypt(settings.google_refresh_token_encrypted) });
-  const gmail = google.gmail({ version: "v1", auth });
+  const gmail = createGmailApi(decrypt(settings.google_refresh_token_encrypted));
 
   const idsToFetch: string[] = [];
   if (msgId) {

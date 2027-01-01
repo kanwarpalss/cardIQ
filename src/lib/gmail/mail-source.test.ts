@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { auth } from "@googleapis/gmail";
+import { describe, it, expect, vi } from "vitest";
 import { toCanonicalId, isPdfAttachment, normalizeMojibake, redactOtp, pickMailSource, GmailApiSource, ImapSource } from "./mail-source";
 
 describe("toCanonicalId — decimal emailId to hex gmail_message_id", () => {
@@ -95,6 +96,36 @@ describe("pickMailSource — IMAP wins whenever an app password is on file", () 
   it("throws no_gmail_credential when nothing is configured", () => {
     expect(() => pickMailSource({})).toThrow(/no_gmail_credential/);
   });
+});
+
+it("uses read-only Gmail API calls for paged search, a message and its PDF", async () => {
+  // Synthetic responses at the SDK's HTTP boundary. No Google requests are sent.
+  const request = vi.spyOn(auth.OAuth2.prototype, "request");
+  request.mockResolvedValueOnce({ data: { messages: [{ id: "01" }], nextPageToken: "next-page" } } as never)
+    .mockResolvedValueOnce({ data: { messages: [{ id: "ffffffffffffffff" }] } } as never)
+    .mockResolvedValueOnce({ data: { internalDate: "1700000000000", payload: {
+      mimeType: "multipart/mixed",
+      parts: [
+        { mimeType: "text/plain", body: { data: Buffer.from("Example receipt").toString("base64url") } },
+        { mimeType: "application/pdf", filename: "receipt.pdf", body: { attachmentId: "pdf-1" } },
+      ],
+    } } } as never)
+    .mockResolvedValueOnce({ data: { data: Buffer.from("PDF bytes").toString("base64url") } } as never);
+  try {
+    const source = new GmailApiSource("example-refresh-token");
+    expect(await source.search("from:example.invalid")).toEqual(["01", "ffffffffffffffff"]);
+    const message = await source.fetchMessage("01");
+    expect(message).toMatchObject({ id: "01", textBody: "Example receipt", internalDate: 1700000000000 });
+    expect(Buffer.from(await message.attachments[0].getBytes()).toString()).toBe("PDF bytes");
+    expect(request.mock.calls.map(([opts]) => new URL(String(opts.url)).pathname)).toEqual([
+      "/gmail/v1/users/me/messages", "/gmail/v1/users/me/messages",
+      "/gmail/v1/users/me/messages/01", "/gmail/v1/users/me/messages/01/attachments/pdf-1",
+    ]);
+    expect(request.mock.calls.every(([opts]) => opts.method === "GET")).toBe(true);
+    expect(request.mock.calls[1][0].params).toMatchObject({ pageToken: "next-page", q: "from:example.invalid" });
+  } finally {
+    request.mockRestore();
+  }
 });
 
 describe("ImapSource.fetchMessage — id must come from a prior search()", () => {

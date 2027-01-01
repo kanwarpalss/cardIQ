@@ -1,7 +1,4 @@
-// Pure HTML → text stripping. Split out of extract.ts (which pulls in
-// googleapis) so order parsers can strip email HTML without that dependency —
-// one canonical stripHtml, shared by the Gmail extractor and the parsers
-// (ARCH-04). Behaviour is byte-for-byte the original extract.ts implementation.
+// HTML → text stripping shared by the Gmail extractor and the email parsers.
 
 export function stripHtml(html: string): string {
   return html

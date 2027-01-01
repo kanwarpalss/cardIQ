@@ -21,9 +21,9 @@ for (const line of readFileSync(join(process.cwd(), ".env.local"), "utf8").split
 }
 
 import { createClient } from "@supabase/supabase-js";
-import { google } from "googleapis";
 import { decrypt } from "../src/lib/crypto";
-import { makeGmailOAuthClient, extractBody, extractHtml } from "../src/lib/gmail/extract";
+import { createGmailApi } from "../src/lib/gmail/client";
+import { extractBody, extractHtml } from "../src/lib/gmail/extract";
 import { parseOrderEmail, ORDER_DISCOVERY_CLAUSES } from "../src/lib/parsers/orders/registry";
 import { matchOrderToTxn, orderMatchRank, type TxnLite, type OrderLite } from "../src/lib/order-match";
 import type { OrderItem } from "../src/lib/parsers/orders/types";
@@ -79,9 +79,7 @@ async function main() {
   console.log(`  ${txns.length} txns total · ${debits2y.length} INR debits in last ${YEARS}y`);
 
   // ── Order universe ──────────────────────────────────────────────────────────
-  const auth = makeGmailOAuthClient();
-  auth.setCredentials({ refresh_token: decrypt(settings.google_refresh_token_encrypted) });
-  const gmail = google.gmail({ version: "v1", auth });
+  const gmail = createGmailApi(decrypt(settings.google_refresh_token_encrypted));
   const query = `(${ORDER_DISCOVERY_CLAUSES.join(" OR ")}) after:${afterTs}`;
 
   console.log("\n── Scanning Gmail (2y) ──");

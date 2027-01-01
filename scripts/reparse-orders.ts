@@ -20,9 +20,9 @@ for (const line of readFileSync(join(process.cwd(), ".env.local"), "utf8").split
   if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
 }
 import { createClient } from "@supabase/supabase-js";
-import { google } from "googleapis";
 import { decrypt } from "../src/lib/crypto";
-import { makeGmailOAuthClient, extractBody, extractHtml } from "../src/lib/gmail/extract";
+import { createGmailApi } from "../src/lib/gmail/client";
+import { extractBody, extractHtml } from "../src/lib/gmail/extract";
 import { findPdfAttachments, parseOrderFromPdfs, decodeAttachmentData } from "../src/lib/gmail/pdf";
 import { parseOrderEmail } from "../src/lib/parsers/orders/registry";
 import { isInTransitStatusEmail } from "../src/lib/parsers/orders/types";
@@ -34,9 +34,7 @@ async function main() {
   const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
   const { data: settings } = await supabase
     .from("user_settings").select("user_id, google_refresh_token_encrypted").limit(1).single();
-  const auth = makeGmailOAuthClient();
-  auth.setCredentials({ refresh_token: decrypt(settings!.google_refresh_token_encrypted) });
-  const gmail = google.gmail({ version: "v1", auth });
+  const gmail = createGmailApi(decrypt(settings!.google_refresh_token_encrypted));
 
   const orders: any[] = [];
   for (let from = 0; ; from += 1000) {

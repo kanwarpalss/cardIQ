@@ -5,22 +5,9 @@
 // orders sync was added. Behaviour is unchanged: extractBody returns the
 // HTML-stripped plain text the bank parsers were built against.
 
-import { google } from "googleapis";
 import { stripHtml } from "./strip";
 
-// Re-exported so existing importers (`@/lib/gmail/extract`) keep working; the
-// canonical implementation now lives in ./strip (googleapis-free, so parsers
-// can use it too).
-export { stripHtml };
-
-export function makeGmailOAuthClient() {
-  return new google.auth.OAuth2(
-    process.env.GOOGLE_CLIENT_ID,
-    process.env.GOOGLE_CLIENT_SECRET
-  );
-}
-
-export function base64Decode(str: string): string {
+function base64Decode(str: string): string {
   return Buffer.from(str.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf-8");
 }
 

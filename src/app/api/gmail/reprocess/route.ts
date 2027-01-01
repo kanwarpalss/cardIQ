@@ -1,4 +1,4 @@
-import { google } from "googleapis";
+import { createGmailApi } from "@/lib/gmail/client";
 import { createClient } from "@/lib/supabase/server";
 import { decrypt } from "@/lib/crypto";
 import { parseTxnEmailWithFallback, type ParsedTxn } from "@/lib/parsers/registry";
@@ -35,13 +35,6 @@ import { enrichAmount } from "@/lib/txn-enrich";
  */
 
 const ONLINE_FETCH_HARD_CAP = 1500;   // never re-fetch more than this in one call
-
-function getOAuthClient() {
-  return new google.auth.OAuth2(
-    process.env.GOOGLE_CLIENT_ID,
-    process.env.GOOGLE_CLIENT_SECRET
-  );
-}
 
 function send(controller: ReadableStreamDefaultController, data: object) {
   controller.enqueue(new TextEncoder().encode(JSON.stringify(data) + "\n"));
@@ -168,9 +161,7 @@ export async function POST(req: Request) {
             throw new Error("No Google refresh token. Sign out and back in.");
           }
 
-          const auth = getOAuthClient();
-          auth.setCredentials({ refresh_token: decrypt(settings.google_refresh_token_encrypted) });
-          const gmail = google.gmail({ version: "v1", auth });
+          const gmail = createGmailApi(decrypt(settings.google_refresh_token_encrypted));
 
           const { data: legacyRows, error: legacyErr } = await supabase
             .from("gmail_seen_messages")

@@ -1,4 +1,4 @@
-import { google } from "googleapis";
+import { createGmailApi } from "@/lib/gmail/client";
 import { ImapFlow } from "imapflow";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
@@ -70,9 +70,7 @@ async function checkImap(user: string, pass: string) {
 }
 
 async function checkOAuth(refreshTokenEncrypted: string) {
-  const auth = new google.auth.OAuth2(process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET);
-  auth.setCredentials({ refresh_token: decrypt(refreshTokenEncrypted) });
-  const gmail = google.gmail({ version: "v1", auth });
+  const gmail = createGmailApi(decrypt(refreshTokenEncrypted));
 
   try {
     const profile = await gmail.users.getProfile({ userId: "me" });

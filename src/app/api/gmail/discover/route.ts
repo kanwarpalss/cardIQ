@@ -1,4 +1,4 @@
-import { google } from "googleapis";
+import { createGmailApi } from "@/lib/gmail/client";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { decrypt } from "@/lib/crypto";
@@ -44,9 +44,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "no_refresh_token" }, { status: 400 });
   }
 
-  const auth = new google.auth.OAuth2(process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET);
-  auth.setCredentials({ refresh_token: decrypt(settings.google_refresh_token_encrypted) });
-  const gmail = google.gmail({ version: "v1", auth });
+  const gmail = createGmailApi(decrypt(settings.google_refresh_token_encrypted));
 
   // Build the set of senders we already know about, so we can subtract them
   // from the discovery results. This keeps the output focused on truly NEW

@@ -1,6 +1,6 @@
 // MailSource — the single seam between "how we fetch email" and "everything
 // downstream" (dedup, parsers, cursor logic). Both the bank sync route and
-// the orders sync route call ONLY this interface, never googleapis or
+// the orders sync route call ONLY this interface, never the Gmail SDK or
 // imapflow directly, so a source swap can never accidentally change what a
 // parser sees.
 //
@@ -18,10 +18,10 @@
 // PDF-fallback path in the orders sync route (src/lib/gmail/pdf.ts). Neither
 // implementation attempts to enumerate every attachment type.
 
-import { google } from "googleapis";
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
-import { makeGmailOAuthClient, extractBody, extractHtml } from "./extract";
+import { createGmailApi } from "./client";
+import { extractBody, extractHtml } from "./extract";
 import { stripHtml } from "./strip";
 import { findPdfAttachments, decodeAttachmentData } from "./pdf";
 
@@ -65,12 +65,10 @@ export interface MailSource {
 // ─── GmailApiSource ─────────────────────────────────────────────────────────
 
 export class GmailApiSource implements MailSource {
-  private gmail: ReturnType<typeof google.gmail>;
+  private gmail: ReturnType<typeof createGmailApi>;
 
   constructor(refreshToken: string) {
-    const auth = makeGmailOAuthClient();
-    auth.setCredentials({ refresh_token: refreshToken });
-    this.gmail = google.gmail({ version: "v1", auth });
+    this.gmail = createGmailApi(refreshToken);
   }
 
   async search(query: string, onProgress?: (foundSoFar: number) => void): Promise<string[]> {
@@ -360,7 +358,7 @@ export type MailCredentials = {
  * only until every account has an app password saved. Migration Phase 6
  * (tracked in SPEC.md, deliberately deferred — not a fixed calendar date,
  * since this is a single-user app and the real trigger is "KP confirmed the
- * app password works") removes GmailApiSource, makeGmailOAuthClient, and the
+ * app password works") removes GmailApiSource, createGmailApi, and the
  * /login Google button entirely. Don't build new features on the OAuth path.
  */
 export function pickMailSource(creds: MailCredentials): MailSource {

@@ -1,4 +1,4 @@
-import { google } from "googleapis";
+import { createGmailApi } from "@/lib/gmail/client";
 import { createClient } from "@/lib/supabase/server";
 import { decrypt } from "@/lib/crypto";
 import { parseTxnEmailWithFallback } from "@/lib/parsers/registry";
@@ -27,13 +27,6 @@ import { CARD_REGISTRY } from "@/lib/cards/registry";
 
 const DEFAULT_YEARS = 8;
 const MAX_YEARS = 15;
-
-function getOAuthClient() {
-  return new google.auth.OAuth2(
-    process.env.GOOGLE_CLIENT_ID,
-    process.env.GOOGLE_CLIENT_SECRET
-  );
-}
 
 function send(controller: ReadableStreamDefaultController, data: object) {
   controller.enqueue(new TextEncoder().encode(JSON.stringify(data) + "\n"));
@@ -125,9 +118,7 @@ export async function POST(req: Request) {
   const merchantMap = new Map((mappingsRes.data || []).map((m) => [m.raw_name.toLowerCase(), m]));
   const categoryAliases = await loadCategoryAliases(supabase, user.id);
 
-  const auth = getOAuthClient();
-  auth.setCredentials({ refresh_token: decrypt(settingsRes.data.google_refresh_token_encrypted) });
-  const gmail = google.gmail({ version: "v1", auth });
+  const gmail = createGmailApi(decrypt(settingsRes.data.google_refresh_token_encrypted));
 
   // ── Build Gmail query ──────────────────────────────────────────────────────
   const allSenders = new Set<string>();
