@@ -64,13 +64,28 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
     o.kind === kind && o.payment_evidence !== "manual" && o.review_status !== "rejected" && !userReviewed(o)
   ).map(o => ({ ...o, itemsCount: o.items?.length ?? 0, merchantKey: orderBrandKey(o) }))));
   const blockedTransfers = new Set<string>();
+  // Who held each charge before the clean-up, and what their receipts prove:
+  // the shop's billing name, and the minute it was paid.
+  const holders = new Map(active.filter(o => o.txn_id && o.review_status === "confirmed" && o.match_confidence === "high").map(o => [o.txn_id!, o]));
+  const proven: { shop: string | null; charge: string | null }[] = [];
+  const paidAt = new Map<string, string>();
   for (const a of dedupActions) {
     if (a.kind === "transfer") {
       const primary = byId.get(a.primaryId)!;
       const txn = input.txns.find(t => t.id === a.txnId);
-      if (!txn || !isOrderTxnPairCompatible(primary, txn) || vouchers.some(v => v.txn_id === a.txnId)) { blockedTransfers.add(a.primaryId); continue; }
+      // Paid twice within minutes: the fuller receipt belongs to the nearer charge.
+      const away = (t: TxnLite) => Math.abs(Date.parse(t.txn_at) - Date.parse(primary.order_at));
+      const nearer = !!txn && hasClockTime(txn) && input.txns.some(t => t.id !== txn.id && hasClockTime(t)
+        && isOrderTxnPairCompatible(primary, t) && hasOrderTxnAffinity(primary, t) && away(t) < away(txn));
+      if (!txn || nearer || !isOrderTxnPairCompatible(primary, txn) || vouchers.some(v => v.txn_id === a.txnId)) { blockedTransfers.add(a.primaryId); continue; }
       // Re-evaluate using the receiving receipt's merchant and competing
-      // evidence in the ordinary matching pass below.
+      // evidence in the ordinary matching pass below. When both receipts name
+      // the same shop, the confirmed one already proved what the bank calls it.
+      const holder = holders.get(txn.id);
+      if (holder && holder.id !== primary.id && hasSimilarMerchantName(primary, { ...txn, merchant: holder.merchant_name })) {
+        proven.push({ shop: primary.merchant_name, charge: txn.merchant });
+        paidAt.set(primary.id, holder.order_at);
+      }
       Object.assign(primary, { txn_id: a.txnId, match_confidence: "low", review_status: "pending", duplicate_of: null });
     } else if (a.kind === "unflag") byId.get(a.id)!.duplicate_of = null;
     else {
@@ -106,7 +121,7 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
     for (const v of batch) Object.assign(v, { txn_id: match.txnId, match_confidence: match.confidence });
     used.add(match.txnId); stats.voucherFunding += batch.length;
   }
-  const learned = learnedBillingNames(orders.filter(o => o.txn_id && userReviewed(o)).map(o => ({ shop: o.merchant_name, charge: merchants.get(o.txn_id!) ?? null })));
+  const learned = learnedBillingNames([...orders.filter(o => o.txn_id && userReviewed(o)).map(o => ({ shop: o.merchant_name, charge: merchants.get(o.txn_id!) ?? null })), ...proven]);
   const billed = new Map(active.map(o => [o.id, { ...o, billed_as: learnedFor(learned, o.merchant_name) }]));
   const eligible = active.filter(o => !o.duplicate_of && o.review_status !== "rejected");
   // Narrow ordinary matching by amount before the shared guard parses dates.
@@ -138,12 +153,13 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
     if (!match || (o.txn_id && match.txnId !== o.txn_id)) continue;
     const charge = input.txns.find(t => t.id === match.txnId)!;
     const named = hasOrderTxnAffinity(billed.get(o.id)!, charge);
+    const clock = hasClockTime(charge) ? charge.txn_at : paidAt.get(o.id);
     const rival = eligible.some(other => other.id !== o.id && (!other.txn_id || other.txn_id === charge.id)
       && isOrderTxnPairCompatible(other, charge)
       // Same amount, but the charge names this shop and not that one, or that
       // order was half a day away while this one was minutes away.
       && !(named && !hasOrderTxnAffinity(billed.get(other.id)!, charge) && !hasSimilarMerchantName(other, charge))
-      && !(hasClockTime(charge) && clockSettles(charge.txn_at, o.order_at, [other.order_at], named)));
+      && !(clock && clockSettles(clock, o.order_at, [other.order_at], named)));
     const confidence = rival ? "low" : match.confidence;
     if (round === 1 && confidence !== "high") continue;
     if (o.txn_id) {
