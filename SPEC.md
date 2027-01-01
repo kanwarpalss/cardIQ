@@ -351,6 +351,7 @@ Earlier handoffs are in the archive. Current open issues are in §7.
 
 ## §10 Deployment
 
+- **Statement unlocks with password hints, 2027-01-01:** release `f5afcd2`, which also carries the order and dining matching from the parallel session. The Mini serves build `AnKcgbQRpc1mboCHCijZO`; its login, OAuth health check and the signed-out refusal on `/api/rewards/statement-balance` passed. Vercel production deployed the same commit. All 2,489 tests, types, lint and the build passed on it. The prior build is in `/private/tmp/cardiq-mini-before-unlock-hints`.
 - **Gmail and tab latency, 2027-01-01:** application source `4634fa4`. Vercel production `dpl_2TG7HfBEAVbXRDDkryQR8RXwyKw1` is ready. The Mini serves build `hIYmdyAkh7MstZH4iQkjA`; its login and OAuth health check passed. The prior build is in `/private/tmp/cardiq-mini-before-performance-4634fa4` for rollback. Documentation-only commits can be newer than the Mini’s compiled application.
 - **Home and Gmail cleanup, 2027-01-01:** application source `1c46a5d`, release `3e46296`. Vercel production `dpl_2KGE3YTDWsVA61ciKKS8ReULF9P5` and Mini build `KeionotxK5-kbpD86vcno` both passed login checks. The monthly summary required a signed-in session.
 
