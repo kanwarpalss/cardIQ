@@ -2,7 +2,7 @@
 
 > Project brain. Updated every session.
 > Static architecture doc lives in ARCHITECTURE.md — don't duplicate it here.
-> Last updated: 2026-12-28
+> Last updated: 2027-01-01
 >
 > **This repo is public, so personal details here are made up (26 Dec 2026).** Card endings, rupee amounts, points
 > balances, names, addresses and order numbers in this file, the tests and the comments are stand-ins, swapped
@@ -57,6 +57,8 @@ A one-stop credit-card destination: syncs bank transaction emails from Gmail (Ax
 | `src/lib/voucher-repeats.ts` | One voucher code is one voucher, however many emails mention it |
 | `src/app/api/transactions/[id]/route.ts` | PATCH single transaction category |
 | `src/app/api/transactions/all/route.ts` | Fetch all transactions for client-side filtering |
+| `src/app/api/transactions/month/route.ts` | Home's current-month spending totals, per-card purchases and wallet |
+| `src/lib/gmail/seen-candidates.ts` | Check Gmail's listed IDs against the shared ledger and the bank or order fallback before fetching bodies |
 | `src/app/api/recategorize/route.ts` | Re-run categorization on all stored transactions |
 | `src/components/OverviewTab.tsx` | Home: hero stats, card-art tiles, rewards/offers/loyalty panels |
 | `src/components/SpendTab.tsx` | Main spend dashboard UI |
@@ -110,6 +112,7 @@ A one-stop credit-card destination: syncs bank transaction emails from Gmail (Ax
 
 | Date | Decision | Rejected alternative | Why |
 |---|---|---|---|
+| 2027-01-01 | Give Home a date-bounded summary and leave full history to Spend and Trends. Check only Gmail's candidate IDs in bounded batches. Build the OAuth fallback with Google's Gmail-only SDK. | Load full history and entire seen-message tables on routine visits, or import every Google API for one service. | A real-data comparison gave the same totals and candidate IDs while reducing payloads, database requests and the size of the Gmail server routes. A failed seen-ID lookup stops before body downloads or cursor writes. |
 | 2026-12-28 | Portal bonuses opens to **This month**, with one shared points total and separate Vouchers, Flights and Hotels rows. **Room left** holds the estimated monthly spend left for each type, with today's limits and the calculator folded away. | Headline rupees alone, a separate display of both cards' limits side by side, or adding up spend room across types. | The old screen required the owner to guess the unit and period. A voucher receipt counts what was bought, the wallet shows recorded redemption separately, and the portal categories share a limit. |
 | 2026-12-28 | **This month** and **Room left** use one layout: a headline with a bar, then one table in rupees and bonus points. Room left puts the points beside every rupee amount and names a card's separate voucher limit. Today's limit, the calculator and the rules are three separate folds. | A rupee amount with no points beside it; saying "these share one monthly limit" on a card whose vouchers have a smaller limit of their own; calling earned points "used". | On real data Infinia showed a large points balance above a small voucher amount with nothing to connect them, the same figure KP had already called confusing. "Used" read as points spent. |
 | 2026-12-28 | Review only the 18 highest-priority plausible full redemptions. Prioritise near expiries, then receipt-backed or split-payment portions, then face value. The day's shortlist stays in place within the browser tab. Group bought vouchers by brand and India date. | An endless queue, adding replacement rows as decisions are made, inferring usage from missing data, or merging different voucher codes into one record. | Each voucher keeps its evidence and the owner's choice. The owner can decide a group or a subset together. |
@@ -213,7 +216,9 @@ A one-stop credit-card destination: syncs bank transaction emails from Gmail (Ax
 | 2026-07-27 | Amazon Pay-funded gift cards require exact issuance evidence and are marked with a separate funding source | Infer Amazon Pay funding from a same-brand or same-value order | An evidence-only record keeps the Birkenstock ₹5,000 gift card separate from card-funded Gyftr vouchers and avoids fictional voucher drawdowns. |
 | 2026-11-10 | Offers tab removed; Live deals gets "Add a deal" (manual deals stored in `deals` with a `manual` source) | A separate hand-entered Offers list; a new table or migration for manual deals | Offers was empty while real offers lived in Live deals. One table means manual deals are scored, ranked, merged with found ones and need no migration (RLS already allows the owner to write). Manual rows are deletable only while nothing but KP vouches for them. |
 
-## §6 Current State (as of 2026-12-28)
+## §6 Current State (as of 2027-01-01)
+
+**Home and Gmail cleanup — 1 Jan 2027:** Home uses the browser's local month and loads only its monthly summary and card wallet. The open screen refreshes after sync, and its cache advances when the month changes. Spend still loads all history when opened. Bank and order sync share one exact-ID lookup, including the legacy transaction and order checks. Google's Gmail-only package serves the OAuth path through one client factory; both mail transports and the existing repair commands remain available. Retired Sessions, loyalty-write and gap-detection modules and the detached milestone calculator were removed.
 
 **Family points and expiry rules — 28 Dec 2026:** plans start with three seats from Bengaluru (KP's rule for family trips; the number he picks is remembered), and a partner's page says its flight prices are per seat. A card named "HSBC Premier - Name" or an account with an owner is part of the family. Plan uses everyone's points: it pools where the programme allows, books from the other person's account where it doesn't, and splits into separate bookings when that saves moving card points. Steps name whose account to move to and book from, and **Steps and what to know** gives the sharing limits and the rule on booking for someone else. My points lists family accounts in the same table ("Whose account" in Add account and Edit) with each programme's expiry rule under its date; a programme's page has Expiry and Family sections. Expiry dates come from the email when it states one (KrisFlyer, Marriott, Qatar), or roll on by rule when an email proves activity (Accor, Hilton, Club ITC, Aeroplan). Air India and JAL dates are typed.
 
@@ -548,7 +553,7 @@ Verified against the real live database, not synthetic data: 3126 real transacti
 - **Gmail refresh tokens die every 7 days** — Google's Testing-mode rule, not a cardIQ defect. IMAP migration Phases 3–5 are CODE COMPLETE (2026-08-30, `c022ee4`) and fix this permanently, but the live cutover (migration 022 + entering an app password in Cards → Settings) hasn't happened yet — until then this keeps recurring. KP's token is currently dead (`invalid_grant`); interim OAuth workaround is sign-out/sign-in (`prompt=consent` already sent), but the real fix is finishing the cutover.
 - **No public `/privacy` or `/terms` routes.** Only relevant if OAuth publishing is ever revisited; the IMAP migration removes the need entirely.
 - **Nothing from 2026-08-17/22 has been verified authenticated** — Redemptions, the Overview deep-link, and the auto-sync pill are unit-tested and building, but unobserved in a signed-in browser.
-- **`src/lib/milestones.ts`'s `spendInWindow()` (card milestone-progress tracking, used by Cards + Overview's annual progress) excludes foreign-currency transactions — the identical rule just removed from Spend/Insights/Overview's own totals, found while tracing the 2026-10-26 fix (see §5) but deliberately left alone.** This one is different: whether forex spend counts toward a card's milestone threshold is a cardholder-T&Cs question, not just a display convenience — KP needs to confirm per-card before this changes, same bar as the existing EPM/Infinia milestone-wording issues below.
+- **Retired milestone calculator — 1 Jan 2027.** The former tracker was no longer wired into any screen. Its foreign-spend exclusion no longer affects a code path. Issuer qualification rules are still distinct from the recorded spending totals shown in Cards and Spend.
 
 | Issue | Status | Notes |
 |---|---|---|
@@ -591,9 +596,13 @@ Verified against the real live database, not synthetic data: 3126 real transacti
 | `GOOGLE_CLIENT_SECRET` | Server |
 | `ENCRYPTION_KEY` | Server (AES-256 for stored secrets) |
 
-## §9 Session Handoff Notes (2026-12-28)
+## §9 Session Handoff Notes (2027-01-01)
 
 ### Start Here — Current, Verified State
+
+**Latest — Home and Gmail cleanup, 1 Jan 2027:** application changes end at `1c46a5d`. The real-data Home read benchmark went from 12 requests to 3 and a median of 3.44 seconds to 0.26 seconds with equal totals. The two Gmail lookups went from 59 database requests to 4 with equal candidate IDs. The bank sync route's build trace went from 17.84 MB to 5.57 MB. All 2,262 tests, TypeScript, lint and the isolated production build passed. The production Home bundle passed phone and desktop browser checks with synthetic data, including retry, sync refresh, month rollover and navigation into full history. No database migration or new environment variable is required.
+
+The real incremental bank and order passes completed with their reported new-transaction, order and fetched-message counts matching the corresponding database changes. Verification used the saved cursors and the existing mailbox. The runtime login check and the Home browser fixture cover different parts of the sign-in and display flow.
 
 **Latest — Family points and expiry rules, 28 Dec 2026:** see §5, §6 and §7. Migration 030 is applied. When a programme changes a rule, edit `transfer-partners/member-rules.ts` and its checked date. Live on Vercel and the mini (§10). **Left open on purpose (KP, 28 Dec: "I'll add those later"):** the family HSBC Premier already sits in My points with an empty Balance box, which is the agreed placeholder; plans mention it but never spend from it until a balance is saved. That person's Diners Black isn't in cardIQ: it needs its real last four digits and a new entry in `cards/registry.ts` and `transfer-partners/cards.ts` (sources disagree on its Accor and Air India rates), so never add it with a made-up ending. Any airline or hotel accounts of theirs go in through Add account, Whose account. Don't ask KP again before late January 2027.
 
