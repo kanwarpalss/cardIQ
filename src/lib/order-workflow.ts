@@ -149,18 +149,31 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
   // Deduct evidence before testing splits. A candidate must be entirely covered
   // by real, already-issued balance; failed splits reserve neither money nor a
   // charge, leaving both available for the next genuine purchase.
+  const purchaseDates = purchases.map(v => ({ id: v.id, brand: normalizeBrand(v.brand), at: Date.parse(v.purchasedAt) }));
+  const gatewayClaims = eligible.filter(o => o.source === "razorpay" && o.txn_id &&
+    o.payment_evidence !== "manual" && !userReviewed(o));
+  const voucherFundingIds = new Set(vouchers.map(v => v.txn_id));
   let evidenceStates: Map<string, number> | undefined;
+  let splitUsed: Set<string> | undefined;
   for (const o of eligible.filter(o => !o.txn_id && o.kind === "order" && o.voucher_paid_amount == null && o.source !== "razorpay" && (o.items?.length ?? 0) > 0)
     .sort((a, b) => a.order_at.localeCompare(b.order_at) || a.id.localeCompare(b.id))) {
     evidenceStates ??= new Map(reconcileWithInferred(purchases, evidence, []).vouchers.map(v => [v.voucherId, v.remaining]));
     const allowed = compatibleVoucherKeys(orderBrandKey(o));
-    const balance = purchases.filter(v => allowed.includes(normalizeBrand(v.brand)) && Date.parse(v.purchasedAt) <= Date.parse(o.order_at))
+    const orderedAt = Date.parse(o.order_at);
+    const balance = purchaseDates.filter(v => allowed.includes(v.brand) && v.at <= orderedAt)
       .reduce((sum, v) => sum + (evidenceStates!.get(v.id) ?? 0), 0);
-    const gatewayClaims = eligible.filter(other => other.source === "razorpay" && other.txn_id &&
-      other.payment_evidence !== "manual" && !userReviewed(other));
-    const splitUsed = new Set(used);
-    for (const gateway of gatewayClaims) {
-      if (!vouchers.some(v => v.txn_id === gateway.txn_id) && !orders.some(other => other.id !== gateway.id && other.txn_id === gateway.txn_id)) splitUsed.delete(gateway.txn_id!);
+    if (balance <= 0) continue;
+
+    // A rejected split changes neither the voucher balance nor the set of
+    // claimed charges. Rebuild these only after accepting a split.
+    if (!splitUsed) {
+      splitUsed = new Set(used);
+      for (const gateway of gatewayClaims) {
+        const chargeId = gateway.txn_id;
+        if (chargeId && !voucherFundingIds.has(chargeId) && !orders.some(other => other.id !== gateway.id && other.txn_id === chargeId)) {
+          splitUsed.delete(chargeId);
+        }
+      }
     }
     const split = matchSplitOrderToTxn(o, input.txns, balance, splitUsed);
     if (!split) continue;
@@ -174,6 +187,7 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
       voucher_brand_key: null, payment_evidence: "inferred_split", match_confidence: split.confidence, review_status: reviewStatusFor(split.confidence) });
     used.add(split.txnId); evidence.push(candidate); stats.splits++;
     evidenceStates = undefined;
+    splitUsed = undefined;
     for (const gateway of gatewayClaims.filter(g => g.txn_id === split.txnId)) {
       Object.assign(gateway, { txn_id: null, match_confidence: null, duplicate_of: o.id, review_status: "pending" });
     }

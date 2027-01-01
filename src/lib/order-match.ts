@@ -319,12 +319,12 @@ export function matchSplitOrderToTxn(
   if (order.card_paid_amount != null || voucherBalance == null || voucherBalance <= AMOUNT_TOLERANCE) return null;
 
   const candidates = txns.filter((t) => {
-    if (t.txn_type !== "debit" || usedTxnIds.has(t.id) || !hasOrderTxnAffinity(order, t)) return false;
-    const gap = validDaysApart(order.order_at, t.txn_at);
     const txnAmount = positiveFiniteAmount(t.amount_inr);
-    if (gap == null || gap > 2 || txnAmount == null || txnAmount >= orderTotal - AMOUNT_TOLERANCE) return false;
+    if (t.txn_type !== "debit" || usedTxnIds.has(t.id) || txnAmount == null || txnAmount >= orderTotal - AMOUNT_TOLERANCE) return false;
     const remainder = orderTotal - txnAmount;
-    return Math.round(remainder * 100) <= Math.round(voucherBalance * 100);
+    if (Math.round(remainder * 100) > Math.round(voucherBalance * 100)) return false;
+    const gap = validDaysApart(order.order_at, t.txn_at);
+    return gap != null && gap <= 2 && hasOrderTxnAffinity(order, t);
   });
   if (candidates.length !== 1) return null;
   const t = candidates[0];

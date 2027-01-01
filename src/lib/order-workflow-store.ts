@@ -3,22 +3,19 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { planOrderWorkflow, WORKFLOW_ORDER_COLUMNS, WORKFLOW_VOUCHER_COLUMNS, type WorkflowOrder, type WorkflowVoucher } from "./order-workflow";
 import type { TxnLite } from "./order-match";
+import { fetchAllPaginated, type PageResult } from "./paginate";
 import { isMissingColumnError } from "./supabase/errors";
 
 /** Always read all pages, in stable order, and fail closed on any read error. */
 async function rows(client: SupabaseClient, userId: string, table: string, columns: string): Promise<Record<string, unknown>[]> {
-  const result: Record<string, unknown>[] = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await client.from(table).select(columns).eq("user_id", userId).order("id").range(from, from + 999);
-    if (error) {
-      if (from === 0 && table === "orders" && columns.includes("match_reviewed_at") && isMissingColumnError(error, "match_reviewed_at")) {
-        return rows(client, userId, table, WORKFLOW_ORDER_COLUMNS);
-      }
-      throw new Error(`Couldn't read ${table}: ${error.message}`);
-    }
-    result.push(...(data as unknown as Record<string, unknown>[] ?? []));
-    if ((data?.length ?? 0) < 1000) return result;
+  const result = await fetchAllPaginated((from, size) => client.from(table)
+    .select(columns, from === 0 ? { count: "exact" } : undefined)
+    .eq("user_id", userId).order("id").range(from, from + size - 1) as unknown as Promise<PageResult<Record<string, unknown>>>);
+  if (table === "orders" && columns.includes("match_reviewed_at") && isMissingColumnError(result.error, "match_reviewed_at")) {
+    return rows(client, userId, table, WORKFLOW_ORDER_COLUMNS);
   }
+  if (result.error) throw new Error(`Couldn't read ${table}: ${result.error.message}`);
+  return result.rows;
 }
 const number = (v: unknown) => v == null ? null : Number(v);
 export async function readOrderWorkflow(client: SupabaseClient, userId: string) {
@@ -57,7 +54,9 @@ export async function reconcileOrderWorkflow(client: SupabaseClient, userId: str
   const snapshot = await readOrderWorkflow(client, userId);
   const plan = prepareOrderWorkflow(snapshot);
   if (expectedFingerprint && plan.fingerprint !== expectedFingerprint) throw new Error("Order data changed since the preview. Run a fresh dry run before applying.");
-  if (!apply) return plan;
+  // The atomic RPC protects actual writes. Sending it an empty plan would
+  // resend the entire ledger and lock all three tables without saving anything.
+  if (!apply || (plan.orderWrites.length === 0 && plan.voucherWrites.length === 0)) return plan;
   const { error } = await client.rpc("apply_order_workflow", {
     p_user_id: userId,
     p_snapshot: snapshot.databaseSnapshot,

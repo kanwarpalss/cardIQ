@@ -58,12 +58,21 @@ export async function POST(req: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
 
-  // Fail fast (and in plain English) if migration 011 hasn't been run —
-  // otherwise every parsed order would silently fail to save.
-  const { error: tableErr } = await supabase
-    .from("orders")
-    .select("id", { head: true, count: "exact" })
-    .eq("user_id", user.id);
+  // Validate the columns with bounded reads. Exact counts do not tell us
+  // anything about schema compatibility, and these checks are independent.
+  const [table, reviewColumn, vouchersTable, splitColumns, duplicateColumn, settingsResult, cursorResult] = await Promise.all([
+    supabase.from("orders").select("id").eq("user_id", user.id).limit(1),
+    supabase.from("orders").select("review_status").eq("user_id", user.id).limit(1),
+    supabase.from("vouchers").select("id").eq("user_id", user.id).limit(1),
+    supabase.from("orders").select("card_paid_amount, voucher_paid_amount, voucher_brand_key, payment_evidence")
+      .eq("user_id", user.id).limit(1),
+    supabase.from("orders").select("duplicate_of").eq("user_id", user.id).limit(1),
+    supabase.from("user_settings").select("google_refresh_token_encrypted, gmail_user, gmail_app_password_encrypted")
+      .eq("user_id", user.id).single(),
+    supabase.from("gmail_sync_state").select("last_internal_date, message_count")
+      .eq("user_id", user.id).eq("sender", CURSOR_KEY).maybeSingle(),
+  ]);
+  const { error: tableErr } = table;
   if (isMissingTableError(tableErr)) {
     return new Response(
       JSON.stringify({
@@ -76,10 +85,7 @@ export async function POST(req: Request) {
 
   // Migration 014 (review_status) gate — the sync now stamps every match with a
   // review state, so it must exist. Fail once, clearly, like the 011/013 gates.
-  const { error: reviewColErr } = await supabase
-    .from("orders")
-    .select("review_status", { head: true, count: "exact" })
-    .eq("user_id", user.id);
+  const { error: reviewColErr } = reviewColumn;
   if (isMissingColumnError(reviewColErr, "review_status")) {
     return new Response(
       JSON.stringify({
@@ -92,10 +98,7 @@ export async function POST(req: Request) {
 
   // Migration 015 (vouchers) gate — the sync now stores Gyftr vouchers, so the
   // table must exist. Fail once, clearly, like the 011/013/014 gates.
-  const { error: voucherTableErr } = await supabase
-    .from("vouchers")
-    .select("id", { head: true, count: "exact" })
-    .eq("user_id", user.id);
+  const { error: voucherTableErr } = vouchersTable;
   if (isMissingTableError(voucherTableErr)) {
     return new Response(
       JSON.stringify({
@@ -106,10 +109,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const { error: splitColsErr } = await supabase
-    .from("orders")
-    .select("card_paid_amount, voucher_paid_amount, voucher_brand_key, payment_evidence", { head: true, count: "exact" })
-    .eq("user_id", user.id);
+  const { error: splitColsErr } = splitColumns;
   if (isMissingColumnError(splitColsErr, "card_paid_amount")) {
     return new Response(
       JSON.stringify({
@@ -121,10 +121,7 @@ export async function POST(req: Request) {
   }
 
   // Migration 016 (duplicate_of) gate — the sync flags same-purchase duplicates.
-  const { error: dupColErr } = await supabase
-    .from("orders")
-    .select("duplicate_of", { head: true, count: "exact" })
-    .eq("user_id", user.id);
+  const { error: dupColErr } = duplicateColumn;
   if (isMissingColumnError(dupColErr, "duplicate_of")) {
     return new Response(
       JSON.stringify({
@@ -135,11 +132,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const { data: settings } = await supabase
-    .from("user_settings")
-    .select("google_refresh_token_encrypted, gmail_user, gmail_app_password_encrypted")
-    .eq("user_id", user.id)
-    .single();
+  const { data: settings } = settingsResult;
 
   const hasImapCreds = !!(settings?.gmail_user && settings?.gmail_app_password_encrypted);
   const hasOAuthCreds = !!settings?.google_refresh_token_encrypted;
@@ -164,12 +157,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const { data: cursorRow } = await supabase
-    .from("gmail_sync_state")
-    .select("last_internal_date, message_count")
-    .eq("user_id", user.id)
-    .eq("sender", CURSOR_KEY)
-    .maybeSingle();
+  const { data: cursorRow } = cursorResult;
 
   const body = await req.json().catch(() => ({}));
   const backfillDays = typeof body?.lookback_days === "number" ? body.lookback_days : null;

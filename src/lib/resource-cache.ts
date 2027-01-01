@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 const DB_NAME = "cardiq-cache";
 const STORE_NAME = "kv";
 const MIN_REFRESH_INTERVAL_MS = 10_000;
+const subscribeToNothing = () => () => {};
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -50,7 +51,7 @@ async function idbSet<T>(key: string, value: T): Promise<void> {
 }
 
 export type CachedResource<T> = {
-  useResource: () => { data: T | null; loading: boolean; error: string | null };
+  useResource: (enabled?: boolean) => { data: T | null; loading: boolean; error: string | null };
   /** Both resolve to false when fresh data couldn't be loaded. */
   refresh: () => Promise<boolean>;
   refreshAfterMutation: () => Promise<boolean>;
@@ -188,11 +189,12 @@ export function createCachedResource<T>(
     return null;
   }
 
-  function useResource(): { data: T | null; loading: boolean; error: string | null } {
-    const data = useSyncExternalStore(subscribe, getDataSnapshot, getServerSnapshot);
-    const error = useSyncExternalStore(subscribe, getErrorSnapshot, getServerSnapshot);
+  function useResource(enabled = true): { data: T | null; loading: boolean; error: string | null } {
+    const subscribeIfEnabled = enabled ? subscribe : subscribeToNothing;
+    const data = useSyncExternalStore(subscribeIfEnabled, enabled ? getDataSnapshot : getServerSnapshot, getServerSnapshot);
+    const error = useSyncExternalStore(subscribeIfEnabled, enabled ? getErrorSnapshot : getServerSnapshot, getServerSnapshot);
 
-    return { data, loading: data === null && error === null, error };
+    return { data, loading: enabled && data === null && error === null, error };
   }
 
   return { useResource, refresh, refreshAfterMutation, invalidate, patch };
