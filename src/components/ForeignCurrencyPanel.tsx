@@ -1,6 +1,8 @@
 "use client";
 
 import { fmtTxnDate } from "@/lib/format";
+import { invalidateHomeSpend } from "@/lib/home-spend-cache";
+import { invalidateTransactionsAll } from "@/lib/transactions-cache";
 
 // ForeignCurrencyPanel — non-INR transactions, grouped by currency code.
 //
@@ -137,6 +139,10 @@ export default function ForeignCurrencyPanel({ transactions, dateTimeZone }: Pro
       const res = await fetch("/api/transactions/refresh-fx", { method: "POST" });
       const json = await res.json();
       setRefreshMsg(json.message || `Updated ${json.updated ?? 0} txns.`);
+      if (res.ok && json.updated > 0) {
+        invalidateHomeSpend();
+        void invalidateTransactionsAll();
+      }
     } catch (e) {
       setRefreshMsg(e instanceof Error ? e.message : "Refresh failed");
     } finally {

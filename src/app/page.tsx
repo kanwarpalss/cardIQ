@@ -3,7 +3,8 @@
 import { useState, useEffect, useCallback } from "react";
 import dynamic from "next/dynamic";
 import { createClient } from "@/lib/supabase/client";
-import { refreshTransactionsAll } from "@/lib/transactions-cache";
+import { invalidateTransactionsAll } from "@/lib/transactions-cache";
+import { invalidateHomeSpend } from "@/lib/home-spend-cache";
 import { refreshVoucherLimits } from "@/lib/voucher-limits-cache";
 import { loadRedemptions } from "@/lib/redemptions-data";
 import { countExpiringSoon } from "@/lib/redemptions";
@@ -150,7 +151,8 @@ export default function Home() {
   const afterAutoSync = useCallback(() => {
     refreshReviewCount();
     refreshExpiringCount();
-    refreshTransactionsAll();
+    invalidateHomeSpend();
+    void invalidateTransactionsAll();
     refreshVoucherLimits();
   }, [refreshReviewCount, refreshExpiringCount]);
 

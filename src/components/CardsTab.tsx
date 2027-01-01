@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { CARD_REGISTRY } from "@/lib/cards/registry";
+import { invalidateHomeSpend } from "@/lib/home-spend-cache";
 import { CardFace } from "./CardVisual";
 import { fmtDate } from "@/lib/format";
 import CardRetentionNote from "./CardRetentionNote";
@@ -119,12 +120,16 @@ export default function CardsTab({ section: controlledSection, onSectionChange }
       setBackfillNote(`\u26a0 Backfill failed: ${(e as Error).message}`);
     }
 
+    invalidateHomeSpend();
     load();
   }
 
   async function removeCard(id: string) {
     if (!confirm("Remove this card? Its transactions will stay in your history.")) return;
-    await supabase.from("cards").delete().eq("id", id);
+    setFormError(null);
+    const { error } = await supabase.from("cards").delete().eq("id", id);
+    if (error) { setFormError(error.message); return; }
+    invalidateHomeSpend();
     load();
   }
 

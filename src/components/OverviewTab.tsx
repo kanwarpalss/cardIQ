@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { isMissingTableError } from "@/lib/supabase/errors";
-import { useTransactionsAll } from "@/lib/transactions-cache";
+import { useHomeSpend } from "@/lib/home-spend-cache";
+import type { HomeCard } from "@/lib/home-spend";
 import { CARD_REGISTRY } from "@/lib/cards/registry";
 import { fmtINR, fmtNum, fmtDate } from "@/lib/format";
 import {
@@ -19,16 +20,7 @@ import { figureOf, kindLine, timeLeft } from "@/lib/deals/display";
 import type { StoredDeal } from "@/lib/deals/types";
 import { PROGRAMS } from "@/lib/transfer-partners/programs";
 
-type Txn = {
-  id: string; card_last4: string; amount_inr: number;
-  original_currency: string | null;
-  merchant: string | null; category: string | null;
-  txn_at: string; txn_type: "debit" | "credit";
-};
-type CardRow = { id: string; last4: string; nickname: string | null; product_key: string; anniversary_date: string | null };
-type AllData = { transactions: Txn[]; cards: CardRow[]; last_sync: string | null };
-
-const cardLabel = (c: CardRow) =>
+const cardLabel = (c: HomeCard) =>
   c.nickname || CARD_REGISTRY[c.product_key]?.display_name || c.product_key;
 
 function greeting(): string {
@@ -46,8 +38,7 @@ export default function OverviewTab({
   onNavigate: (tab: string, sub?: string) => void;
 }) {
   const supabase = createClient();
-  const { data: rawAllData, loading } = useTransactionsAll();
-  const allData = rawAllData as AllData | null;
+  const { data, loading, retry } = useHomeSpend();
   const [rewards, setRewards] = useState<RewardBalanceRow[]>([]);
   const [loyalty, setLoyalty] = useState<LoyaltyRow[]>([]);
   const [migrationNeeded, setMigrationNeeded] = useState(false);
@@ -72,46 +63,29 @@ export default function OverviewTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── This-month aggregates (INR + foreign converted at txn-date rate,
-  //    mirrors SpendTab's convention) ────────────────────────────────────
-  const month = useMemo(() => {
-    const txns = allData?.transactions ?? [];
-    const now = new Date();
-    const startMs = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-    const inThisMonth = txns.filter((t) => {
-      const at = new Date(t.txn_at).getTime();
-      return at >= startMs && at <= now.getTime() && Number.isFinite(Number(t.amount_inr)) && Number(t.amount_inr) >= 0;
-    });
-    const debits = inThisMonth.filter((t) => t.txn_type === "debit");
-    const credits = inThisMonth.filter((t) => t.txn_type === "credit");
-    const perCard: Record<string, number> = {};
-    for (const t of debits) perCard[t.card_last4] = (perCard[t.card_last4] || 0) + Number(t.amount_inr);
-    return {
-      spend: debits.reduce((s, t) => s + Number(t.amount_inr), 0),
-      refunds: credits.reduce((s, t) => s + Number(t.amount_inr), 0),
-      count: inThisMonth.length,
-      perCard,
-    };
-  }, [allData]);
-
   const latestBalances = useMemo(() => latestBalanceByCard(rewards), [rewards]);
   const sortedLoyalty = useMemo(() => {
     const order = { airline: 0, hotel: 1, other: 2 } as const;
     return [...loyalty].sort((a, b) => order[a.program_type] - order[b.program_type]);
   }, [loyalty]);
 
-  const cards = allData?.cards ?? [];
   // The same list as Points → Deals; "not for your cards" left out, because
   // Home shows only what he can act on.
   const topDeals = useMemo(() => {
     if (!deals) return [];
-    return sortOffers(deals.list, scoreCards((allData?.cards ?? []).map((c) => c.product_key)), deals.now).live;
-  }, [deals, allData]);
-  const monthName = new Date().toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+    return sortOffers(deals.list, scoreCards((data?.cards ?? []).map((c) => c.product_key)), deals.now).live;
+  }, [deals, data?.cards]);
 
   if (loading) {
     return <div className="flex items-center justify-center py-24 text-mist/60 text-sm">Loading your overview…</div>;
   }
+  if (!data) {
+    return <div role="alert" className="px-6 py-8 text-sm text-ruby">
+      Couldn’t load this month’s spending. <button type="button" className="min-h-11 px-2 underline" onClick={() => void retry()}>Retry</button>
+    </div>;
+  }
+  const { cards, month, lastSync } = data;
+  const monthName = new Date(data.monthStart).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
 
   return (
     <div className="home-overview max-w-6xl mx-auto px-6 py-8 space-y-5 pb-6">
@@ -123,8 +97,8 @@ export default function OverviewTab({
           <h1 className="font-serif text-3xl font-semibold text-mist">{greeting()}, KP</h1>
           <p className="text-sm text-mist/60 mt-1">
             Spend, rewards and the essentials.
-            {allData?.last_sync && (
-              <span className="text-mist/45"> · synced {new Date(allData.last_sync).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>
+            {lastSync && (
+              <span className="text-mist/45"> · synced {new Date(lastSync).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>
             )}
           </p>
         </div>

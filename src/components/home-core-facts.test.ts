@@ -4,16 +4,22 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
   cards: [] as {id:string;last4:string;nickname:string|null;product_key:string;anniversary_date:string|null}[],
-  transactions: [] as Record<string, unknown>[],
+  transactions: [] as { card_last4: string; amount_inr: number; txn_type: "debit" | "credit" }[],
 }));
-vi.mock("@/lib/transactions-cache", () => ({ useTransactionsAll: () => ({ data: {...fixture,last_sync:null}, loading:false }) }));
+vi.mock("@/lib/home-spend-cache", async () => {
+  const { homeMonthStart, summarizeHomeSpend } = await import("@/lib/home-spend");
+  return { useHomeSpend: () => ({
+    data: { cards: fixture.cards, month: summarizeHomeSpend(fixture.transactions), monthStart: homeMonthStart(), lastSync: null },
+    loading: false,
+  }) };
+});
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({}) }));
 import OverviewTab from "./OverviewTab";
 import CardsTab from "./CardsTab";
 import CardRetentionNote from "./CardRetentionNote";
 
 const card = (product_key="hdfc_infinia",last4="1234",nickname:string|null=null) => ({id:last4,last4,nickname,product_key,anniversary_date:"2024-01-01"});
-const txn = (amount_inr:number, txn_type="debit", txn_at="2026-11-03T12:00:00+05:30") => ({id:String(amount_inr),card_last4:"1234",amount_inr,txn_type,txn_at,original_currency:"INR",merchant:"Synthetic test",category:"Shopping"});
+const txn = (amount_inr: number, txn_type: "debit" | "credit" = "debit") => ({ card_last4: "1234", amount_inr, txn_type });
 const home = () => renderToStaticMarkup(createElement(OverviewTab,{onOpenSpend:()=>{},onNavigate:()=>{}}));
 const plain = (html:string) => html.replace(/<[^>]*>/g," ").replace(/\s+/g," ");
 beforeEach(() => { vi.useFakeTimers();vi.setSystemTime(new Date("2026-11-10T12:00:00+05:30"));fixture.cards=[card()];fixture.transactions=[]; });
@@ -36,11 +42,16 @@ it("keeps both Magnus accounts free of a generic fee-waiver target", () => {
   expect(plain(html)).not.toMatch(/anniversary|milestone|base-rate|to go|Reached|% of/);
   expect(html).not.toContain('aria-label="Infinia retention condition"');
 });
-it("shows gross purchases separately from refunds, and excludes future or malformed money", () => {
-  fixture.transactions=[txn(1000),txn(300,"credit"),txn(9999,"debit","2026-11-11T12:00:00+05:30"),txn(8888,"debit","2026-12-01T12:00:00+05:30"),txn(NaN),txn(Infinity),txn(-2)];
+it("shows gross purchases separately from refunds and excludes malformed money", () => {
+  fixture.transactions=[txn(1000),txn(300,"credit"),txn(NaN),txn(Infinity),txn(-2)];
   const html=home();const monthly=plain(html.split('aria-label="Monthly spending"')[1].split('</section>')[0]);
-  expect(monthly).toContain("₹1,000");expect(monthly).toContain("Refunded ₹300");expect(monthly).toContain("2 transactions");
-  expect(html).not.toMatch(/₹700|₹9,999|NaN|Infinity/);
+  expect(monthly).toContain("November 2026");expect(monthly).toContain("₹1,000");expect(monthly).toContain("Refunded ₹300");expect(monthly).toContain("2 transactions");
+  expect(html).not.toMatch(/₹700|NaN|Infinity/);
+});
+it("shows the wallet in a month without any transactions", () => {
+  const html = plain(home());
+  expect(html).toContain("0 transactions");
+  expect(html).toContain("••1234");
 });
 it.each(["2026-03-31T18:29:59.999Z","2026-03-31T18:30:00.000Z"])("keeps the reference fixed to Apr–Mar regardless of saved anniversary or date %s", instant => {
   vi.setSystemTime(new Date(instant));

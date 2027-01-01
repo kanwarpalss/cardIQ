@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 
 const DB_NAME = "cardiq-cache";
 const STORE_NAME = "kv";
@@ -54,6 +54,8 @@ export type CachedResource<T> = {
   /** Both resolve to false when fresh data couldn't be loaded. */
   refresh: () => Promise<boolean>;
   refreshAfterMutation: () => Promise<boolean>;
+  /** Refresh an open screen or mark its data stale for the next visit. */
+  invalidate: () => Promise<void>;
   patch: (updater: (prev: T) => T) => void;
 };
 
@@ -154,6 +156,12 @@ export function createCachedResource<T>(
     return refresh();
   }
 
+  async function invalidate(): Promise<void> {
+    await inFlight;
+    lastFetchedAt = Number.NEGATIVE_INFINITY;
+    if (listeners.size > 0) await refresh();
+  }
+
   function patch(updater: (prev: T) => T): void {
     if (!memoryData) return;
     memoryData = updater(memoryData);
@@ -163,6 +171,8 @@ export function createCachedResource<T>(
 
   function subscribe(onStoreChange: () => void): () => void {
     listeners.add(onStoreChange);
+    void hydrateFromCache();
+    refreshIfStale();
     return () => listeners.delete(onStoreChange);
   }
 
@@ -182,13 +192,8 @@ export function createCachedResource<T>(
     const data = useSyncExternalStore(subscribe, getDataSnapshot, getServerSnapshot);
     const error = useSyncExternalStore(subscribe, getErrorSnapshot, getServerSnapshot);
 
-    useEffect(() => {
-      hydrateFromCache();
-      refreshIfStale();
-    }, []);
-
     return { data, loading: data === null && error === null, error };
   }
 
-  return { useResource, refresh, refreshAfterMutation, patch };
+  return { useResource, refresh, refreshAfterMutation, invalidate, patch };
 }
