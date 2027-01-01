@@ -7,6 +7,7 @@ const fixture = vi.hoisted(() => ({
   close: vi.fn(),
   reconcile: vi.fn(),
   reads: [] as { table: string; owner: string; ids: string[] }[],
+  tables: [] as string[],
   writes: [] as { table: string; rows: Record<string, unknown>[] }[],
   seen: [] as string[],
   legacy: [] as string[],
@@ -23,12 +24,14 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: "demo-user" } } }) },
     from: (table: string) => {
+      fixture.tables.push(table);
       let owner = "";
       const result = { data: [], error: null };
       const query = {
         select: () => query,
         eq: (column: string, value: string) => { if (column === "user_id") owner = value; return query; },
         range: () => query,
+        limit: () => query,
         single: async () => ({ data: { gmail_user: "sample@example.invalid", gmail_app_password_encrypted: "fixture" } }),
         maybeSingle: async () => ({
           data: table === "transactions" ? { id: "inserted-transaction" } : null, error: null,
@@ -65,7 +68,7 @@ async function runSync(kind: "transactions" | "orders") {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.assign(fixture, { reads: [], writes: [], seen: [], legacy: [], failedId: "" });
+  Object.assign(fixture, { reads: [], tables: [], writes: [], seen: [], legacy: [], failedId: "" });
   fixture.fetchMessage.mockImplementation(async id => ({
     id, from: "sender@example.invalid", subject: "Synthetic test email", textBody: "", htmlBody: "", snippet: "",
     internalDate: Date.parse("2026-11-10T00:00:00Z"), dateHeader: null, attachments: [],
@@ -73,6 +76,14 @@ beforeEach(() => {
   fixture.reconcile.mockResolvedValue({
     stats: { matched: 0, pending: 0, duplicates: 0, voucherFunding: 0 }, orders: [],
   });
+});
+
+it("doesn't load bank parsing data when Gmail lists no new messages", async () => {
+  fixture.search.mockResolvedValue([]);
+  expect(await runSync("transactions")).toMatchObject({ status: "done", fetched: 0 });
+  expect(fixture.tables.sort()).toEqual(["gmail_sync_state", "user_settings"]);
+  expect(fixture.fetchMessage).not.toHaveBeenCalled();
+  expect(fixture.writes).toEqual([]);
 });
 
 it.each(["transactions", "orders"] as const)("%s fetches each new ID once, preserving Gmail order", async kind => {

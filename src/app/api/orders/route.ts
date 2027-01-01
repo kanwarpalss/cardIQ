@@ -31,6 +31,8 @@ const OPTIONAL_COLUMNS = [
   "card_paid_amount", "voucher_paid_amount", "voucher_brand_key", "payment_evidence",
 ];
 const PAGE = 1000;
+const PAYMENT_BATCH_SIZE = 100;
+const PAYMENT_BATCHES_IN_FLIGHT = 6;
 
 export async function GET() {
   const supabase = await createClient();
@@ -49,6 +51,7 @@ export async function GET() {
       .select([SAFE_COLUMNS, ...optional].join(", "), from === 0 ? { count: "exact" } : undefined)
       .eq("user_id", user.id)
       .order("order_at", { ascending: false })
+      .order("id")
       .range(from, from + pageSize - 1) as unknown as Promise<PageResult<Record<string, unknown>>>;
 
   let result = await fetchAllPaginated(fetchOrdersPage, PAGE);
@@ -90,17 +93,18 @@ export async function GET() {
   ];
   const txnById = new Map<string, Record<string, unknown>>();
   const reviewTxns: ReviewQueueTxn[] = [];
-  for (let i = 0; i < txnIds.length; i += 100) {
-    const slice = txnIds.slice(i, i + 100);
-    const { data, error } = await supabase
-      .from("transactions")
-      .select("id, card_last4, amount_inr, txn_at, merchant, txn_type")
-      .eq("user_id", user.id)
-      .in("id", slice);
-    if (error) return NextResponse.json({ error: "Couldn't load payment links. Please retry." }, { status: 500 });
-    for (const t of data ?? []) {
-      txnById.set(t.id as string, t);
-      reviewTxns.push({ ...t, user_id: user.id, amount_inr: Number(t.amount_inr), txn_type: t.txn_type as ReviewQueueTxn["txn_type"] });
+  const batches: string[][] = [];
+  for (let i = 0; i < txnIds.length; i += PAYMENT_BATCH_SIZE) batches.push(txnIds.slice(i, i + PAYMENT_BATCH_SIZE));
+  for (let i = 0; i < batches.length; i += PAYMENT_BATCHES_IN_FLIGHT) {
+    const payments = await Promise.all(batches.slice(i, i + PAYMENT_BATCHES_IN_FLIGHT).map(batch =>
+      supabase.from("transactions").select("id, card_last4, amount_inr, txn_at, merchant, txn_type")
+        .eq("user_id", user.id).in("id", batch)));
+    for (const { data, error } of payments) {
+      if (error) return NextResponse.json({ error: "Couldn't load payment links. Please retry." }, { status: 500 });
+      for (const t of data ?? []) {
+        txnById.set(t.id as string, t);
+        reviewTxns.push({ ...t, user_id: user.id, amount_inr: Number(t.amount_inr), txn_type: t.txn_type as ReviewQueueTxn["txn_type"] });
+      }
     }
   }
   const validIds = new Set(ordersWithValidReviewCharge(all.map(o => ({
@@ -108,6 +112,8 @@ export async function GET() {
     txn_id: o.txn_id as string | null,
     source: o.source as ReviewQueueOrder["source"],
     merchant_name: o.merchant_name as string | null,
+    review_status: o.review_status as string | null,
+    match_confidence: o.match_confidence as string | null,
     kind: o.kind as ReviewQueueOrder["kind"],
     total_amount: o.total_amount == null ? null : Number(o.total_amount),
     card_paid_amount: o.card_paid_amount == null ? null : Number(o.card_paid_amount),

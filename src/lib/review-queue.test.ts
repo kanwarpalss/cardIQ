@@ -23,6 +23,17 @@ describe("ordersWithValidReviewCharge", () => {
     expect(ordersWithValidReviewCharge([order()], [txn()], "user-1")).toEqual([order()]);
   });
 
+  it("keeps the owner's earlier dining approval on an ambiguous bank abbreviation", () => {
+    const receipt = order({ source: "eazydiner", merchant_name: "Juniper Kitchen", match_confidence: "medium" });
+    const charge = txn({ merchant: "EAZY" });
+    const approved = { ...receipt, review_status: "confirmed" };
+    expect(ordersWithValidReviewCharge([approved], [charge], "user-1")).toEqual([approved]);
+    expect(ordersWithValidReviewCharge([{ ...receipt, review_status: "pending" }], [charge], "user-1")).toEqual([]);
+    expect(ordersWithValidReviewCharge([approved], [{ ...charge, merchant: "PAYU PAYMENTS" }], "user-1")).toEqual([]);
+    expect(ordersWithValidReviewCharge([approved], [{ ...charge, merchant: "District Dining" }], "user-1")).toEqual([]);
+    expect(ordersWithValidReviewCharge([approved], [{ ...charge, amount_inr: 555 }], "user-1")).toEqual([]);
+  });
+
   it("drops an order with no proposed card charge", () => {
     expect(ordersWithValidReviewCharge([order({ txn_id: null })], [txn()], "user-1")).toEqual([]);
   });

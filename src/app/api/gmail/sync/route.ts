@@ -66,11 +66,12 @@ export async function POST(req: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
 
-  const { data: settings } = await supabase
-    .from("user_settings")
-    .select("google_refresh_token_encrypted, gmail_user, gmail_app_password_encrypted")
-    .eq("user_id", user.id)
-    .single();
+  const [{ data: settings }, { data: cursorRow, error: cursorErr }] = await Promise.all([
+    supabase.from("user_settings").select("google_refresh_token_encrypted, gmail_user, gmail_app_password_encrypted")
+      .eq("user_id", user.id).single(),
+    supabase.from("gmail_sync_state").select("last_internal_date, message_count")
+      .eq("user_id", user.id).eq("sender", CURSOR_KEY).maybeSingle(),
+  ]);
 
   const hasImapCreds = !!(settings?.gmail_user && settings?.gmail_app_password_encrypted);
   const hasOAuthCreds = !!settings?.google_refresh_token_encrypted;
@@ -101,60 +102,7 @@ export async function POST(req: Request) {
     );
   }
 
-  // ── Cards & merchant mappings ────────────────────────────────────────────
-  const { data: cards } = await supabase
-    .from("cards")
-    .select("id, last4")
-    .eq("user_id", user.id);
-
-  const cardByLast4 = new Map((cards || []).map((c) => [c.last4, c.id]));
-  const knownLast4s = new Set((cards || []).map((c) => c.last4));
-  const excludedIds = await loadExcludedMessageIds(supabase, user.id);
-
-  // Two-tier categories arrived with migration 012 — probe for the column
-  // once and degrade to category-only if it isn't there yet. A missing
-  // column must NEVER break the sync itself.
-  type MappingRow = { raw_name: string; normalized_name: string; category: string; subcategory?: string | null };
-  let mappingsRaw: MappingRow[] = [];
-  let hasSubcategory = true;
-  {
-    const res = await supabase
-      .from("merchant_mappings")
-      .select("raw_name, normalized_name, category, subcategory")
-      .eq("user_id", user.id);
-    if (res.error && isMissingColumnError(res.error, "subcategory")) {
-      hasSubcategory = false;
-      const legacy = await supabase
-        .from("merchant_mappings")
-        .select("raw_name, normalized_name, category")
-        .eq("user_id", user.id);
-      mappingsRaw = (legacy.data ?? []) as MappingRow[];
-    } else {
-      mappingsRaw = (res.data ?? []) as MappingRow[];
-    }
-  }
-
-  const merchantMap = new Map(
-    mappingsRaw.map((m) => [m.raw_name.toLowerCase(), m])
-  );
-  // The user's category renames/deletes (migration 025) — applied on top of
-  // rules and mappings so a renamed category never comes back from a sync.
-  const categoryAliases = await loadCategoryAliases(supabase, user.id);
-
-  // ── Read the forward cursor ───────────────────────────────────────────────
-  // gmail_sync_state holds the internalDate (ms) of the most-recent email
-  // we have ever downloaded. The next sync queries Gmail for messages AFTER
-  // this point, so we never re-fetch the same time range.
-  //
-  // If the cursor is missing (first ever sync, or the table was just created),
-  // we fall back to FIRST_SYNC_LOOKBACK_DAYS and write the cursor afterward.
-  const { data: cursorRow, error: cursorErr } = await supabase
-    .from("gmail_sync_state")
-    .select("last_internal_date, message_count")
-    .eq("user_id", user.id)
-    .eq("sender", CURSOR_KEY)
-    .maybeSingle();
-
+  // The saved received time keeps normal syncs forward-only.
   if (cursorErr) {
     console.error("[gmail/sync] cursor read error:", cursorErr.message);
   }
@@ -255,6 +203,21 @@ export async function POST(req: Request) {
           safeClose(controller);
           return;
         }
+
+        // Parsing data is only needed once Gmail has an unseen message.
+        const [{ data: cards }, excludedIds, categoryAliases, mappings] = await Promise.all([
+          supabase.from("cards").select("id, last4").eq("user_id", user.id),
+          loadExcludedMessageIds(supabase, user.id),
+          loadCategoryAliases(supabase, user.id),
+          supabase.from("merchant_mappings").select("raw_name, normalized_name, category, subcategory").eq("user_id", user.id),
+        ]);
+        const cardByLast4 = new Map((cards ?? []).map(c => [c.last4, c.id]));
+        const knownLast4s = new Set(cardByLast4.keys());
+        // A pre-012 database can still categorize without subcategories.
+        const hasSubcategory = !isMissingColumnError(mappings.error, "subcategory");
+        const mappingsRaw = hasSubcategory ? mappings.data : (await supabase.from("merchant_mappings")
+          .select("raw_name, normalized_name, category").eq("user_id", user.id)).data;
+        const merchantMap = new Map((mappingsRaw ?? []).map(m => [m.raw_name.toLowerCase(), m]));
 
         send(controller, {
           status: "syncing",

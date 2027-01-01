@@ -190,7 +190,11 @@ function validDaysApart(a: string, b: string): number | null {
  * This is shared by the matcher, Review API, and Spend enrichment so historic
  * bad links cannot bypass today's matching rules.
  */
-export function isOrderTxnPairCompatible(order: AssociationOrder, txn: AssociationTxn): boolean {
+export function isOrderTxnPairCompatible(
+  order: AssociationOrder,
+  txn: AssociationTxn,
+  { previouslyApproved = false }: { previouslyApproved?: boolean } = {}
+): boolean {
   const matchAmount = associationAmount(order);
   const txnAmount = positiveFiniteAmount(txn.amount_inr);
   if (matchAmount == null || txnAmount == null) return false;
@@ -202,10 +206,10 @@ export function isOrderTxnPairCompatible(order: AssociationOrder, txn: Associati
   return gap != null
     && gap <= WINDOW_DAYS_WITH_AMOUNT
     && Math.abs(txnAmount - matchAmount) <= AMOUNT_TOLERANCE
-    && hasEligiblePayee(order, txn, gap);
+    && hasEligiblePayee(order, txn, gap, previouslyApproved);
 }
 
-function hasEligiblePayee(order: AssociationOrder, txn: AssociationTxn, gap: number): boolean {
+function hasEligiblePayee(order: AssociationOrder, txn: AssociationTxn, gap: number, previouslyApproved: boolean): boolean {
   if (isGatewayOnly(txn.merchant) || isGatewayOnly(order.merchant_name)) return false;
   if (order.source === "generic" && diningBillingPlatform(order.merchant_name)) return false;
   if (order.source === "razorpay" && (!order.merchant_name || diningBillingPlatform(order.merchant_name))) return false;
@@ -214,7 +218,7 @@ function hasEligiblePayee(order: AssociationOrder, txn: AssociationTxn, gap: num
   // A payment that only names the platform is relevant for a short window.
   if (isDiningSource(order.source)) {
     return !diningBillingPlatform(order.merchant_name) && !!order.merchant_name && gap <= 1
-      && (platform ? platform === order.source : hasMerchantAffinity(order, txn));
+      && (platform ? platform === order.source : hasMerchantAffinity(order, txn) || previouslyApproved);
   }
   return !platform;
 }
@@ -412,12 +416,12 @@ export function matchSplitOrderToTxn(
   if (order.card_paid_amount != null || voucherBalance == null || voucherBalance <= AMOUNT_TOLERANCE) return null;
 
   const candidates = txns.filter((t) => {
-    if (t.txn_type !== "debit" || usedTxnIds.has(t.id) || !hasOrderTxnAffinity(order, t)) return false;
-    const gap = validDaysApart(order.order_at, t.txn_at);
     const txnAmount = positiveFiniteAmount(t.amount_inr);
-    if (gap == null || gap > 2 || txnAmount == null || txnAmount >= orderTotal - AMOUNT_TOLERANCE) return false;
+    if (t.txn_type !== "debit" || usedTxnIds.has(t.id) || txnAmount == null || txnAmount >= orderTotal - AMOUNT_TOLERANCE) return false;
     const remainder = orderTotal - txnAmount;
-    return Math.round(remainder * 100) <= Math.round(voucherBalance * 100);
+    if (Math.round(remainder * 100) > Math.round(voucherBalance * 100)) return false;
+    const gap = validDaysApart(order.order_at, t.txn_at);
+    return gap != null && gap <= 2 && hasOrderTxnAffinity(order, t);
   });
   if (candidates.length !== 1) return null;
   const t = candidates[0];

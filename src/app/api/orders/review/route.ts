@@ -20,7 +20,7 @@ import { isObsoleteAmazonDeliveryOrder } from "@/lib/imports/order-upload";
 
 const PAGE = 1000;
 const ID_BATCH = 100; // Keep PostgREST .in(...) URLs below header-size limits.
-const PAIR_ORDER_COLUMNS = "id, source, merchant_name, kind, total_amount, card_paid_amount, order_at, txn_id";
+const PAIR_ORDER_COLUMNS = "id, source, merchant_name, kind, total_amount, card_paid_amount, order_at, txn_id, review_status, match_confidence";
 const MIGRATION_014 =
   "Run supabase/migrations/014_order_review_status.sql in the Supabase SQL Editor to enable the review queue.";
 
@@ -36,6 +36,8 @@ function reviewPair(order: Record<string, unknown>): ReviewQueueOrder {
     txn_id: order.txn_id as string | null,
     source: order.source as ReviewQueueOrder["source"],
     merchant_name: order.merchant_name as string | null,
+    review_status: order.review_status as string | null,
+    match_confidence: order.match_confidence as string | null,
     kind: order.kind as ReviewQueueOrder["kind"],
     total_amount: dbNumber(order.total_amount),
     card_paid_amount: dbNumber(order.card_paid_amount),

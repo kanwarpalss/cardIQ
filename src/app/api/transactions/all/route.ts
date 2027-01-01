@@ -25,93 +25,50 @@ export async function GET() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const PAGE = 1000;
-  let columns = TXN_COLUMNS + ", subcategory";
+  const userId = user.id;
 
-  // The first page's exact count (only requested on that page) tells
-  // fetchAllPaginated how many more pages exist, so they can all be fetched
-  // in parallel instead of one round-trip at a time — a 3000+ row account
-  // was paying for 4+ sequential Supabase round-trips here alone (2026-09-04).
-  const fetchTxnPage = (from: number, pageSize: number) =>
-    supabase
-      .from("transactions")
-      .select(columns, from === 0 ? { count: "exact" } : undefined)
-      .eq("user_id", user.id)
-      .order("txn_at", { ascending: false })
-      .range(from, from + pageSize - 1) as unknown as Promise<PageResult<Record<string, unknown>>>;
-
-  let txnResult = await fetchAllPaginated(fetchTxnPage, PAGE);
-  if (txnResult.error && isMissingColumnError(txnResult.error, "subcategory")) {
-    columns = TXN_COLUMNS; // migration 012 not run yet — retry without it
-    txnResult = await fetchAllPaginated(fetchTxnPage, PAGE);
+  async function loadTransactions() {
+    let columns = TXN_COLUMNS + ", subcategory";
+    const fetchPage = (from: number, pageSize: number) =>
+      supabase.from("transactions").select(columns, from === 0 ? { count: "exact" } : undefined)
+        .eq("user_id", userId).order("txn_at", { ascending: false }).order("id")
+        .range(from, from + pageSize - 1) as unknown as Promise<PageResult<Record<string, unknown>>>;
+    const result = await fetchAllPaginated(fetchPage);
+    if (!isMissingColumnError(result.error, "subcategory")) return result;
+    columns = TXN_COLUMNS;
+    return fetchAllPaginated(fetchPage);
   }
-  if (txnResult.error) {
-    return NextResponse.json({ error: txnResult.error.message }, { status: 500 });
-  }
-  // Dynamic column string defeats supabase-js's literal-string type parser.
-  const all = txnResult.rows;
 
-  // Matched orders (V2 feature C) — keyed by txn_id on the client. Only
-  // CONFIRMED matches surface in Spend (migration 014): high-confidence ones
-  // auto-confirm, medium/low wait in the Review tab until KP approves them, so
-  // a guessed link never masquerades as truth here.
-  //   • Missing orders table (011 not run)  → no enrichment.
-  //   • Missing review_status (014 not run) → no purchase enrichment.
-  const orders: Array<Record<string, unknown>> = [];
-  let orderCols = "id, source, kind, order_ref, merchant_name, total_amount, card_paid_amount, order_at, items, txn_id, match_confidence, review_status, duplicate_of";
-  let hasCardPaidAmount = true;
-  for (let oFrom = 0; ; oFrom += PAGE) {
-    let q = supabase
-      .from("orders")
-      .select(orderCols)
-      .eq("user_id", user.id)
-      .order("id")
-      .range(oFrom, oFrom + PAGE - 1);
-    // Load every link for validation first. Filtering to confirmed before the
-    // one-charge/one-order check would miss a pending+confirmed double claim.
-    q = q.not("txn_id", "is", null);
-    const { data, error } = await q;
-    if (error) {
-      if (isMissingColumnError(error, "card_paid_amount") && hasCardPaidAmount) {
-        orderCols = orderCols.replace(", card_paid_amount", "");
-        hasCardPaidAmount = false;
-        oFrom -= PAGE;
-        continue;
-      }
-      if (orderCols.includes("duplicate_of") && isMissingColumnError(error, "duplicate_of")) {
-        orderCols = orderCols.replace(", duplicate_of", "");
-        oFrom -= PAGE;
-        continue;
-      }
-      orders.length = 0;
-      break; // missing table (011) or transient — degrade to no enrichment
+  async function loadOrderLinks() {
+    let columns = "id, source, kind, order_ref, merchant_name, total_amount, card_paid_amount, order_at, items, txn_id, match_confidence, review_status, duplicate_of";
+    const fetchPage = (from: number, pageSize: number) =>
+      supabase.from("orders").select(columns, from === 0 ? { count: "exact" } : undefined)
+        .eq("user_id", userId).not("txn_id", "is", null).order("id")
+        .range(from, from + pageSize - 1) as unknown as Promise<PageResult<Record<string, unknown>>>;
+    // Read every linked order before choosing confirmed matches. Filtering
+    // first would hide a charge claimed by both a pending and confirmed order.
+    let result = await fetchAllPaginated(fetchPage);
+    while (result.error) {
+      const missing = ["card_paid_amount", "duplicate_of"].find(column =>
+        columns.includes(column) && isMissingColumnError(result.error, column));
+      if (!missing) return [];
+      columns = columns.replace(`, ${missing}`, "");
+      result = await fetchAllPaginated(fetchPage);
     }
-    if (!data?.length) break;
-    orders.push(...(data as unknown as Array<Record<string, unknown>>));
-    if (data.length < PAGE) break;
+    return result.rows;
   }
 
-  // Vouchers (V2 feature C) — keyed by their funding txn_id on the client, so a
-  // GYFTR charge in the Spend list can show WHICH brand voucher it bought
-  // ("Gyftr → Pure Home + Living"). Missing table (015 not run) → no labels.
-  const vouchers: Array<Record<string, unknown>> = [];
-  for (let vFrom = 0; ; vFrom += PAGE) {
-    const { data, error } = await supabase
-      .from("vouchers")
-      .select("id, brand, brand_key, face_value, txn_id")
-      .eq("user_id", user.id)
-      .not("txn_id", "is", null)
-      .range(vFrom, vFrom + PAGE - 1);
-    if (error) break; // missing table / transient → degrade to no voucher labels
-    if (!data?.length) break;
-    vouchers.push(...(data as Array<Record<string, unknown>>));
-    if (data.length < PAGE) break;
-  }
-
-  const [{ data: cards }, { data: settings }] = await Promise.all([
-    supabase.from("cards").select("id, last4, nickname, product_key, anniversary_date").eq("user_id", user.id),
-    supabase.from("user_settings").select("last_gmail_sync_at").eq("user_id", user.id).single(),
+  const [txnResult, orders, voucherResult, { data: cards }, { data: settings }] = await Promise.all([
+    loadTransactions(),
+    loadOrderLinks(),
+    fetchAllPaginated(async (from, pageSize) => supabase.from("vouchers")
+      .select("id, brand, brand_key, face_value, txn_id", from === 0 ? { count: "exact" } : undefined)
+      .eq("user_id", userId).not("txn_id", "is", null).order("id").range(from, from + pageSize - 1)),
+    supabase.from("cards").select("id, last4, nickname, product_key, anniversary_date").eq("user_id", userId),
+    supabase.from("user_settings").select("last_gmail_sync_at").eq("user_id", userId).single(),
   ]);
+  if (txnResult.error) return NextResponse.json({ error: txnResult.error.message }, { status: 500 });
+  const all = txnResult.rows;
 
   const normalizedOrderLinks: Array<Record<string, unknown> & ReviewQueueOrder> = orders.map((order) => ({
     ...order,
@@ -119,6 +76,8 @@ export async function GET() {
     txn_id: order.txn_id as string | null,
     source: order.source as ReviewQueueOrder["source"],
     merchant_name: order.merchant_name as string | null,
+    review_status: order.review_status as string | null,
+    match_confidence: order.match_confidence as string | null,
     kind: order.kind as "order" | "refund",
     total_amount: dbNumber(order.total_amount),
     card_paid_amount: dbNumber(order.card_paid_amount),
@@ -145,7 +104,7 @@ export async function GET() {
   return NextResponse.json({
     transactions: all,
     orders: validOrders,
-    vouchers,
+    vouchers: voucherResult.rows,
     cards: cards || [],
     last_sync: settings?.last_gmail_sync_at ?? null,
   });

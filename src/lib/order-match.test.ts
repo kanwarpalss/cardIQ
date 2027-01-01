@@ -185,6 +185,7 @@ describe("matchSplitOrderToTxn — conservative voucher inference", () => {
     source: "shopify", merchant_name: "BIRKENSTOCK", total_amount: 5846,
     order_at: "2026-07-15T19:21:11Z",
   });
+  const exactTime = birkenstock.order_at;
 
   it("reconstructs the real ₹5,000 voucher + ₹846 card example", () => {
     expect(matchSplitOrderToTxn(
@@ -195,18 +196,27 @@ describe("matchSplitOrderToTxn — conservative voucher inference", () => {
   });
 
   it("refuses without enough compatible voucher balance", () => {
-    expect(matchSplitOrderToTxn(birkenstock, [txn({ merchant: "Birkenstock India", amount_inr: 846 })], 4999)).toBeNull();
+    expect(matchSplitOrderToTxn(birkenstock, [txn({ merchant: "Birkenstock India", amount_inr: 846, txn_at: exactTime })], 4999)).toBeNull();
   });
 
   it("refuses a smaller unrelated charge even if the arithmetic works", () => {
-    expect(matchSplitOrderToTxn(birkenstock, [txn({ merchant: "Some Other Store", amount_inr: 846 })], 5000)).toBeNull();
+    expect(matchSplitOrderToTxn(birkenstock, [txn({ merchant: "Some Other Store", amount_inr: 846, txn_at: exactTime })], 5000)).toBeNull();
   });
 
   it("refuses two plausible merchant charges rather than guessing", () => {
     expect(matchSplitOrderToTxn(birkenstock, [
-      txn({ id: "a", merchant: "Birkenstock India", amount_inr: 846 }),
-      txn({ id: "b", merchant: "Birkenstock", amount_inr: 1293 }),
+      txn({ id: "a", merchant: "Birkenstock India", amount_inr: 846, txn_at: exactTime }),
+      txn({ id: "b", merchant: "Birkenstock", amount_inr: 1293, txn_at: exactTime }),
     ], 5000)).toBeNull();
+  });
+
+  it("checks merchant affinity only for eligible money and dates, including exactly 48 hours", () => {
+    const unexpectedMerchantRead = () => { throw new Error("Ineligible charge reached merchant matching"); };
+    const late = { ...txn({ amount_inr: 846, txn_at: "2026-07-17T19:21:11.001Z" }), get merchant() { return unexpectedMerchantRead(); } };
+    const invalidMoney = { ...txn({ amount_inr: NaN, txn_at: exactTime }), get merchant() { return unexpectedMerchantRead(); } };
+    const cutoff = txn({ id: "cutoff", merchant: "Birkenstock", amount_inr: 846, txn_at: "2026-07-17T19:21:11Z" });
+    expect(matchSplitOrderToTxn(birkenstock, [late, invalidMoney, cutoff], 5000))
+      .toEqual({ txnId: "cutoff", confidence: "high", cardAmount: 846, voucherAmount: 5000 });
   });
 
   it("refuses invalid dates and non-finite money", () => {

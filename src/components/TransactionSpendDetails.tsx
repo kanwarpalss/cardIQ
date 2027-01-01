@@ -56,7 +56,7 @@ export default function TransactionSpendDetails({
           {order && hasReceipt && (
             <div className="space-y-2">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-2xs uppercase tracking-widest text-gold/70">
+                <span className={`text-2xs uppercase tracking-widest ${dining ? "text-mist/90" : "text-gold/70"}`}>
                   {dining ? "Dining receipt" : order.source === "razorpay" ? orderSourceLabel(order.source) : `${orderSourceLabel(order.source)} order`}
                 </span>
                 {!dining && order.merchant_name && (
@@ -64,7 +64,7 @@ export default function TransactionSpendDetails({
                 )}
                 <ConfidenceChip level={order.match_confidence} status={order.review_status} />
                 {order.order_ref && (
-                  <span className="text-2xs text-mist/65 ml-auto tabular-nums">#{order.order_ref}</span>
+                  <span className={`text-2xs ml-auto tabular-nums ${dining ? "text-mist/90" : "text-mist/65"}`}>#{order.order_ref}</span>
                 )}
               </div>
               {order.items.length > 0 && <ul className="space-y-0.5">

@@ -126,7 +126,8 @@ export default function SpendTab({ focusCard, view, onViewChange, onVoucherLimit
     if (statementCardId) setStatementChoice({ cardId: statementCardId, period: readStatementChoice(statementCardId).period });
   }, [statementCardId]);
 
-  const statementSpend = useStatementSpend();
+  // The all-cards calendar view never reads statement dates from Gmail.
+  const statementSpend = useStatementSpend(view === "transactions" && !!statementCardId);
   const statementAccount = statementSpend.data?.accounts.find(account =>
     statementCard !== undefined && account.last4s.includes(statementCard.last4));
   const statementPeriods = statementAccount?.periods ?? [];
@@ -384,12 +385,13 @@ export default function SpendTab({ focusCard, view, onViewChange, onVoucherLimit
     return map;
   }, [allData]);
 
-  const searchContext = useMemo(() => buildSpendSearchContext(
+  const searching = search.trim().length > 0;
+  const searchContext = useMemo(() => searching ? buildSpendSearchContext(
     allData?.transactions ?? [],
     (allData?.cards ?? []).map((card) => ({ last4: card.last4, label: cardSearchLabel(card) })),
     ordersByTxn,
     vouchersByTxn,
-  ), [allData, ordersByTxn, vouchersByTxn]);
+  ) : undefined, [allData, ordersByTxn, searching, vouchersByTxn]);
 
   const minAmount = amountBoundary(amountMin);
   const maxAmount = amountBoundary(amountMax);
