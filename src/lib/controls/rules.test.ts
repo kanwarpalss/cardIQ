@@ -216,8 +216,12 @@ describe("points", () => {
 
 it("puts the urgent and the big first, and never drops the rest silently", () => {
   const f = (key: string, rank: 1 | 2 | 3, amount: number): Finding => ({ key, rule: "x", rank, amount, text: key });
-  const items = shortlist([f("small", 3, 1), f("big", 1, 900), f("mid", 2, 5), f("bigger", 1, 1000), f("big", 1, 900)], 3);
+  const items = shortlist([f("small", 2, 1), f("big", 1, 900), f("mid", 2, 5), f("bigger", 1, 1000), f("big", 1, 900)], 3);
   expect(items.map((i) => i.text).slice(0, 3)).toEqual(["bigger", "big", "mid"]);
   expect(items[3].text).toContain("1 more item after these");
   expect(shortlist([])).toEqual([]);
+  // Small things share a line, each still named, and never push out or hide behind the rest.
+  const mixed = shortlist([f("tip", 3, 9000), f("bill", 1, 10), f("fare", 3, 2), f("fee", 2, 1)], 1);
+  expect(mixed.map((i) => i.text)).toEqual(["bill", "2 small things, fine unless one looks wrong to you: (1) tip (2) fare", "1 more item after these. Ask Claude for “the full controls list”."]);
+  expect(shortlist([f("tip", 3, 1)])).toEqual([{ key: "tip", text: "tip" }]);
 });

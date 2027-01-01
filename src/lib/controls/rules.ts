@@ -109,7 +109,7 @@ export function missingRefunds(refunds: ControlRefund[], txns: ControlTxn[], tod
     if (arrived) used.add(arrived.id);
     const age = gap(r.on, today);
     if (arrived || r.amount < 50 || age < 10 || age > 75) return [];
-    return [{ key: `refund:${r.id}`, rule: "refund_missing", rank: 2 as const, amount: r.amount,
+    return [{ key: `refund:${r.id}`, rule: "refund_missing", rank: r.amount >= 500 ? 2 as const : 3 as const, amount: r.amount,
       text: `${r.merchant} said on ${shortDay(r.on)} that ${inr(r.amount)} was being refunded${r.card ? ` to ${name(r.card)}` : ""}. ${age} days on, ${r.card ? "it isn't there" : "no card shows it"}.` }];
   });
 }
@@ -120,7 +120,7 @@ export function billedHigher(txns: ControlTxn[], name: Name): Finding[] {
     const extra = Math.round((t.amount - t.alertAmount) * 100) / 100;
     if (!t.billed || t.type !== "debit" || t.alertAmount <= 0 || extra < 200 || extra / t.alertAmount < 0.05) return [];
     return [{ key: `billed:${t.id}`, rule: "billed_higher", rank: 3 as const, amount: extra,
-      text: `${t.merchant} billed ${name(t.card)} ${inr(t.amount)} for ${shortDay(t.day)}, ${inr(extra)} more than the alert said. Usually a tip or a changed fare; worth a look if you gave none.` }];
+      text: `${t.merchant} billed ${name(t.card)} ${inr(t.amount)} for ${shortDay(t.day)}, ${inr(extra)} more than the alert said. Usually a tip or a changed fare.` }];
   });
 }
 
@@ -246,12 +246,17 @@ export function pointsFindings(redemptions: Redemption[], conversions: Conversio
   return out;
 }
 
-/** Most urgent first, biggest first. Past the limit, one line says how many more there are: never drop any silently. */
+/** Most urgent first, biggest first. Small things to know share one line, because KP's list must stay
+ *  short. Past the limit, one line says how many more there are: never drop any silently. */
 export function shortlist(findings: Finding[], limit = 12): { key: string; text: string }[] {
   const seen = new Set<string>();
   const sorted = findings.filter((f) => !seen.has(f.key) && seen.add(f.key)).sort((a, b) => a.rank - b.rank || b.amount - a.amount);
-  const items = sorted.slice(0, limit).map(({ key, text }) => ({ key, text }));
-  const rest = sorted.slice(limit);
-  if (rest.length) items.push({ key: `more:${createHash("sha256").update(rest.map((f) => f.key).sort().join("|")).digest("hex").slice(0, 10)}`, text: `${rest.length} more ${rest.length === 1 ? "item" : "items"} after these. Ask Claude for “the full controls list”.` });
+  const keyFor = (prefix: string, group: Finding[]) => `${prefix}:${createHash("sha256").update(group.map((f) => f.key).sort().join("|")).digest("hex").slice(0, 10)}`;
+  const main = sorted.filter((f) => f.rank < 3), small = sorted.filter((f) => f.rank === 3);
+  const items = main.slice(0, limit).map(({ key, text }) => ({ key, text }));
+  if (small.length === 1) items.push({ key: small[0].key, text: small[0].text });
+  else if (small.length) items.push({ key: keyFor("small", small), text: `${small.length} small things, fine unless one looks wrong to you: ${small.map((f, i) => `(${i + 1}) ${f.text}`).join(" ")}` });
+  const rest = main.slice(limit);
+  if (rest.length) items.push({ key: keyFor("more", rest), text: `${rest.length} more ${rest.length === 1 ? "item" : "items"} after these. Ask Claude for “the full controls list”.` });
   return items;
 }
