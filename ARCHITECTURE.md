@@ -323,8 +323,7 @@ cardiq-app/
 ├── src/components/           ← UI building blocks
 │   ├── ChatTab.tsx
 │   ├── SpendTab.tsx
-│   ├── CardsTab.tsx
-│   └── SessionsTab.tsx
+│   └── CardsTab.tsx
 │
 ├── src/lib/                  ← Business logic, no UI
 │   ├── supabase/             ← How we talk to Supabase

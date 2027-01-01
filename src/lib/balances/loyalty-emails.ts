@@ -112,36 +112,3 @@ export const LOYALTY_READERS: LoyaltyReader[] = [
     },
   },
 ];
-
-// ── Updating loyalty_accounts ────────────────────────────────────────────────
-
-export type LoyaltyRowLite = {
-  id: string;
-  program_key: ProgramKey | null;
-  points_balance: number | null;
-  /** When the saved balance was last set (manual edits or a previous read). */
-  updated_at: string;
-};
-
-export type LoyaltyPlan =
-  | { action: "insert"; reading: LoyaltyReading }
-  | { action: "update"; id: string; reading: LoyaltyReading }
-  | { action: "keep"; id: string; reason: string };
-
-/**
- * Apply a reading only if it is newer than what's saved. A balance KP typed
- * in after the email arrived wins; so does a newer read. A program with no
- * row yet gets one, so a balance the emails state is never just dropped.
- */
-export function planLoyaltyUpdate(r: LoyaltyReading, rows: LoyaltyRowLite[]): LoyaltyPlan {
-  const row = rows.find((x) => x.program_key === r.program);
-  if (!row) return { action: "insert", reading: r };
-  const saved = Date.parse(row.updated_at);
-  const read = Date.parse(`${r.as_of}T23:59:59Z`);
-  if (Number.isFinite(saved) && saved >= read) {
-    return { action: "keep", id: row.id, reason: `saved balance (${row.updated_at.slice(0, 10)}) is as new or newer` };
-  }
-  // Same figure or not, the newer date is worth saving: it is what tells the
-  // screen how fresh the balance is.
-  return { action: "update", id: row.id, reading: r };
-}

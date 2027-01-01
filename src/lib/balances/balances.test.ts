@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { LOYALTY_READERS, parseDayMonthYear, parsePoints, planLoyaltyUpdate, type LoyaltyReading } from "./loyalty-emails";
+import { LOYALTY_READERS, parseDayMonthYear, parsePoints } from "./loyalty-emails";
 import { readAxisPoints, readHdfcPoints } from "./statement-points";
 
 // Text shapes copied from KP's real emails and statements (10 Nov 2026), with
@@ -44,23 +44,6 @@ describe("loyalty email readers", () => {
     expect(parseDayMonthYear("31st OCTOBER'26")).toBe("2026-10-31");
     expect(parseDayMonthYear("31 Sept 2026")).toBeNull();
     expect(parseDayMonthYear("no date")).toBeNull();
-  });
-});
-
-describe("planLoyaltyUpdate — a newer saved balance always wins", () => {
-  const reading: LoyaltyReading = { program: "hilton", balance: 22184, as_of: "2026-11-03", tier: "Silver" };
-  it("updates a balance saved before the email", () => {
-    expect(planLoyaltyUpdate(reading, [{ id: "h", program_key: "hilton", points_balance: 20000, updated_at: "2026-08-15T05:15:08Z" }]))
-      .toEqual({ action: "update", id: "h", reading });
-  });
-  it("keeps a balance KP typed in after the email arrived", () => {
-    expect(planLoyaltyUpdate(reading, [{ id: "h", program_key: "hilton", points_balance: 25000, updated_at: "2026-11-05T10:00:00Z" }]).action).toBe("keep");
-  });
-  it("keeps a balance saved later the same day", () => {
-    expect(planLoyaltyUpdate(reading, [{ id: "h", program_key: "hilton", points_balance: 1, updated_at: "2026-11-04T00:00:00Z" }]).action).toBe("keep");
-  });
-  it("adds a program he hasn't logged yet", () => {
-    expect(planLoyaltyUpdate(reading, [{ id: "k", program_key: "krisflyer", points_balance: 1, updated_at: "2026-01-01T00:00:00Z" }]).action).toBe("insert");
   });
 });
 

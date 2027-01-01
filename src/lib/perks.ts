@@ -43,8 +43,7 @@ export type LoyaltyRow = {
   linked_card: string | null;
   notes: string | null;
   updated_at: string;
-  /** "parsed" when the daily job read the balance from the program's email
-   *  (src/lib/balances/sync-loyalty.ts); updated_at is then that email's date. */
+  /** "parsed" when the rewards worker read the balance from the program's email. */
   source?: "manual" | "parsed";
   /** Whose account it is. Missing or null = his own. */
   owner?: string | null;

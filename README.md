@@ -18,7 +18,7 @@ src/
     api/settings         Save Anthropic key + profile
     auth/callback        Supabase OAuth callback
     login                Google sign-in
-  components/            ChatTab, SpendTab, CardsTab, SessionsTab
+  components/            Home, Spend, Cards, Points, and other screens
   lib/
     supabase/            Browser + server clients
     cards/               CardSpec registry (start: Axis Magnus Burgundy)
