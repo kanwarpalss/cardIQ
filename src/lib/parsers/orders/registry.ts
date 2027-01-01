@@ -19,6 +19,8 @@ import { parseSmartbuyOrder } from "./smartbuy";
 import { parseAppleOrder } from "./apple";
 import { looksLikeShopify, parseShopifyOrder } from "./shopify";
 import { parseGenericOrder } from "./generic";
+import { parseDistrictOrder, parseEazyDinerOrder } from "./dining";
+import { diningBillingPlatform, isGatewayOnly } from "../../order-merchant";
 
 export type { ParsedOrder, OrderItem, OrderSource } from "./types";
 
@@ -56,6 +58,8 @@ export const ORDER_DISCOVERY_CLAUSES = [
   "category:purchases",
   "subject:(order OR receipt OR invoice OR confirmation)",
   ...ORDER_QUERY_SENDERS.map((s) => `from:${s}`),
+  "from:eazydiner.com",
+  "from:district.in",
   // Gyftr voucher-issuance emails (the voucher bridge). Their subject
   // ("…Gift Voucher details…") carries none of the order keywords above, so
   // add the sender explicitly. They're parsed as vouchers, not orders.
@@ -109,6 +113,8 @@ const ORDER_SENDER_PARSERS: Array<{
   { match: (s) => senderAddress(s) === "alerts@bigbasket.com",   parse: parseBigbasketOrder },
   { match: (s) => fromDomain(s, "amazon.in"),                    parse: parseAmazonOrder },
   { match: (s) => fromDomain(s, "razorpay.com"),                 parse: parseRazorpayOrder },
+  { match: (s) => fromDomain(s, "eazydiner.com"),                parse: parseEazyDinerOrder },
+  { match: (s) => fromDomain(s, "district.in"),                  parse: parseDistrictOrder },
   { match: (s) => fromDomain(s, "smartbuyoffers.co"),            parse: parseSmartbuyOrder },
   { match: (s) => fromDomain(s, "apple.com"),                    parse: parseAppleOrder },
 ];
@@ -123,13 +129,17 @@ export function parseOrderEmail(
   // Post-parse: stamp a known item for override merchants (e.g. GoRally →
   // "Pickleball Game") when the parser found none — regardless of source, since
   // such merchants often bill via a payment rail that lists no items.
-  return parsed ? applyMerchantItemOverride(parsed, `${parsed.merchant_name ?? ""} ${subject} ${sender}`) : null;
+  if (!parsed || isGatewayOnly(parsed.merchant_name)) return null;
+  if (parsed.source === "razorpay" && (!parsed.merchant_name || diningBillingPlatform(parsed.merchant_name))) return null;
+  return applyMerchantItemOverride(parsed, `${parsed.merchant_name ?? ""} ${subject} ${sender}`);
 }
 
 function runParsers(sender: string, subject: string, text: string, html: string): ParsedOrder | null {
   // 0. Courier/logistics relays never carry a real order — reject before any
   //    parser can mistake their status ping (with a total) for a purchase.
   if (isLogisticsSender(sender)) return null;
+  if (["payu.in", "payu.com", "payubiz.in", "billdesk.com", "billdesk.in", "ccavenue.com", "cashfree.com"]
+    .some(domain => fromDomain(sender, domain))) return null;
   // 1. Known marketplaces — sender-gated, richest extraction. A marketplace
   //    match is authoritative: if its parser returns null (e.g. a Swiggy
   //    cancellation), that's a real "not an order", not a fall-through.

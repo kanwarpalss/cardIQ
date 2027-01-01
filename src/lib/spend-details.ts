@@ -1,4 +1,5 @@
 import { isConfirmedPurchase } from "./review-queue";
+import { isDiningSource } from "./order-merchant";
 
 export type VoucherSpendDetail = {
   brand: string;
@@ -35,10 +36,14 @@ export function groupVoucherSpendDetails(
 }
 
 export function hasExpandableSpendDetails(
-  orderItems: readonly unknown[] | null | undefined,
+  order: { source: string; items: readonly unknown[] } | undefined,
   voucherGroups: readonly GroupedVoucherSpendDetail[]
 ): boolean {
-  return Boolean(orderItems?.length) || voucherGroups.length > 0;
+  return hasSpendReceiptDetails(order) || voucherGroups.length > 0;
+}
+
+export function hasSpendReceiptDetails(order: { source: string; items: readonly unknown[] } | undefined): boolean {
+  return !!order && (Boolean(order.items?.length) || isDiningSource(order.source));
 }
 
 export function confirmedPurchasesByTxn<T extends Parameters<typeof isConfirmedPurchase>[0] & { txn_id: string | null }>(

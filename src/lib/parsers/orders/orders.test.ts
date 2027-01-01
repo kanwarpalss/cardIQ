@@ -509,6 +509,11 @@ describe("parseOrderEmail — Shopify D2C brands", () => {
 // NOTE: SYNTHETIC shape (no confirmed non-Shopify D2C sample in Gmail). Tests
 // the generic logic only — order-intent gate + labelled-total extraction.
 describe("parseOrderEmail — generic any-merchant fallback", () => {
+  it.each(["confirmed", "invoice", "is delivered"])("reads the same DailyObjects order ID from %s mail", (status) => {
+    expect(parseOrderEmail("DailyObjects <orders@dailyobjects.example>", `Your DailyObjects order ${status}`,
+      "Your order. Order ID · DEMOOBJTEST\nOrder Summary Item Name Quantity Price Canvas Sleeve 1 ₹520 Total Paid ₹520", ""))
+      .toMatchObject({ merchant_name: "DailyObjects", order_ref: "DEMOOBJTEST", total_amount: 520 });
+  });
   it("parses a non-Shopify order with an 'Amount Paid' total + brand from sender", () => {
     const o = parseOrderEmail(
       "BrandX <orders@brandx.co.in>",
@@ -773,16 +778,32 @@ describe("order-match: Razorpay entity ↔ bank descriptor", () => {
   });
 });
 
-describe("parseOrderEmail — generic 'amount before paid' rails (PayEazy etc.)", () => {
-  it("EazyDiner PayEazy: 'Rs. 520 paid to Cosmo' → order with amount", () => {
+describe("parseOrderEmail — dining payments", () => {
+  it("uses the named restaurant and the amount the diner paid in a PayEazy receipt", () => {
     const o = parseOrderEmail(
       "EazyDiner <noreply@eazydiner.com>",
-      "Rs. 520 paid to Cosmo via PayEazy",
-      "Payment Successful Hello ARJUN, Your PayEazy transaction is successful! Rs. 520 paid to Cosmo via PayEazy.",
+      "Rs. 680 paid to Juniper Kitchen via PayEazy",
+      "Payment Successful. Your PayEazy transaction is successful! PayEazy Transaction ID: DEMO-25 Restaurant Bill: ₹800 You Paid: ₹520 Paid To Restaurant ₹680",
       ""
     );
-    expect(o).not.toBeNull();
-    expect(o!.total_amount).toBe(520);
+    expect(o).toMatchObject({ source: "eazydiner", merchant_name: "Juniper Kitchen", total_amount: 520, order_ref: "DEMO-25" });
+  });
+
+  it("uses the card portion when a District restaurant bill has a split payment", () => {
+    expect(parseOrderEmail("District <receipts@district.in>", "Your bill payment at Juniper Kitchen",
+      "Payment success\nYou paid : ₹735\nBill Summary\nTransaction ID\nDEMO-83\nBill Amount\n₹900\nTotal Amount Paid ₹735\nVia card ₹615", ""))
+      .toMatchObject({ source: "district", merchant_name: "Juniper Kitchen", total_amount: 735, card_paid_amount: 615, order_ref: "DEMO-83" });
+  });
+
+  it.each([
+    ["receipts@payu.in", "Payment Successful", "Payment Successful. Amount Paid ₹520."],
+    ["receipts@billdesk.com", "Payment Successful", "Payment Successful. Amount Paid ₹520."],
+    ["receipts@district.in", "Your District tickets", "Payment success. Amount Paid ₹520."],
+    ["receipts@district.in", "Your bill payment at Juniper Kitchen", "Payment failed. Amount Paid ₹520."],
+    ["receipts@eazydiner.com", "Your EazyDiner Prime order", "Payment Successful. Amount Paid ₹520."],
+    ["receipts@eazydiner.com", "₹520 paid to Juniper Kitchen via PayEazy", "Payment Successful. Paid to restaurant ₹500."],
+  ])("does not create a dining or generic order from %s / %s", (sender, subject, body) => {
+    expect(parseOrderEmail(sender, subject, body, "")).toBeNull();
   });
 });
 

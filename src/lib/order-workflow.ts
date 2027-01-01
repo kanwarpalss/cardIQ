@@ -1,5 +1,5 @@
 /** One association plan for Gmail sync, imports and offline repair. No I/O. */
-import { isOrderTxnPairCompatible, matchOrderToTxn, matchSplitOrderToTxn, orderMatchRank, reviewStatusFor, type MatchConfidence, type TxnLite } from "./order-match";
+import { hasOrderTxnAffinity, hasSimilarMerchantName, isOrderTxnPairCompatible, matchOrderToTxn, matchSplitOrderToTxn, orderMatchRank, reviewStatusFor, type MatchConfidence, type TxnLite } from "./order-match";
 import { planDedup } from "./order-dedup";
 import { compatibleVoucherKeys, isInferredFifoEligible, normalizeBrand, reconcileWithInferred, type Draw, type VoucherPaidOrder, type VoucherPurchase } from "./voucher-bridge";
 import { matchVoucherBatchToCharge } from "./voucher-match";
@@ -115,8 +115,10 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
     const match = matchOrderToTxn(o, pool, available);
     if (!match || (o.txn_id && match.txnId !== o.txn_id)) continue;
     const charge = input.txns.find(t => t.id === match.txnId)!;
+    const namedMatch = hasOrderTxnAffinity(o, charge);
     const rival = eligible.some(other => other.id !== o.id && (!other.txn_id || other.txn_id === charge.id)
-      && isOrderTxnPairCompatible(other, charge));
+      && isOrderTxnPairCompatible(other, charge)
+      && (!namedMatch || hasOrderTxnAffinity(other, charge) || hasSimilarMerchantName(other, charge)));
     const confidence = rival ? "low" : match.confidence;
     if (o.txn_id) {
       if (confidence === "high") {

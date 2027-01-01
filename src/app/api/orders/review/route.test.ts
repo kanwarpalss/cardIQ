@@ -46,6 +46,17 @@ it("approval validates the charge rather than trusting a stale row",async()=>{
   const response=await POST(new Request("http://localhost/api/orders/review",{method:"POST",body:JSON.stringify({id:"o",action:"approve"})}));
   expect(response.status).toBe(409);expect(db.orders[0].review_status).toBe("pending");
 });
+it("a processor-only charge cannot be shown or approved as a dining receipt", async () => {
+  Object.assign(db.orders[0], { source: "eazydiner", merchant_name: "Juniper Kitchen" });
+  db.transactions[0].merchant = "PAYU PAYMENTS";
+  const response = await GET(new Request("http://localhost/api/orders/review"));
+  expect((await response.json()).orders).toEqual([]);
+  const approval = await POST(new Request("http://localhost/api/orders/review", {
+    method: "POST", body: JSON.stringify({ id: "o", action: "approve" }),
+  }));
+  expect(approval.status).toBe(409);
+  expect(db.orders[0].review_status).toBe("pending");
+});
 it("rejecting clears the card link and cannot be approved later",async()=>{
   const request=(action:string)=>new Request("http://localhost/api/orders/review",{method:"POST",body:JSON.stringify({id:"o",action})});
   expect((await POST(request("reject"))).status).toBe(200);

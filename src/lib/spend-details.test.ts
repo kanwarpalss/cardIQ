@@ -15,9 +15,10 @@ describe("spend detail expansion", () => {
     expect([...confirmedPurchasesByTxn(rows.toReversed())]).toEqual([["purchase", purchase]]);
   });
   it("offers the same expansion affordance for order items or vouchers", () => {
-    expect(hasExpandableSpendDetails([{ name: "Shirt" }], [])).toBe(true);
-    expect(hasExpandableSpendDetails([], groupVoucherSpendDetails([{ brand: "Luxe", face_value: 5_000 }]))).toBe(true);
-    expect(hasExpandableSpendDetails([], [])).toBe(false);
+    expect(hasExpandableSpendDetails({ source: "generic", items: [{ name: "Shirt" }] }, [])).toBe(true);
+    expect(hasExpandableSpendDetails(undefined, groupVoucherSpendDetails([{ brand: "Luxe", face_value: 5_000 }]))).toBe(true);
+    expect(hasExpandableSpendDetails({ source: "generic", items: [] }, [])).toBe(false);
+    expect(hasExpandableSpendDetails({ source: "district", items: [] }, [])).toBe(true);
   });
 
   it("groups repeated vouchers without losing their value", () => {
@@ -38,6 +39,6 @@ describe("spend detail expansion", () => {
       { brand: "Luxe", face_value: Number.NaN },
     ]);
     expect(groups).toEqual([]);
-    expect(hasExpandableSpendDetails([], groups)).toBe(false);
+    expect(hasExpandableSpendDetails(undefined, groups)).toBe(false);
   });
 });

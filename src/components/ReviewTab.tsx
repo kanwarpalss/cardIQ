@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { refreshOrdersAll } from "@/lib/orders-cache";
 import { refreshTransactionsAll } from "@/lib/transactions-cache";
 import { reviewGap, reviewMerchant, reviewReason } from "@/lib/review-presentation";
+import { orderSourceLabel } from "@/lib/order-source-label";
 import type { OrderSource } from "@/lib/parsers/orders/types";
 import OrderCoverage, { type ImportCoverage } from "./OrderCoverage";
 
@@ -20,7 +21,6 @@ type ReviewOrder = {
 type Status = "pending" | "confirmed" | "rejected";
 type Kind = ReviewOrder["kind"];
 export type ReviewFocus = { id: string; kind: Kind; status: "pending" | "confirmed" };
-const LABELS: Record<string, string> = { swiggy: "Swiggy", zomato: "Zomato", bigbasket: "BigBasket", amazon: "Amazon", blinkit: "Blinkit", shopify: "Shopify", generic: "Online", razorpay: "Razorpay", apple: "Apple", smartbuy: "SmartBuy", ikea: "IKEA" };
 const fmt = (v: number | string | null | undefined) => v == null ? "—" : new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(v));
 const day = (v: string) => new Date(v).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const time = (v: string) => new Date(v).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
@@ -131,14 +131,14 @@ export default function ReviewTab({ onChanged, focus }: { onChanged?: () => void
           <input aria-label="Search review matches" value={search} onChange={e => setSearch(e.target.value)} placeholder="Merchant, amount, card or item…" className="flex-1 min-w-0 min-h-11 bg-surface border border-rim rounded-xl px-3 text-base sm:text-sm text-mist placeholder:text-mist/40 outline-none focus:border-gold/50" />
           <button aria-expanded={filtersOpen} aria-controls="review-filters" onClick={() => setFiltersOpen(v => !v)} className="sm:hidden min-h-11 px-3 rounded-xl border border-rim bg-surface text-xs text-mist/70">Filter &amp; sort{source !== "all" || sort !== "newest" ? " · on" : ""}</button>
           <div id="review-filters" className={`w-full sm:w-auto grid-cols-2 gap-2 ${filtersOpen ? "grid" : "hidden"} sm:flex`}>
-          <select aria-label="Review source" value={source} onChange={e => setSource(e.target.value)} className="min-w-0 min-h-11 bg-surface border border-rim rounded-xl px-2 text-xs text-mist/75"><option value="all">All sources</option>{sources.map(s => <option key={s} value={s}>{LABELS[s] ?? s}</option>)}</select>
+          <select aria-label="Review source" value={source} onChange={e => setSource(e.target.value)} className="min-w-0 min-h-11 bg-surface border border-rim rounded-xl px-2 text-xs text-mist/75"><option value="all">All sources</option>{sources.map(s => <option key={s} value={s}>{orderSourceLabel(s)}</option>)}</select>
           <select aria-label="Sort review matches" value={sort} onChange={e => setSort(e.target.value)} className="min-w-0 min-h-11 bg-surface border border-rim rounded-xl px-2 text-xs text-mist/75"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="amount">Largest amounts</option></select>
           </div>
         </div>
         {(focusedId || shown.length !== kindOrders.length) && <p className="text-xs text-mist/55">{shown.length} of {kindOrders.length} matches <button className="underline ml-2 min-h-9" onClick={() => { setSearch(""); setSource("all"); setFocusedId(null); }}>{focusedId ? "Show all matches" : "Clear filters"}</button></p>}
         {shown.length === 0 && <p className="py-8 text-center text-sm text-mist/60">No matches. Try another merchant, amount or source.</p>}
         <div className="space-y-3">{shown.slice((visiblePage - 1) * 10, visiblePage * 10).map(o => {
-          const label = LABELS[o.source] ?? o.source;
+          const label = orderSourceLabel(o.source);
           const merchant = reviewMerchant(o.merchant_name, label);
           const cardPortion = o.kind === "refund" ? o.total_amount : o.card_paid_amount ?? o.total_amount;
           const split = o.kind === "order" && Number(o.voucher_paid_amount) > 0;

@@ -94,6 +94,7 @@ A one-stop credit-card destination: syncs bank transaction emails from Gmail (Ax
 
 | Date | Decision | Rejected alternative | Why |
 |---|---|---|---|
+| 2027-01-01 | Match shortened merchant names and reconcile repeated retail emails by order ID. For dining payments, take the restaurant and amount paid from the platform receipt, then match a charge bearing the restaurant or platform name. | Treat the processor as the merchant, match a bare gateway by amount, or read the PayEazy subject amount as the amount charged. | The bank charges matched PayEazy's receipt-body amount after discounts. A distinctive payee and timing identify a charge, and repeated order IDs identify one purchase. |
 | 2027-01-01 | Give Home a date-bounded summary and leave full history to Spend and Trends. Check only Gmail's candidate IDs in bounded batches. Build the OAuth fallback with Google's Gmail-only SDK. | Load full history and entire seen-message tables on routine visits, or import every Google API for one service. | A real-data comparison gave the same totals and candidate IDs while reducing payloads, database requests and the size of the Gmail server routes. A failed seen-ID lookup stops before body downloads or cursor writes. |
 | 2026-12-28 | Portal bonuses opens to **This month**, with one shared points total and separate Vouchers, Flights and Hotels rows. **Room left** holds the estimated monthly spend left for each type, with today's limits and the calculator folded away. | Headline rupees alone, a separate display of both cards' limits side by side, or adding up spend room across types. | The old screen required the owner to guess the unit and period. A voucher receipt counts what was bought, the wallet shows recorded redemption separately, and the portal categories share a limit. |
 | 2026-12-28 | **This month** and **Room left** use one layout: a headline with a bar, then one table in rupees and bonus points. Room left puts the points beside every rupee amount and names a card's separate voucher limit. Today's limit, the calculator and the rules are three separate folds. | A rupee amount with no points beside it; saying "these share one monthly limit" on a card whose vouchers have a smaller limit of their own; calling earned points "used". | On real data Infinia showed a large points balance above a small voucher amount with nothing to connect them, the same figure KP had already called confusing. "Used" read as points spent. |
@@ -123,6 +124,8 @@ A one-stop credit-card destination: syncs bank transaction emails from Gmail (Ax
 Earlier decisions and rejected approaches are in the archive.
 
 ## §6 Current State (as of 2027-01-01)
+
+**Order and dining matching — 1 Jan 2027:** `order-merchant.ts` centralizes billing aliases and separates processor descriptors from merchant and dining platform names. DailyObjects receipts pick up the order ID after a middle dot, so a confirmation, invoice and delivery notice can share one purchase. EazyDiner and District receipts put the restaurant first in Spend and expand to show the dining receipt. A District card portion, when stated, is matched separately from the full amount paid. Genuine named-merchant payment receipts can supply evidence, and processor-only alerts cannot become order links. Review, Spend and Orders use the same pair checks.
 
 **Home and Gmail cleanup — 1 Jan 2027:** Home uses the browser's local month and loads only its monthly summary and card wallet. The open screen refreshes after sync, and its cache advances when the month changes. Spend still loads all history when opened. Bank and order sync share one exact-ID lookup, including the legacy transaction and order checks. Google's Gmail-only package serves the OAuth path through one client factory; both mail transports and the existing repair commands remain available. Retired Sessions, loyalty-write and gap-detection modules and the detached milestone calculator were removed.
 
@@ -165,6 +168,8 @@ Moved here from the retired `HANDOFF.md` (2026-12-06); it was the one part of it
 - Export to CSV / GST helper
 
 ## §7 Known Issues
+
+**Dining evidence — 1 Jan 2027:** A statement line that only names a gateway, or a receipt that lacks verifiable restaurant or payment details, is insufficient to attach a restaurant. Two distinct same-value restaurant receipts competing for one charge still require review. The 1 Jan browser check used synthetic transactions and receipts. Production data checks use saved mail and charge records.
 
 **Family and expiry limits — 28 Dec 2026:** a card belongs to someone else only if its nickname says so ("HSBC Premier - Name"). A family card with no saved balance is never spent, only mentioned. The mailbox is KP's, so family accounts are typed by hand. Sharing rules not confirmed on an official page (LifeMiles, SpiceJet, Shangri-La, Ethiopian, Lotusmiles, Hainan; the British Airways, Virgin, Flying Blue and JAL family schemes for India) are treated as "can't share", and the screen says when a rule isn't confirmed. Hilton doesn't say whether a card transfer restarts its clock, so only stay emails move it. An Air India date can't roll by itself, because its emails don't say which flights counted. Yearly sharing limits count one plan at a time, not what was sent earlier in the year.
 
@@ -304,6 +309,8 @@ Verified against the real live database, not synthetic data: 3126 real transacti
 ## §9 Session Handoff Notes (2027-01-01)
 
 ### Start Here — Current, Verified State
+
+**Latest — Merchant and dining associations, 1 Jan 2027:** See §§5–7. Incoming order sync discovers EazyDiner and District receipts by senders. Saved data can be reconciled with the existing `scripts/sync-orders-offline.ts` preview and its fingerprint-guarded apply. No schema or environment change.
 
 **Latest — Home and Gmail cleanup, 1 Jan 2027:** application changes end at `1c46a5d`. The real-data Home read benchmark went from 12 requests to 3 and a median of 3.44 seconds to 0.26 seconds with equal totals. The two Gmail lookups went from 59 database requests to 4 with equal candidate IDs. The bank sync route's build trace went from 17.84 MB to 5.57 MB. All 2,262 tests, TypeScript, lint and the isolated production build passed. The production Home bundle passed phone and desktop browser checks with synthetic data, including retry, sync refresh, month rollover and navigation into full history. No database migration or new environment variable is required.
 

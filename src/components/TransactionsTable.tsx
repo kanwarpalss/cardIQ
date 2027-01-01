@@ -8,6 +8,8 @@ import { isInr } from "@/lib/currency";
 import { formatCurrency } from "@/lib/forex";
 import { fmtTxnDate } from "@/lib/format";
 import { groupVoucherSpendDetails, hasExpandableSpendDetails } from "@/lib/spend-details";
+import { isDiningSource, paymentPayee } from "@/lib/order-merchant";
+import { orderSourceLabel } from "@/lib/order-source-label";
 import TransactionSpendDetails from "./TransactionSpendDetails";
 import CategorizeDialog from "./category/CategorizeDialog";
 import CategoryField from "./category/CategoryField";
@@ -33,6 +35,7 @@ export type OrderRow = {
   order_ref: string | null;
   merchant_name: string | null;
   total_amount: number | string | null;
+  card_paid_amount?: number | string | null;
   items: Array<{ name: string; qty?: number; price?: number }>;
   match_confidence: "high" | "medium" | "low" | null;
   review_status?: "unmatched" | "pending" | "confirmed" | "rejected" | null;
@@ -298,14 +301,16 @@ export default function TransactionsTable({
             const noteSuggestions   = isNoteEditing ? suggestNotes(editNoteText, existingNotes) : [];
             const order             = ordersByTxn.get(t.id);
             const voucherGroups     = groupVoucherSpendDetails(vouchersByTxn?.get(t.id));
-            const hasSpendDetails   = hasExpandableSpendDetails(order?.items, voucherGroups);
+            const hasSpendDetails   = hasExpandableSpendDetails(order, voucherGroups);
             const isExpanded        = expandedId === t.id;
+            const dining = order && isDiningSource(order.source);
             // "Auto-rename": for confident matches the order's real merchant
             // (restaurant/store) leads and the bank's name becomes the
             // subtext. Low-confidence guesses stay in the expand panel only.
-            const enrichedName = order?.merchant_name && order.match_confidence !== "low"
+            const enrichedName = order?.merchant_name && (dining || order.match_confidence !== "low")
               ? order.merchant_name
               : null;
+            const billedVia = order && dining ? orderSourceLabel(order.source) : paymentPayee(t.merchant);
             // Scope-choice count — only computed while this row's note is being edited.
             const sameMerchantCount = isNoteEditing && t.merchant
               ? transactions.reduce((n, x) => n + (x.merchant === t.merchant ? 1 : 0), 0)
@@ -356,7 +361,7 @@ export default function TransactionsTable({
                           aria-expanded={isExpanded}
                           aria-controls={`spend-details-${t.id}`}
                           aria-label={isExpanded ? "Hide spend details" : "Show spend details"}
-                          className={`shrink-0 mt-0.5 text-2xs transition-transform ${isExpanded ? "rotate-90 text-gold" : "text-gold/60 hover:text-gold"}`}>
+                          className={`inline-flex size-8 shrink-0 items-center justify-center text-2xs transition-transform sm:size-5 ${isExpanded ? "rotate-90 text-gold" : "text-gold/80 hover:text-gold"}`}>
                           ▶
                         </button>
                       )}
@@ -366,8 +371,8 @@ export default function TransactionsTable({
                           <span>{enrichedName ?? t.merchant ?? <span className="text-mist/25 italic text-xs">missing</span>}</span>
                           <span className="opacity-0 group-hover/m:opacity-40 text-2xs shrink-0 ml-0.5">✏</span>
                         </span>
-                        {enrichedName && (
-                          <span className="text-2xs text-mist/35">via {t.merchant}</span>
+                        {enrichedName && billedVia && billedVia.toLowerCase() !== enrichedName.toLowerCase() && (
+                          <span className="text-2xs text-mist/70">via {billedVia}</span>
                         )}
                       </button>
                     </div>

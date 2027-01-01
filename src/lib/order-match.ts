@@ -27,6 +27,7 @@
 //   low    = matched, but ambiguous / no affinity + loose timing           → "?"
 
 import type { OrderSource } from "./parsers/orders/types";
+import { diningBillingPlatform, isDiningSource, isGatewayOnly, paymentPayee, sameBillingBrand } from "./order-merchant";
 
 export type TxnLite = {
   id: string;
@@ -102,6 +103,8 @@ function daysApart(a: string, b: string): number {
 
 type AssociationOrder = {
   kind: "order" | "refund";
+  source?: OrderSource;
+  merchant_name?: string | null;
   total_amount: number | null;
   card_paid_amount?: number | null;
   order_at: string;
@@ -111,6 +114,7 @@ type AssociationTxn = {
   amount_inr: number;
   txn_at: string;
   txn_type: "debit" | "credit";
+  merchant?: string | null;
 };
 
 function positiveFiniteAmount(value: unknown): number | null {
@@ -174,7 +178,22 @@ export function isOrderTxnPairCompatible(order: AssociationOrder, txn: Associati
   const gap = validDaysApart(order.order_at, txn.txn_at);
   return gap != null
     && gap <= WINDOW_DAYS_WITH_AMOUNT
-    && Math.abs(txnAmount - matchAmount) <= AMOUNT_TOLERANCE;
+    && Math.abs(txnAmount - matchAmount) <= AMOUNT_TOLERANCE
+    && hasEligiblePayee(order, txn, gap);
+}
+
+function hasEligiblePayee(order: AssociationOrder, txn: AssociationTxn, gap: number): boolean {
+  if (isGatewayOnly(txn.merchant) || isGatewayOnly(order.merchant_name)) return false;
+  if (order.source === "generic" && diningBillingPlatform(order.merchant_name)) return false;
+  if (order.source === "razorpay" && (!order.merchant_name || diningBillingPlatform(order.merchant_name))) return false;
+  const platform = diningBillingPlatform(txn.merchant);
+  // A distinctive restaurant or the platform named by its receipt is evidence.
+  // A payment that only names the platform is relevant for a short window.
+  if (isDiningSource(order.source)) {
+    return !diningBillingPlatform(order.merchant_name) && !!order.merchant_name && gap <= 1
+      && (platform ? platform === order.source : hasMerchantAffinity(order, txn));
+  }
+  return !platform;
 }
 
 /** Significant lowercase tokens (len ≥ 4, non-stopword) of a merchant string. */
@@ -194,28 +213,36 @@ function brandTokens(name: string | null | undefined): string[] {
  *     order email. Unrecognised descriptors can be proposed for review.
  */
 export function hasOrderTxnAffinity(order: OrderLite, txn: TxnLite): boolean {
-  const merchant = (txn.merchant ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return (isDiningSource(order.source) && diningBillingPlatform(txn.merchant) === order.source)
+    || hasMerchantAffinity(order, txn);
+}
+
+function hasMerchantAffinity(order: AssociationOrder, txn: AssociationTxn): boolean {
+  const merchant = paymentPayee(txn.merchant).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   if (!merchant) return false;
 
   // Instamart's own receipts arrive from instamart.in, while bank alerts still
   // say Swiggy/Bundl. This is a billing family, not a voucher acceptance rule.
   const instamart = /^(swiggy\s*)?instamart$/i.test(order.merchant_name?.trim() ?? "");
-  const hints = instamart ? ["instamart", "swiggy", "bundl"] : SOURCE_HINTS[order.source] ?? [];
+  const hints = instamart ? ["instamart", "swiggy", "bundl"] : order.source ? SOURCE_HINTS[order.source] ?? [] : [];
   if (hints.some((hint) => (` ${merchant} `).includes(` ${hint} `))) return true;
+  if (sameBillingBrand(order.merchant_name, txn.merchant)) return true;
 
-  const merchantTokens = new Set(brandTokens(merchant));
+  const tokens = brandTokens(merchant);
+  const merchantTokens = new Set(tokens);
   const orderTokens = brandTokens(order.merchant_name);
   const aliases = BILLING_ALIASES[orderTokens.join(" ")] ?? [];
   if (aliases.some(alias => merchantTokens.has(alias))) return true;
   // Require the complete meaningful brand, rather than one shared word such
   // as “Home” in two unrelated shops. Gateway/legal suffixes carry no signal.
-  return orderTokens.length > 0 && orderTokens.every((t) => merchantTokens.has(t));
+  return orderTokens.length > 0 && (orderTokens.every((t) => merchantTokens.has(t))
+    || orderTokens.join("") === tokens.join(""));
 }
 
 /** One typo or a spacing difference in a sufficiently distinctive brand. */
 export function hasSimilarMerchantName(order: OrderLite, txn: TxnLite): boolean {
   const a = brandTokens(order.merchant_name).join("");
-  const b = brandTokens(txn.merchant).join("");
+  const b = brandTokens(paymentPayee(txn.merchant)).join("");
   if (Math.min(a.length, b.length) < 7 || Math.abs(a.length - b.length) > 1) return false;
   let i = 0, j = 0, edits = 0;
   while (i < a.length && j < b.length) {
@@ -262,6 +289,7 @@ export function matchOrderToTxn(
   if (sameAmount.length !== 1 || available.length !== 1) return null;
   const [candidate] = available;
   const gap = daysApart(order.order_at, candidate.txn_at);
+  if (order.source === "razorpay") return null;
   if (gap <= 2 / 24 && hasSimilarMerchantName(order, candidate)) {
     return { txnId: candidate.id, confidence: "high" };
   }
@@ -316,6 +344,7 @@ export function matchSplitOrderToTxn(
  */
 export function orderMatchRank(o: { source: OrderSource; itemsCount: number }): number {
   if (o.source === "razorpay") return 0;
+  if (isDiningSource(o.source)) return 3;
   if (o.source === "generic") return 1;
   return o.itemsCount > 0 ? 3 : 2;
 }

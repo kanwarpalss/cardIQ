@@ -20,6 +20,9 @@ const ORDER_INTENT_RE =
 
 const ORDER_REF_RE =
   /order\s*(?:number|no\.?|id|#)\s*[,:#]*\s*([A-Za-z0-9][\w-]{3,})/i;
+// DailyObjects puts the same reference after a middle dot on the confirmation,
+// invoice and delivery email. Read that label before looser body matches.
+const DOTTED_ORDER_REF_RE = /\border\s+(?:number|id)\s*·\s*([a-z0-9][\w-]{3,})\b/i;
 
 // Total labels in priority order — most specific first so "Amount Paid"
 // beats a bare "Total". Each is paired with a nearby money value.
@@ -170,7 +173,7 @@ export function parseGenericOrder(
   return {
     source: "generic",
     kind: /\brefund(ed)?\b/i.test(subject) ? "refund" : "order",
-    order_ref: ORDER_REF_RE.exec(hay)?.[1],
+    order_ref: DOTTED_ORDER_REF_RE.exec(hay)?.[1] ?? ORDER_REF_RE.exec(hay)?.[1],
     merchant_name: merchantFromSender(sender),
     total_amount: total,
     items,

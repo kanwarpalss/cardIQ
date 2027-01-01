@@ -1,4 +1,5 @@
 import { isOrderTxnPairCompatible } from "./order-match";
+import type { OrderSource } from "./parsers/orders/types";
 
 /**
  * Review is for a proposed order ↔ card-charge pair, never for an unpaired
@@ -7,6 +8,8 @@ import { isOrderTxnPairCompatible } from "./order-match";
  */
 export type ReviewQueueOrder = {
   id: string;
+  source?: OrderSource;
+  merchant_name?: string | null;
   txn_id: string | null;
   kind: "order" | "refund";
   total_amount: number | null;
@@ -17,6 +20,7 @@ export type ReviewQueueOrder = {
 export type ReviewQueueTxn = {
   id: string;
   user_id: string;
+  merchant?: string | null;
   amount_inr: number;
   txn_at: string;
   txn_type: "debit" | "credit";

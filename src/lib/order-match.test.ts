@@ -23,6 +23,28 @@ const order = (over: Partial<OrderLite>): OrderLite => ({
 });
 
 describe("matchOrderToTxn — amount-bearing orders", () => {
+  it.each([
+    ["Bath & Body Works", "PAYU*BATH&BODY"],
+    ["Daily Objects", "RAZ*DAILYOBJ"],
+  ])("confirms %s against the known bank descriptor %s", (merchant_name, merchant) => {
+    expect(matchOrderToTxn(order({ source: "generic", merchant_name }), [txn({ merchant })]))
+      .toEqual({ txnId: "t1", confidence: "high" });
+  });
+
+  it.each([
+    ["Bath & Body Works", "PAYU*BATH & BODY CLINIC"],
+    ["Daily Objects", "RAZ*DAILY OBJECTIVE"],
+  ])("keeps %s separate from %s", (merchant_name, merchant) => {
+    expect(matchOrderToTxn(order({ source: "generic", merchant_name }), [txn({ merchant })])?.confidence)
+      .not.toBe("high");
+  });
+
+  it.each(["PAYU", "PYU", "RAZORPAY SOFTWARE PRIVATE LTD", "BILL DESK"])(
+    "does not infer the merchant from a bare %s charge", (merchant) => {
+      expect(matchOrderToTxn(order({ source: "generic", merchant_name: "Juniper Kitchen" }), [txn({ merchant })]))
+        .toBeNull();
+    },
+  );
   it("high: exact amount + affinity + unique + same day", () => {
     expect(matchOrderToTxn(order({}), [txn({})])).toEqual({ txnId: "t1", confidence: "high" });
   });
