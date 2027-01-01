@@ -62,7 +62,9 @@ export function parseBigbasketOrder(subject: string, text: string, html: string)
   }
 
   if (!items.length) {
-    for (const m of text.matchAll(ITEM_TEXT_RE)) items.push({ name: decodeEntities(m[1]), qty: parseFloat(m[2]), price: parseInrAmount(m[3]) });
+    // From the last column heading on, or the delivery date leads the first name.
+    const table = text.slice(Math.max(0, text.search(/\bSavings\b/i)));
+    for (const m of table.matchAll(ITEM_TEXT_RE)) items.push({ name: decodeEntities(m[1]), qty: parseFloat(m[2]), price: parseInrAmount(m[3]) });
   }
 
   return {

@@ -37,7 +37,7 @@ const PRICE_RE     = /₹\s*([\d,]+(?:\.\d{1,2})?)/;
 // Restaurant: first bold <p> after ORDER JOURNEY in the raw HTML.
 const RESTAURANT_HTML_RE = /<p[^>]*font-weight:\s*700[^>]*>([^<]{2,80})<\/p>/i;
 // Format B — restaurant sits between "Restaurant" and "Your Order Summary".
-const RESTAURANT_TEXT_RE = /\bRestaurant\s+(.+?)\s+Your\s+Order\s+Summary/i;
+const RESTAURANT_TEXT_RE = /\bRestaurant\s+(.+?)\s+(?:Your\s+)?Order\s+Summary/i;
 // Format B item table lives between the "Item Name Quantity Price" header and
 // "Item Total:". Each row is "<name> <qty> ₹ <price>".
 const ITEM_TEXT_BLOCK_RE = /Item\s+Name\s+Quantity\s+Price\s+(.+?)\s+Item\s+Total/i;
@@ -45,12 +45,13 @@ const ITEM_TEXT_ROW_RE   = /([^₹]+?)\s+(\d+)\s+₹\s*([\d,]+(?:\.\d{1,2})?)/g;
 
 /** Format B: line items from the plain-text "Item Name Quantity Price" table. */
 function itemsFromText(text: string): OrderItem[] {
-  const block = ITEM_TEXT_BLOCK_RE.exec(text)?.[1];
+  const block = ITEM_TEXT_BLOCK_RE.exec(text.replace(/\s+/g, " "))?.[1];
   if (!block) return [];
   const items: OrderItem[] = [];
   ITEM_TEXT_ROW_RE.lastIndex = 0;
   for (let m = ITEM_TEXT_ROW_RE.exec(block); m; m = ITEM_TEXT_ROW_RE.exec(block)) {
-    const name = decodeEntities(m[1]).replace(/^[\s·|,-]+/, "").trim();
+    // An add-on row has a price but no quantity; its price leads the next name.
+    const name = decodeEntities(m[1]).replace(/^\s*\d+\.\d{2}\s+/, "").replace(/^[\s·|,-]+/, "").trim();
     if (!name) continue;
     items.push({ name, qty: parseInt(m[2], 10), price: parseInrAmount(m[3]) });
   }
@@ -89,13 +90,20 @@ function paymentBreakdown(text: string): PaidBreakdown | undefined {
   };
 }
 
+/** Until 2023 the mail stated only a total, never how it was paid. */
+function deliveredTotal(text: string): PaidBreakdown | undefined {
+  if (!/Order\s+Status:\s*Delivered/i.test(text)) return undefined;
+  const total = parseInrAmount(/\b(?:Order|Grand)\s+Total:\s*₹\s*([\d,]+(?:\.\d{1,2})?)/i.exec(text)?.[1] ?? "");
+  return total > 0 ? { total } : undefined;
+}
+
 export function parseSwiggyOrder(subject: string, text: string, html: string): ParsedOrder | null {
   // "delivered" is required: cancellation/refund emails ("Your Swiggy order
   // was cancelled and refunded") can still recap the paid amount and would
   // otherwise be misfiled as a normal spend.
-  if (!/swiggy.*order/i.test(subject) || !/delivered/i.test(subject)) return null;
+  if (!/swiggy.*order/i.test(subject) || !/delivered|summary|receipt/i.test(subject)) return null;
 
-  const payment = paymentBreakdown(text);
+  const payment = paymentBreakdown(text) ?? deliveredTotal(text);
   if (!payment) return null; // no paid amount → not the delivered-order template
 
   // ── Items: Format A (HTML BILL DETAILS) first, then Format B (text table). ──
@@ -121,7 +129,7 @@ export function parseSwiggyOrder(subject: string, text: string, html: string): P
   // ── Restaurant: HTML bold-<p> (Format A), else the text label (Format B). ──
   const journeyIdx = html.indexOf("ORDER JOURNEY");
   const restaurantHtml = journeyIdx >= 0 ? RESTAURANT_HTML_RE.exec(html.slice(journeyIdx))?.[1] : undefined;
-  const restaurant = restaurantHtml ?? RESTAURANT_TEXT_RE.exec(text)?.[1];
+  const restaurant = restaurantHtml ?? RESTAURANT_TEXT_RE.exec(text.replace(/\s+/g, " "))?.[1];
 
   return {
     source: "swiggy",

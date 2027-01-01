@@ -229,7 +229,7 @@ function rowsByLine(block: string, brand?: string): OrderItem[] {
       const before = lines[i - 1] ?? "";
       const wrapped = before.length >= 45 && !/[×₹]|\d\.\d{2}|^\(|^-+$/.test(before);
       const name = cleanName(wrapped ? `${before} ${head[1]}` : head[1], brand);
-      if (name.length >= 2 && !NAME_STOPWORD.test(name)) items.push({ name, qty: parseInt(head[2], 10) });
+      if (name.length >= 2 && !NAME_STOPWORD.test(name) && !/^[x×]\s*\d*$/i.test(name)) items.push({ name, qty: parseInt(head[2], 10) });
       continue;
     }
     const price = /^(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)$/i.exec(line);
@@ -247,9 +247,15 @@ function rowsIn(block: string, brand?: string): OrderItem[] {
     re.lastIndex = 0;
     for (let m = re.exec(block); m; m = re.exec(block)) {
       const row = pick(m);
-      const name = cleanName(row.name, brand);
+      let name = cleanName(row.name, brand);
+      // A free extra has no price, so it runs into the next dish's name.
+      const free = /^(.{2,100}?)\s+x(\d{1,3})\s+FREE\s+(\S.*)$/i.exec(name);
+      if (free) { items.push({ name: free[1], qty: parseInt(free[2], 10) }); name = free[3]; }
+      // "<name> × 1 <variant>": the quantity got stuck inside the name.
+      const stuck = /^(.{2,}?)\s*×\s*(\d{1,3})(?:\s|$)/.exec(name);
+      if (stuck) { name = stuck[1]; row.qty ??= parseInt(stuck[2], 10); }
       // Reject fee/total/metadata lines, zero-price rows, and duplicates.
-      if (name.length < 2 || NAME_STOPWORD.test(name) || BARE_CODE.test(name)) continue;
+      if (name.length < 2 || NAME_STOPWORD.test(name) || BARE_CODE.test(name) || /^[x×]\s*\d*$/i.test(name)) continue;
       if (qtyless && !looksLikeProduct(name)) continue;
       if (row.price != null && row.price <= 0) continue;
       const key = name.toLowerCase();

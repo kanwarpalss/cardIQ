@@ -21,7 +21,7 @@ import { looksLikeShopify, parseShopifyOrder } from "./shopify";
 import { parseGenericOrder } from "./generic";
 import { parseDistrictBill, parseEazyDiner, parseSwiggyDineout } from "./dining";
 import { parseIshopFlight, parseTravelEdgeFlight, parseYatraFlight } from "./flights";
-import { parseAirtel, parseBookMyShow, parseIgp, parsePvr } from "./receipts";
+import { parseAirtel, parseBookMyShow, parseFlipkart, parseIgp, parsePvr, parseUber } from "./receipts";
 
 export type { ParsedOrder, OrderItem, OrderSource } from "./types";
 
@@ -113,6 +113,18 @@ export function isLogisticsSender(sender: string): boolean {
   return LOGISTICS_DOMAINS.some((d) => fromDomain(sender, d));
 }
 
+/**
+ * Mail that can never be a purchase, whatever its text says: couriers, banks,
+ * voucher issuers, and a person's own "Re:" (it quotes the shop's mail, so it
+ * reads like a second order).
+ */
+export function isNeverAnOrder(sender: string, subject: string): boolean {
+  if (/^travel\.edge@/.test(senderAddress(sender))) return false; // Axis's travel desk
+  return isLogisticsSender(sender) || NEVER_SHOPS.some((d) => fromDomain(sender, d))
+    || (fromDomain(sender, "gmail.com") && /^\s*re\s*:/i.test(subject));
+}
+const NEVER_SHOPS = ["gyftr.com", "bank.in", "icicibank.com", "axisbank.com", "hdfcbank.net", "hdfcbank.com", "indusind.com", "hsbc.co.in"];
+
 const ORDER_SENDER_PARSERS: Array<{
   match: (sender: string) => boolean;
   parse: (subject: string, text: string, html: string) => ParsedOrder | null;
@@ -135,6 +147,7 @@ const ORDER_SENDER_PARSERS: Array<{
   { match: (s) => /^travel\.edge@axis\.?bank\.(?:bank\.in|com|in)$/.test(senderAddress(s)), parse: parseTravelEdgeFlight },
   { match: (s) => fromDomain(s, "pvrinox.com"),                  parse: parsePvr },
   { match: (s) => fromDomain(s, "airtel.com"),                   parse: parseAirtel },
+  { match: (s) => fromDomain(s, "uber.com"),                     parse: parseUber },
   { match: (s) => fromDomain(s, "apple.com"),                    parse: parseAppleOrder },
 ];
 
@@ -154,9 +167,7 @@ export function parseOrderEmail(
 function runParsers(sender: string, subject: string, text: string, html: string): ParsedOrder | null {
   // 0. Courier/logistics relays never carry a real order — reject before any
   //    parser can mistake their status ping (with a total) for a purchase.
-  if (isLogisticsSender(sender)) return null;
-  // A personal reply quotes the shop's mail, so it reads like a second order.
-  if (fromDomain(sender, "gmail.com") && /^\s*re\s*:/i.test(subject)) return null;
+  if (isNeverAnOrder(sender, subject)) return null;
   // 1. Known marketplaces — sender-gated, richest extraction. A marketplace
   //    match is authoritative: if its parser returns null (e.g. a Swiggy
   //    cancellation), that's a real "not an order", not a fall-through.
@@ -167,6 +178,10 @@ function runParsers(sender: string, subject: string, text: string, html: string)
   // cannot follow. Its other mails still take the ordinary route below.
   if (fromDomain(sender, "igp.com")) {
     const parsed = parseIgp(subject, text);
+    if (parsed) return parsed;
+  }
+  if (fromDomain(sender, "flipkart.com")) {
+    const parsed = parseFlipkart(subject, text);
     if (parsed) return parsed;
   }
   // 2. Shopify — covers the large D2C-on-Shopify family from any sender.
