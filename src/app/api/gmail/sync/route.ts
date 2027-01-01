@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { decrypt } from "@/lib/crypto";
 import { pickMailSource } from "@/lib/gmail/mail-source";
 import { friendlyGmailSyncError } from "@/lib/gmail/errors";
+import { unseenGmailCandidates } from "@/lib/gmail/seen-candidates";
 import { parseTxnEmailWithFallback } from "@/lib/parsers/registry";
 import { loadExcludedMessageIds } from "@/lib/excluded-messages";
 import { categorizeFull } from "@/lib/categorize";
@@ -191,51 +192,6 @@ export async function POST(req: Request) {
     oauthRefreshToken: settings!.google_refresh_token_encrypted ? decrypt(settings!.google_refresh_token_encrypted) : undefined,
   });
 
-  // ── Pre-load ALL previously-seen Gmail message IDs ────────────────────────
-  // gmail_seen_messages is our permanent "never re-download" ledger. Every
-  // message we fetch (transaction OR skipped/non-transactional) gets recorded
-  // there after processing. This means:
-  //   • Changing the lookback window does NOT re-download already-seen emails.
-  //   • Adding a new card does NOT trigger re-downloading old emails — the
-  //     parser re-runs on the already-stored raw_body if needed instead.
-  //   • Only genuinely new Gmail message IDs (not in this set) get fetched.
-  //
-  // We also query the transactions table as a fallback for emails that were
-  // synced before migration 006 created gmail_seen_messages.
-  //
-  // CRITICAL: Supabase defaults to 1000 rows per .select(). Without explicit
-  // pagination, users with >1000 synced emails would have their later IDs
-  // missing from knownMsgIds — causing those emails to be re-downloaded
-  // and re-counted as "new" on every single sync (the user-reported bug:
-  // "says 1 new txn every time even when nothing actually changed").
-  // We paginate explicitly with .range() until we've drained both tables.
-  const PAGE = 1000;
-  async function loadAllIds(table: string): Promise<string[]> {
-    const out: string[] = [];
-    for (let from = 0; ; from += PAGE) {
-      const { data, error } = await supabase
-        .from(table)
-        .select("gmail_message_id")
-        .eq("user_id", user!.id)
-        .range(from, from + PAGE - 1);
-      if (error) {
-        console.error(`[gmail/sync] ${table} read error—`, error.message);
-        break;
-      }
-      if (!data || data.length === 0) break;
-      for (const r of data) if (r.gmail_message_id) out.push(r.gmail_message_id);
-      if (data.length < PAGE) break;
-    }
-    return out;
-  }
-
-  const [txnIds, seenIds] = await Promise.all([
-    loadAllIds("transactions"),
-    loadAllIds("gmail_seen_messages"),
-  ]);
-
-  const knownMsgIds = new Set<string>([...txnIds, ...seenIds]);
-
   // ── Streaming response ────────────────────────────────────────────────────
   const stream = new ReadableStream({
     async start(controller) {
@@ -286,17 +242,15 @@ export async function POST(req: Request) {
           return;
         }
 
-        // ── Filter: skip IDs we've already downloaded ─────────────────────
-        // knownMsgIds was built from both gmail_seen_messages AND transactions,
-        // so any email we've ever fetched (transactional or not) is excluded.
-        const idsToFetch = allIds.filter((id) => !knownMsgIds.has(id));
-        result.updated += allIds.length - idsToFetch.length;
+        // Keep the transactions fallback for charges that predate the ledger.
+        const { idsToFetch, alreadySeen } = await unseenGmailCandidates(supabase, user.id, allIds, "transactions");
+        result.updated = alreadySeen;
 
         if (idsToFetch.length === 0) {
           send(controller, {
             status: "done",
             ...result,
-            message: `Already up to date — ${allIds.length} emails checked, all already in your database.`,
+            message: `Already up to date — ${alreadySeen} emails checked, all already in your database.`,
           });
           safeClose(controller);
           return;
@@ -458,12 +412,7 @@ export async function POST(req: Request) {
             if (upsertErr) {
               result.errors.push(`txn upsert ${msgId}: ${upsertErr.message}`);
             } else {
-              if (knownMsgIds.has(msgId)) {
-                result.updated++;
-              } else {
-                result.new_txns++;
-                knownMsgIds.add(msgId);
-              }
+              result.new_txns++;
               insertedTxnId = upserted?.id ?? null;
             }
           } catch (e) {

@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { decrypt } from "@/lib/crypto";
 import { pickMailSource } from "@/lib/gmail/mail-source";
 import { friendlyGmailSyncError } from "@/lib/gmail/errors";
+import { unseenGmailCandidates } from "@/lib/gmail/seen-candidates";
 import { parseOrderFromPdfs } from "@/lib/gmail/pdf";
 import { isMissingTableError, isMissingColumnError } from "@/lib/supabase/errors";
 import { parseOrderEmail, ORDER_DISCOVERY_CLAUSES } from "@/lib/parsers/orders/registry";
@@ -192,34 +193,6 @@ export async function POST(req: Request) {
     oauthRefreshToken: settings!.google_refresh_token_encrypted ? decrypt(settings!.google_refresh_token_encrypted) : undefined,
   });
 
-  // Same pagination discipline as the bank sync: Supabase caps selects at
-  // 1000 rows, so drain explicitly or later IDs vanish from the dedupe set.
-  const PAGE = 1000;
-  async function loadAllIds(table: string): Promise<string[]> {
-    const out: string[] = [];
-    for (let from = 0; ; from += PAGE) {
-      const { data, error } = await supabase
-        .from(table)
-        .select("gmail_message_id")
-        .eq("user_id", user!.id)
-        .range(from, from + PAGE - 1);
-      if (error) {
-        console.error(`[gmail/orders] ${table} read error —`, error.message);
-        break;
-      }
-      if (!data || data.length === 0) break;
-      for (const r of data) if (r.gmail_message_id) out.push(r.gmail_message_id);
-      if (data.length < PAGE) break;
-    }
-    return out;
-  }
-
-  const [seenIds, orderIds] = await Promise.all([
-    loadAllIds("gmail_seen_messages"),
-    loadAllIds("orders"),
-  ]);
-  const knownMsgIds = new Set<string>([...seenIds, ...orderIds]);
-
   const stream = new ReadableStream({
     async start(controller) {
       const result = {
@@ -260,7 +233,7 @@ export async function POST(req: Request) {
           message: `Scanning order emails… ${allIds.length} found`,
         });
 
-        const idsToFetch = allIds.filter((id) => !knownMsgIds.has(id));
+        const { idsToFetch } = await unseenGmailCandidates(supabase, user.id, allIds, "orders");
 
         if (idsToFetch.length > 0) {
           send(controller, {
