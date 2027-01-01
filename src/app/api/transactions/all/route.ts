@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isMissingColumnError } from "@/lib/supabase/errors";
-import { isConfirmedPurchase, ordersWithValidReviewCharge, type ReviewQueueOrder } from "@/lib/review-queue";
+import { isConfirmedPurchase, isProposedPurchase, ordersWithValidReviewCharge, type ReviewQueueOrder } from "@/lib/review-queue";
 import { fetchAllPaginated, type PageResult } from "@/lib/paginate";
 
 // Returns ALL transactions for the user (plus matched orders for the
@@ -95,15 +95,18 @@ export async function GET() {
     })),
     user.id
   );
-  const validOrders = validLinkedOrders.filter(order => isConfirmedPurchase({
+  const status = (order: (typeof validLinkedOrders)[number]) => ({
     kind: order.kind,
     review_status: order.review_status as string | null,
     duplicate_of: order.duplicate_of as string | null,
-  }));
+  });
+  const validOrders = validLinkedOrders.filter(order => isConfirmedPurchase(status(order)));
 
   return NextResponse.json({
     transactions: all,
     orders: validOrders,
+    // Kept apart from orders, so nothing counts or renames by a guess.
+    proposals: validLinkedOrders.filter(order => isProposedPurchase(status(order))),
     vouchers: voucherResult.rows,
     cards: cards || [],
     last_sync: settings?.last_gmail_sync_at ?? null,

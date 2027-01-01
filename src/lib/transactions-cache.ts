@@ -5,6 +5,7 @@ import { createCachedResource } from "./resource-cache";
 export type TransactionsAllPayload = {
   transactions: unknown[];
   orders?: unknown[];
+  proposals?: unknown[];
   vouchers?: unknown[];
   cards: unknown[];
   last_sync: string | null;

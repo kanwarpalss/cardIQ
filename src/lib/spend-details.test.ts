@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { confirmedPurchasesByTxn, groupVoucherSpendDetails, hasExpandableSpendDetails } from "./spend-details";
+import { confirmedPurchasesByTxn, groupVoucherSpendDetails, hasExpandableSpendDetails, shouldShowOrderTotal } from "./spend-details";
 
 describe("spend detail expansion", () => {
   it("makes only uniquely confirmed purchase items searchable or expandable", () => {
@@ -18,7 +18,20 @@ describe("spend detail expansion", () => {
     expect(hasExpandableSpendDetails({ source: "generic", items: [{ name: "Shirt" }] }, [])).toBe(true);
     expect(hasExpandableSpendDetails(undefined, groupVoucherSpendDetails([{ brand: "Luxe", face_value: 5_000 }]))).toBe(true);
     expect(hasExpandableSpendDetails({ source: "generic", items: [] }, [])).toBe(false);
+    expect(hasExpandableSpendDetails({ source: "razorpay", items: [], merchant_name: "Oak Tray", order_ref: null }, [])).toBe(true);
     expect(hasExpandableSpendDetails({ source: "district", items: [] }, [])).toBe(true);
+  });
+
+  it("shows the order total only when the charge and the prices don't already say it", () => {
+    const show = (total: number | string | null, charged: number, ...items: { qty?: number; price?: number }[]) => shouldShowOrderTotal({ total_amount: total, items }, charged);
+    expect(show(1200, 1200, { price: 1200 })).toBe(false);
+    expect(show("1200", 1200.25, { qty: 2, price: 600 })).toBe(false);      // price each
+    expect(show(1200, 1200, { qty: 2, price: 1200 })).toBe(false);          // price for the line
+    expect(show(1100, 1100, { price: 1200 })).toBe(true);                   // discounted
+    expect(show(1200, 700, { price: 1200 })).toBe(true);                    // part paid by voucher
+    expect(show(1200, 1200)).toBe(false);
+    expect(show(1200, 1200, {})).toBe(false);
+    expect(show(null, 1200, { price: 1200 })).toBe(false);
   });
 
   it("groups repeated vouchers without losing their value", () => {

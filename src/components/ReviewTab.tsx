@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { refreshOrdersAll } from "@/lib/orders-cache";
-import { refreshTransactionsAll } from "@/lib/transactions-cache";
+import { refreshAfterDecision, saveReviewDecision } from "@/lib/review-decision";
 import { reviewGap, reviewMerchant, reviewReason } from "@/lib/review-presentation";
 import { orderSourceLabel } from "@/lib/order-source-label";
 import type { OrderSource } from "@/lib/parsers/orders/types";
@@ -72,13 +71,11 @@ export default function ReviewTab({ onChanged, focus }: { onChanged?: () => void
     if (actionLock.current) return;
     actionLock.current = true; setBusyId(order.id); setActionError(null); setNotice(null);
     try {
-      const res = await fetch("/api/orders/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: order.id, action }) });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(res.status === 409 || res.status === 404 ? "This match changed elsewhere. Refresh the queue before deciding." : "Couldn't save your decision. The match is still here; please retry.");
+      const json = await saveReviewDecision(order.id, action);
       setOrders(os => os.filter(o => o.id !== order.id));
       setNotice(action === "approve" ? "Match approved." : "Match rejected. The order stays in Orders and won't be proposed again.");
       onChanged?.();
-      await Promise.allSettled([refreshOrdersAll(), refreshTransactionsAll()]);
+      await refreshAfterDecision();
       if (!json.ok) setNotice("Decision saved. Refresh to see the latest queue.");
     } catch (e) { setActionError(e instanceof Error ? e.message : "Couldn't save. Please retry."); }
     finally { setBusyId(null); actionLock.current = false; }
