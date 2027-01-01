@@ -20,7 +20,7 @@
 
 import { instantMillis, orderMatchRank } from "./order-match";
 import { isDiningSource } from "./order-merchant";
-import type { OrderSource } from "./parsers/orders/types";
+import { ORDER_REF_SEPARATOR, type OrderSource } from "./parsers/orders/types";
 
 export type DedupOrder = {
   id: string;
@@ -42,6 +42,10 @@ const MIN_MS = 60_000;
 function ms(iso: string): number {
   return new Date(iso).getTime();
 }
+
+/** Every order number on the row; an Amazon checkout can carry several. */
+const refsOf = (o: DedupOrder): string[] =>
+  (o.order_ref ?? "").split(ORDER_REF_SEPARATOR).map(r => r.trim().toLowerCase()).filter(Boolean);
 
 /**
  * The primary is the richest REPORT of the purchase — item detail first, then a
@@ -95,13 +99,16 @@ export function findDuplicateOrders(
   const union = (a: string, b: string) => {
     const ra = find(parent, a), rb = find(parent, b);
     if (ra === rb) return;
-    const refs = new Map<string, string>();
+    const refs = [new Map<string, Set<string>>(), new Map<string, Set<string>>()];
     for (const o of amountBearing) {
       const root = find(parent, o.id);
-      if ((root !== ra && root !== rb) || !o.merchantKey || !o.order_ref) continue;
-      const ref = o.order_ref.trim().toLowerCase();
-      if (refs.has(o.merchantKey) && refs.get(o.merchantKey) !== ref) return;
-      refs.set(o.merchantKey, ref);
+      if ((root !== ra && root !== rb) || !o.merchantKey) continue;
+      const side = refs[root === ra ? 0 : 1];
+      for (const ref of refsOf(o)) (side.get(o.merchantKey) ?? side.set(o.merchantKey, new Set()).get(o.merchantKey)!).add(ref);
+    }
+    for (const [merchant, mine] of refs[0]) {
+      const theirs = refs[1].get(merchant);
+      if (theirs && ![...mine].some(ref => theirs.has(ref))) return;
     }
     if (ra !== rb) parent.set(ra < rb ? rb : ra, ra < rb ? ra : rb); // lower id = stable root
   };
@@ -118,7 +125,8 @@ export function findDuplicateOrders(
         if (isDiningSource(a.source) || isDiningSource(b.source)) continue;
         // Two different order numbers from the same merchant are affirmative
         // evidence of distinct purchases, even when price and timing agree.
-        if (a.merchantKey && a.merchantKey === b.merchantKey && a.order_ref && b.order_ref && a.order_ref.trim().toLowerCase() !== b.order_ref.trim().toLowerCase()) continue;
+        const ra = refsOf(a), rb = refsOf(b);
+        if (a.merchantKey && a.merchantKey === b.merchantKey && ra.length && rb.length && !ra.some(ref => rb.includes(ref))) continue;
         union(byTime[i].id, byTime[j].id);
       }
     }
@@ -127,12 +135,13 @@ export function findDuplicateOrders(
   // Signal 2: same order_ref under the same merchant (any time gap).
   const byRef = new Map<string, string[]>();
   for (const o of amountBearing) {
-    const ref = (o.order_ref ?? "").trim().toLowerCase();
     const brand = (o.merchantKey ?? "").trim().toLowerCase();
     const mk = brand && isDiningSource(o.source) ? `${o.source}:${brand}` : brand;
-    if (ref.length < 3 || !mk) continue; // need both to be a trustworthy key
-    const key = `${mk}\u0000${ref}`;
-    (byRef.get(key) ?? byRef.set(key, []).get(key)!).push(o.id);
+    for (const ref of refsOf(o)) {
+      if (ref.length < 3 || !mk) continue; // need both to be a trustworthy key
+      const key = JSON.stringify([mk, ref]);
+      (byRef.get(key) ?? byRef.set(key, []).get(key)!).push(o.id);
+    }
   }
   for (const ids of byRef.values()) {
     for (let i = 1; i < ids.length; i++) union(ids[0], ids[i]);

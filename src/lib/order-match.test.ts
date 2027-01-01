@@ -116,8 +116,10 @@ describe("matchOrderToTxn — amount-bearing orders", () => {
   it("no affinity + unique but >2 days apart → low (for review, not auto-confident)", () => {
     // order_at defaults to 2026-07-06; a debit 4 days later still matches on
     // unique amount, but the loose timing keeps it 'low' → surfaced for review.
-    const m = matchOrderToTxn(order({}), [txn({ merchant: "Random Store", txn_at: "2026-07-10T05:20:00Z" })]);
-    expect(m).toEqual({ txnId: "t1", confidence: "low" });
+    const late = [txn({ merchant: "Random Store", txn_at: "2026-07-10T05:20:00Z" })];
+    expect(matchOrderToTxn(order({ source: "generic", merchant_name: "Oak Tray" }), late)).toEqual({ txnId: "t1", confidence: "low" });
+    // Swiggy's billing name is known, so days apart this is only an equal price.
+    expect(matchOrderToTxn(order({}), late)).toBeNull();
   });
 
   it("no affinity + round amount + MULTIPLE candidates → refuses to guess", () => {

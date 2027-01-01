@@ -70,5 +70,5 @@ it("skips a no-op plan but still saves a voucher-only funding link", async () =>
 });
 it("Postgres JSON key ordering does not cause perpetual voucher rewrites", () => {
   const snapshot={orders:[{id:"synthetic-order",source:"generic",kind:"order",gmail_message_id:"synthetic",merchant_name:"Instamart",order_ref:null,total_amount:100,card_paid_amount:null,voucher_paid_amount:null,voucher_brand_key:null,payment_evidence:null,order_at:"2026-11-10T12:00:00Z",items:[{name:"Synthetic"}],txn_id:null,review_status:"unmatched",match_confidence:null,duplicate_of:null,voucher_draws:[{evidence:"inferred_fifo",amount:100,voucherId:"synthetic-voucher",cardTxnId:null}]}],vouchers:[{id:"synthetic-voucher",gmail_message_id:"voucher-mail",brand_key:"swiggy",face_value:100,purchased_at:"2026-11-01T12:00:00Z",txn_id:null,match_confidence:null}],txns:[]};
-  expect(prepareOrderWorkflow({ ...snapshot, databaseSnapshot: { orders:snapshot.orders, vouchers:snapshot.vouchers, transactions:[] } } as Parameters<typeof prepareOrderWorkflow>[0]).orderWrites).toEqual([]);
+  expect(prepareOrderWorkflow({ ...snapshot, bookings: [], databaseSnapshot: { orders:snapshot.orders, vouchers:snapshot.vouchers, transactions:[] } } as Parameters<typeof prepareOrderWorkflow>[0]).orderWrites).toEqual([]);
 });

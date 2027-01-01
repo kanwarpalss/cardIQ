@@ -100,8 +100,11 @@ async function main() {
     const staleIds = new Set(staleMalformed.map((v) => v.id));
     voucherRows = voucherRows.filter((v) => !staleIds.has(v.id));
   }
+  // Only Gyftr batches are re-matched here. iShop vouchers and Amazon Pay gift
+  // cards are funded differently, and this matcher would wipe their links.
+  const gyftrMessages = new Set(parsedBatches.map((b) => b.messageId));
   const rowsByMessage = new Map<string, any[]>();
-  for (const v of voucherRows) {
+  for (const v of voucherRows.filter((row) => gyftrMessages.has(row.gmail_message_id))) {
     const list = rowsByMessage.get(v.gmail_message_id) ?? [];
     list.push(v); rowsByMessage.set(v.gmail_message_id, list);
   }

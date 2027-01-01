@@ -31,13 +31,16 @@ const BLOCK_START =
 // Closing markers — the first one AFTER the start ends the block. Kept tight to
 // the money-summary / address region so item rows aren't swallowed by totals.
 const BLOCK_END =
-  /sub\s*-?\s*total|cart total|bag total|order discount|grand total|total amount|order total|total payable|amount payable|payment summary|payment details|payment info|payment method|shipping address|billing address|delivery details|delivery address|not seeing everything|you saved/i;
+  /sub\s*-?\s*total|cart total|bag total|order discount|grand total|total amount|order total|total payable|amount payable|payment summary|payment details|payment info|payment method|shipping address|billing address|delivery details|delivery address|not seeing everything|you saved|total mrp|total due|customer information|selling fast|you may also like|recommended for you|shop by category/i;
 
 // A candidate "name" that is really a fee / tax / total / metadata line. Matched
 // against the START of the cleaned name, so "Shipping Charges" or "IGST" is
 // rejected while "Shipping Bag by X" (a real product) survives only if longer.
 const NAME_STOPWORD =
-  /^(?:shipping|sub-?total|subtotal|total|grand total|cart total|bag total|order total|net total|igst|cgst|sgst|utgst|gst|tax|taxes|vat|discount|coupon|promo|payment|convenience fee|delivery|handling|mrp|amount|amount paid|paid|to be paid|wallet|order status|round(?:ing)?|packaging|platform fee|fund sources|current wallet|order id|order no|order number|invoice|qty|quantity|price|item|product|form size)\b/i;
+  /^(?:shipping|sub-?total|subtotal|total|grand total|cart total|bag total|order total|net total|igst|cgst|sgst|utgst|gst|tax|taxes|vat|discount|coupon|promo|payment|convenience fee|delivery|handling|online booking fee|mrp|amount|amount paid|paid|to be paid|wallet|order status|round(?:ing)?|packaging|platform fee|fund sources|current wallet|order id|order no|order number|invoice|qty|quantity|price|item|product|form size)\b/i;
+
+// "12A34BCD": a model code left alone on a line, without the product's name.
+const BARE_CODE = /^(?=\S*\d)(?=\S*[A-Z])[A-Z0-9-]{6,}$/;
 
 type Row = { name: string; qty?: number; price?: number };
 
@@ -45,7 +48,7 @@ type Row = { name: string; qty?: number; price?: number };
 // item row ("… Order summary Order #290009 Product Quantity Price <item> …",
 // or Nicobar's "PER ITEM ALL ITEM(S) <item> …").
 const COLUMN_HEADER =
-  /per\s+item\s+all\s+item\(s\)|all\s+item\(s\)|item\(s\)\s+qty\s+price|items?\s+qty\s+(?:cost|price)|product\s+(?:quantity|qty\.?)\s+price|product\s+price|item\s+name\s+quantity\s+price|item\s+quantity\s+price|item\s+price/i;
+  /item\(s\)\s+delivered|item\s+description\s+total\s+price|per\s+item\s+all\s+item\(s\)|all\s+item\(s\)|item\(s\)\s+qty\s+price|items?\s+qty\s+(?:cost|price)|product\s+(?:quantity|qty\.?)\s+price|product\s+price|item\s+name\s+quantity\s+price|item\s+quantity\s+price|item\s+price/i;
 
 // Prioritised row patterns. Each is global; the first pattern to yield ≥1 valid
 // item wins, so an unambiguous qty-bearing pattern is preferred over the loose
@@ -58,7 +61,7 @@ const PATTERNS: Array<{ re: RegExp; pick: (m: RegExpMatchArray) => Row; qtyless?
   // Delivery by <date> ₹790 ₹990 ₹790" — qty and price are separated by variant
   // attributes and a delivery date, so consume through them to the first price.
   {
-    re: /([A-Za-z][^₹\n]{1,80}?)\s+(?:colou?r|size)\s*:[^₹\n]*?qty\s*:?\s*(\d+)[^₹\n]*?(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/gi,
+    re: /([A-Za-z][^₹\n]{1,80}?)\s+(?:colou?r|size)\s*:[^₹\n]*?(?:qty|quantity)\s*:?\s*(\d+)[^₹\n]*?(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/gi,
     pick: (m) => ({ name: m[1], qty: parseInt(m[2], 10), price: parseInrAmount(m[3]) }),
   },
   // "1 x Brik Oven … ₹118.00" — qty, then name, then price.
@@ -67,8 +70,9 @@ const PATTERNS: Array<{ re: RegExp; pick: (m: RegExpMatchArray) => Row; qtyless?
     pick: (m) => ({ name: m[2], qty: parseInt(m[1], 10), price: parseInrAmount(m[3]) }),
   },
   // "<name> QTY 1 ₹839" (BBW) and "<name> Qty:1 INR 1690" (DaMENSCH).
+  // Some put a colour or a "Price" label between the quantity and the amount.
   {
-    re: /([^₹\n]{2,120}?)\s*qty\s*:?\s*(\d+)\s*(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/gi,
+    re: /(?<!\w)([^₹\n]{2,120}?)\s*qty\s*:?\s*(\d+)\s*(?:[^₹\n]{0,40}?\bprice\s*:?\s*)?(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/gi,
     pick: (m) => ({ name: m[1], qty: parseInt(m[2], 10), price: parseInrAmount(m[3]) }),
   },
   // "<name> ×2 ₹84.00" — × sign, consuming any repeated-qty column before ₹.
@@ -110,7 +114,7 @@ const PATTERNS: Array<{ re: RegExp; pick: (m: RegExpMatchArray) => Row; qtyless?
  * address fragment. Keeps "200 GB (Google One)"; drops "560001 Order 270011 …".
  */
 function looksLikeProduct(name: string): boolean {
-  if (name.length > 80) return false;
+  if (name.length > 80 || /^[+:)]|\($/.test(name)) return false; // a cut-off bracket
   if (/\d{5,}/.test(name)) return false; // postal codes, order numbers
   if (!/[a-z]{3,}/i.test(name)) return false; // must have a real word
   if (/\b(flat|road|street|nagar|bengaluru|bangalore|mumbai|pune|india|karnataka|maharashtra|pin|pincode)\b/i.test(name)) return false;
@@ -205,16 +209,53 @@ function itemBlock(content: string): string | null {
 export function extractItemsGeneral(content: string, brand?: string): OrderItem[] {
   const block = itemBlock(content.replace(ZERO_WIDTH, "").replace(ODD_SPACE, " "));
   if (!block) return [];
+  const rows = rowsIn(block, brand);
+  // Some plain-text mails put the name, size, quantity and price on separate
+  // lines, which no row pattern can span. Read those as one line.
+  return rows.length || !block.includes("\n") ? rows : rowsIn(block.replace(/\s+/g, " "), brand);
+}
 
+/**
+ * Shopify's plain-text mail: "<name> × <qty>" on its own line, then the variant,
+ * any discount "(-₹ 50)", the list price and last the price paid.
+ */
+function rowsByLine(block: string, brand?: string): OrderItem[] {
+  const items: OrderItem[] = [];
+  const lines = block.split("\n").map(l => l.trim()).filter(Boolean);
+  for (const [i, line] of lines.entries()) {
+    const head = /^(.*\S)\s*×\s*(\d{1,3})$/.exec(line);
+    if (head) {
+      // A long name wraps: "… Long Sleeve Cotton" / "Shirt × 1".
+      const before = lines[i - 1] ?? "";
+      const wrapped = before.length >= 45 && !/[×₹]|\d\.\d{2}|^\(|^-+$/.test(before);
+      const name = cleanName(wrapped ? `${before} ${head[1]}` : head[1], brand);
+      if (name.length >= 2 && !NAME_STOPWORD.test(name) && !/^[x×]\s*\d*$/i.test(name)) items.push({ name, qty: parseInt(head[2], 10) });
+      continue;
+    }
+    const price = /^(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)$/i.exec(line);
+    if (price && items.length) items[items.length - 1].price = parseInrAmount(price[1]);
+  }
+  return items.some(i => i.price != null) ? items.slice(0, 40) : [];
+}
+
+function rowsIn(block: string, brand?: string): OrderItem[] {
+  const listed = rowsByLine(block, brand);
+  if (listed.length) return listed;
   for (const { re, pick, qtyless } of PATTERNS) {
     const items: OrderItem[] = [];
     const seen = new Set<string>();
     re.lastIndex = 0;
     for (let m = re.exec(block); m; m = re.exec(block)) {
       const row = pick(m);
-      const name = cleanName(row.name, brand);
+      let name = cleanName(row.name, brand);
+      // A free extra has no price, so it runs into the next dish's name.
+      const free = /^(.{2,100}?)\s+x(\d{1,3})\s+FREE\s+(\S.*)$/i.exec(name);
+      if (free) { items.push({ name: free[1], qty: parseInt(free[2], 10) }); name = free[3]; }
+      // "<name> × 1 <variant>": the quantity got stuck inside the name.
+      const stuck = /^(.{2,}?)\s*×\s*(\d{1,3})(?:\s|$)/.exec(name) ?? /^(.{2,}?)\s+qty\s*:?\s*(\d{1,3})\s+MRP$/i.exec(name);
+      if (stuck) { name = stuck[1]; row.qty ??= parseInt(stuck[2], 10); }
       // Reject fee/total/metadata lines, zero-price rows, and duplicates.
-      if (name.length < 2 || NAME_STOPWORD.test(name)) continue;
+      if (name.length < 2 || NAME_STOPWORD.test(name) || BARE_CODE.test(name) || /^[x×]\s*\d*$/i.test(name)) continue;
       if (qtyless && !looksLikeProduct(name)) continue;
       if (row.price != null && row.price <= 0) continue;
       const key = name.toLowerCase();
@@ -243,11 +284,24 @@ function collapseRepeat(name: string): string {
   return name;
 }
 
+/** Last look at any reader's items: no leftover "×", quote marks or total lines. */
+export function tidyItems(items: readonly OrderItem[]): OrderItem[] {
+  return items
+    .map(i => ({ ...i, name: decodeEntities(i.name).replace(/^[>\s]+|[>\s]+$/g, "")
+      // Words of the table's heading, glued to the first row.
+      .replace(/^.{0,160}?\b(?:ORDER SUMMARY:|(?:Qty|Quantity)\.?\s+(?:Unit\s+)?Price(?:\s+Total)?)\s+(?=\S)/, "").replace(/\s+(?:x|×\s*\d{0,3})$/, "") }))
+    .filter(i => /\p{L}{2}|\d{2}/u.test(i.name) && !/(?:^|\s)TOTAL$|\bEmail Address\b|^(?:service|convenience) charge|^SEQUENCE NO/i.test(i.name.replace(/Total$/, "")));
+}
+
 /** Trim label/variant residue, strip a trailing brand, collapse a doubled title. */
 function cleanName(raw: string, brand?: string): string {
   let s = decodeEntities(raw)
+    // "Order ID: #1 Order Date: July 7, 2026 at 12:47 AM <first product>"
+    .replace(/^.{0,40}?\bOrder\s+Date:?\s*[A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4}(?:\s+at\s+\d{1,2}:\d{2}\s*[AP]M)?\s+/i, "")
     .replace(/^(?:form\s+size|form|size|qty|quantity|price)\b[\s:·|,–—-]*/i, "")
     .replace(/^[\s·|,\-–—]+/, "")
+    .replace(/^[\d.,]+\)\s*/, "")      // tail of the previous row's add-on: "(₹0) Name"
+    .replace(/^\S*\$\]\s*/, "")        // leftover image tag: "1?$IMAGE$] Name"
     .replace(/[\s·|,\-–—]+$/, "")
     .trim();
   if (brand && brand.length >= 3) {

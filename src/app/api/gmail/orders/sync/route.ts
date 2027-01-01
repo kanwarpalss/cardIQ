@@ -7,6 +7,8 @@ import { parseOrderFromPdfs } from "@/lib/gmail/pdf";
 import { isMissingTableError, isMissingColumnError } from "@/lib/supabase/errors";
 import { parseOrderEmail, ORDER_DISCOVERY_CLAUSES } from "@/lib/parsers/orders/registry";
 import { parseGyftrVouchers, isGyftrSender } from "@/lib/parsers/orders/gyftr";
+import { parseIshopVouchers, redactVoucherPins } from "@/lib/rewards/vouchers";
+import { rewardBody, REWARD_MIME_BOUNDARY } from "@/lib/rewards/readers";
 import { parseAmazonPayGiftCardEmail } from "@/lib/amazon-pay-gift-card";
 import { normalizeBrand } from "@/lib/voucher-bridge";
 import { isRepeat } from "@/lib/voucher-repeats";
@@ -186,7 +188,7 @@ export async function POST(req: Request) {
       const result = {
         fetched: 0,
         new_orders: 0,
-        new_vouchers: 0,      // Gyftr vouchers parsed + stored this run
+        new_vouchers: 0,      // Gyftr + iShop vouchers parsed + stored this run
         vouchers_matched: 0,  // vouchers linked to their funding GYFTR charge
         voucher_linked: 0,    // orders with an evidence-backed voucher drawdown
         duplicates_flagged: 0, // same-purchase duplicate orders flagged for review
@@ -287,9 +289,15 @@ export async function POST(req: Request) {
               lastFrom = fromHeader;
 
               // Gyftr emails are voucher ISSUANCES, not orders — route them to
-              // the vouchers table and skip the order pipeline entirely.
-              if (isGyftrSender(fromHeader)) {
-                const vouchers = parseGyftrVouchers(subject, text, html);
+              // the vouchers table and skip the order pipeline entirely. iShop's
+              // "voucher(s) purchased" mails are the same thing; its flight mails
+              // hold no vouchers and carry on to the order parsers below.
+              const ishopBody = rewardBody(text, html);
+              const ishopVouchers = ishopBody.split(REWARD_MIME_BOUNDARY)
+                .map((part) => parseIshopVouchers(fromHeader, part)).find((found) => found.length > 0) ?? [];
+              if (isGyftrSender(fromHeader) || ishopVouchers.length > 0) {
+                const vouchers = ishopVouchers.length > 0 ? ishopVouchers : parseGyftrVouchers(subject, text, html);
+                if (ishopVouchers.length > 0) lastBody = redactVoucherPins(ishopBody);
                 if (vouchers.length === 0) {
                   result.skipped++;
                 } else {
