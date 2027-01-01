@@ -1,5 +1,5 @@
 /** One association plan for Gmail sync, imports and offline repair. No I/O. */
-import { clockSettles, hasOrderTxnAffinity, isOrderTxnPairCompatible, matchOrderToTxn, matchSplitOrderToTxn, orderMatchRank, reviewStatusFor, type MatchConfidence, type TxnLite } from "./order-match";
+import { clockSettles, hasClockTime, hasOrderTxnAffinity, learnedBillingNames, learnedFor, hasSimilarMerchantName, isOrderTxnPairCompatible, matchOrderToTxn, matchSplitOrderToTxn, orderMatchRank, reviewStatusFor, type MatchConfidence, type TxnLite } from "./order-match";
 import { planDedup } from "./order-dedup";
 import { compatibleVoucherKeys, isInferredFifoEligible, normalizeBrand, reconcileWithInferred, type Draw, type VoucherPaidOrder, type VoucherPurchase } from "./voucher-bridge";
 import { chargeIssuer, matchIshopBookings, matchVoucherBatchToCharge, voucherIssuer } from "./voucher-match";
@@ -106,6 +106,8 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
     for (const v of batch) Object.assign(v, { txn_id: match.txnId, match_confidence: match.confidence });
     used.add(match.txnId); stats.voucherFunding += batch.length;
   }
+  const learned = learnedBillingNames(orders.filter(o => o.txn_id && userReviewed(o)).map(o => ({ shop: o.merchant_name, charge: merchants.get(o.txn_id!) ?? null })));
+  const billed = new Map(active.map(o => [o.id, { ...o, billed_as: learnedFor(learned, o.merchant_name) }]));
   const eligible = active.filter(o => !o.duplicate_of && o.review_status !== "rejected");
   // Narrow ordinary matching by amount before the shared guard parses dates.
   // Neighbouring rupee buckets cover the full ₹0.75 tolerance; restore input
@@ -132,16 +134,16 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
     const bucket = Math.floor(amount ?? NaN);
     const pool = [...new Set([bucket - 1, bucket, bucket + 1])].flatMap(key => byRupee.get(key) ?? [])
       .sort((a,b) => txnPositions.get(a)! - txnPositions.get(b)!);
-    const match = matchOrderToTxn(o, pool, available);
+    const match = matchOrderToTxn(billed.get(o.id)!, pool, available);
     if (!match || (o.txn_id && match.txnId !== o.txn_id)) continue;
     const charge = input.txns.find(t => t.id === match.txnId)!;
-    const named = hasOrderTxnAffinity(o, charge);
+    const named = hasOrderTxnAffinity(billed.get(o.id)!, charge);
     const rival = eligible.some(other => other.id !== o.id && (!other.txn_id || other.txn_id === charge.id)
       && isOrderTxnPairCompatible(other, charge)
       // Same amount, but the charge names this shop and not that one, or that
       // order was half a day away while this one was minutes away.
-      && !(named && !hasOrderTxnAffinity(other, charge))
-      && !(!charge.gmail_message_id?.startsWith("stmt:") && clockSettles(charge.txn_at, o.order_at, [other.order_at])));
+      && !(named && !hasOrderTxnAffinity(billed.get(other.id)!, charge) && !hasSimilarMerchantName(other, charge))
+      && !(hasClockTime(charge) && clockSettles(charge.txn_at, o.order_at, [other.order_at], named)));
     const confidence = rival ? "low" : match.confidence;
     if (round === 1 && confidence !== "high") continue;
     if (o.txn_id) {

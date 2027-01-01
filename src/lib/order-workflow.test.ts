@@ -9,6 +9,29 @@ const voucher = (p: Partial<WorkflowVoucher> = {}): WorkflowVoucher => ({ id: "v
 const run = (orders = [order()], txns = [txn()], vouchers: WorkflowVoucher[] = []) => planOrderWorkflow({ orders, txns, vouchers });
 
 describe("shared order association workflow", () => {
+  it("releases an old EazyDiner proposal on a bare gateway and does not recreate it", () => {
+    const stale = order({ merchant_name: "EazyDiner", txn_id: "t", review_status: "pending", match_confidence: "medium" });
+    const charges = [txn({ merchant: "PAYU" })];
+    const result = run([stale], charges);
+    expect(result.orders[0]).toMatchObject({ txn_id: null, match_confidence: null, review_status: "unmatched" });
+    expect(run(result.orders, charges).orders).toEqual(result.orders);
+  });
+  it("links a named restaurant to the right platform charge and skips a same-amount gateway", () => {
+    const receipt = order({ source: "eazydiner", merchant_name: "Juniper Kitchen", items: [] });
+    const charges = [txn({ id: "gateway", merchant: "PAYU" }), txn({ merchant: "PAYU*EAZYDINER" })];
+    const result = run([receipt], charges);
+    expect(result.orders[0]).toMatchObject({ merchant_name: "Juniper Kitchen", txn_id: "t", review_status: "confirmed" });
+    expect(run(result.orders, charges).orders).toEqual(result.orders);
+  });
+  it("keeps equally plausible restaurant receipts in review", () => {
+    const first = order({ source: "district", merchant_name: "Juniper Kitchen", order_ref: "DINING-1", items: [] });
+    const second = order({ source: "district", id: "other", merchant_name: "Elm Café", order_ref: "DINING-2", items: [] });
+    const charges = [txn({ merchant: "District Dining" })];
+    const result = run([first, second], charges);
+    expect(result.orders.filter(row => row.txn_id)).toHaveLength(1);
+    expect(result.orders.some(row => row.review_status === "confirmed")).toBe(false);
+    expect(run(result.orders, charges).orders).toEqual(result.orders);
+  });
   it("refund indexing ignores a retained zero card portion",()=>{
     expect(run([order({kind:"refund",total_amount:125,card_paid_amount:0})],[txn({amount_inr:125,txn_type:"credit"})]).orders[0].txn_id).toBe("t");
   });
@@ -98,6 +121,13 @@ describe("shared order association workflow", () => {
   it("rechecks an existing obvious pending match instead of leaving it queued forever", () => {
     const r = run([order({ txn_id: "t", review_status: "pending", match_confidence: "medium" })]);
     expect(r.stats.promoted).toBe(1); expect(r.orders[0].review_status).toBe("confirmed");
+  });
+  it("a same-price unrelated receipt does not keep a recognized abbreviated merchant in review", () => {
+    const named = order({ id: "daily", merchant_name: "DailyObjects", txn_id: "t", review_status: "pending", match_confidence: "medium" });
+    const other = order({ id: "other", merchant_name: "Juniper Home", order_at: "2026-11-08T13:20:00Z" });
+    const result = run([named, other], [txn({ merchant: "Dailyob" })]);
+    expect(result.orders[0]).toMatchObject({ txn_id: "t", review_status: "confirmed" });
+    expect(result.orders[1].txn_id).toBeNull();
   });
   it("preserves a human rejection and a confirmed match", () => {
     const rejected = order({ review_status: "rejected" });

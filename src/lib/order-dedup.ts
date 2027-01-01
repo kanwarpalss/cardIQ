@@ -19,6 +19,7 @@
 // merges genuinely different orders.
 
 import { instantMillis, orderMatchRank } from "./order-match";
+import { isDiningSource } from "./order-merchant";
 import { ORDER_REF_SEPARATOR, type OrderSource } from "./parsers/orders/types";
 
 export type DedupOrder = {
@@ -119,6 +120,9 @@ export function findDuplicateOrders(
       if (ms(byTime[j].order_at) - ms(byTime[i].order_at) > windowMs) break;
       if (Math.abs(byTime[j].total_amount! - byTime[i].total_amount!) <= AMOUNT_TOLERANCE) {
         const a = byTime[i], b = byTime[j];
+        // A dining platform groups many restaurants. Two receipts can have
+        // the same amount and timestamp; only a shared reference proves a repeat.
+        if (isDiningSource(a.source) || isDiningSource(b.source)) continue;
         // Two different order numbers from the same merchant are affirmative
         // evidence of distinct purchases, even when price and timing agree.
         const ra = refsOf(a), rb = refsOf(b);
@@ -131,7 +135,8 @@ export function findDuplicateOrders(
   // Signal 2: same order_ref under the same merchant (any time gap).
   const byRef = new Map<string, string[]>();
   for (const o of amountBearing) {
-    const mk = (o.merchantKey ?? "").trim().toLowerCase();
+    const brand = (o.merchantKey ?? "").trim().toLowerCase();
+    const mk = brand && isDiningSource(o.source) ? `${o.source}:${brand}` : brand;
     for (const ref of refsOf(o)) {
       if (ref.length < 3 || !mk) continue; // need both to be a trustworthy key
       const key = JSON.stringify([mk, ref]);

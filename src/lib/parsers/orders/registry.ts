@@ -19,7 +19,9 @@ import { parseSmartbuyOrder } from "./smartbuy";
 import { parseAppleOrder } from "./apple";
 import { looksLikeShopify, parseShopifyOrder } from "./shopify";
 import { parseGenericOrder } from "./generic";
-import { parseDistrictBill, parseEazyDiner, parseSwiggyDineout } from "./dining";
+import { tidyItems } from "./item-extract";
+import { parseDistrictOrder, parseEazyDinerOrder, parseSwiggyDineout, parseZomatoBill } from "./dining";
+import { diningBillingPlatform, isGatewayOnly } from "../../order-merchant";
 import { parseIshopFlight, parseTravelEdgeFlight, parseYatraFlight } from "./flights";
 import { parseAirtel, parseBookMyShow, parseFlipkart, parseIgp, parsePvr, parseUber } from "./receipts";
 
@@ -49,8 +51,8 @@ export const ORDER_QUERY_SENDERS = [
   "no-reply@razorpay.com",
   "subscriptions@razorpay.com",
   // Restaurant bills, tickets and travel whose subjects carry no order keyword.
-  "dining@district.in",
-  "noreply@eazydiner.com",
+  "district.in",
+  "eazydiner.com",
   "tickets@bookmyshow.com",
   "donotreply@ishoprewards.com",
   "donotreply@yatra.com",
@@ -114,8 +116,8 @@ export function isLogisticsSender(sender: string): boolean {
 }
 
 /**
- * Mail that can never be a purchase, whatever its text says: couriers, banks,
- * voucher issuers, and a person's own "Re:" (it quotes the shop's mail, so it
+ * Mail that can never be a purchase, whatever its text says: couriers, payment
+ * gateways, banks, voucher issuers, and a person's own "Re:" (it quotes the shop's mail, so it
  * reads like a second order).
  */
 export function isNeverAnOrder(sender: string, subject: string): boolean {
@@ -123,7 +125,8 @@ export function isNeverAnOrder(sender: string, subject: string): boolean {
   return isLogisticsSender(sender) || NEVER_SHOPS.some((d) => fromDomain(sender, d))
     || (fromDomain(sender, "gmail.com") && /^\s*re\s*:/i.test(subject));
 }
-const NEVER_SHOPS = ["gyftr.com", "bank.in", "icicibank.com", "axisbank.com", "hdfcbank.net", "hdfcbank.com", "indusind.com", "hsbc.co.in"];
+const NEVER_SHOPS = ["gyftr.com", "bank.in", "icicibank.com", "axisbank.com", "hdfcbank.net", "hdfcbank.com", "indusind.com", "hsbc.co.in",
+  "payu.in", "payu.com", "payubiz.in", "billdesk.com", "billdesk.in", "ccavenue.com", "cashfree.com"];
 
 const ORDER_SENDER_PARSERS: Array<{
   match: (sender: string) => boolean;
@@ -131,14 +134,14 @@ const ORDER_SENDER_PARSERS: Array<{
 }> = [
   { match: (s) => fromDomain(s, "instamart.in"),                 parse: parseInstamartOrder },
   { match: (s) => fromDomain(s, "swiggy.in"),                    parse: (subject, text, html) => /instamart/i.test(subject) ? parseInstamartOrder(subject, text) : /dineout/i.test(subject) ? parseSwiggyDineout(subject, text) : parseSwiggyOrder(subject, text, html) },
-  { match: (s) => fromDomain(s, "zomato.com"),                   parse: (subject, text, html) => parseDistrictBill("zomato", subject, text) ?? parseZomatoOrder(subject, text, html) },
-  { match: (s) => fromDomain(s, "district.in"),                  parse: (subject, text) => parseDistrictBill("district", subject, text) },
-  { match: (s) => fromDomain(s, "eazydiner.com"),                parse: parseEazyDiner },
+  { match: (s) => fromDomain(s, "zomato.com"),                   parse: (subject, text, html) => parseZomatoBill(subject, text) ?? parseZomatoOrder(subject, text, html) },
   { match: (s) => fromDomain(s, "bookmyshow.com"),               parse: parseBookMyShow },
   { match: (s) => senderAddress(s) === "alerts@bigbasket.com",   parse: parseBigbasketOrder },
   { match: (s) => fromDomain(s, "bigbasket.com"),                parse: () => null }, // marketing
   { match: (s) => fromDomain(s, "amazon.in"),                    parse: parseAmazonOrder },
   { match: (s) => fromDomain(s, "razorpay.com"),                 parse: parseRazorpayOrder },
+  { match: (s) => fromDomain(s, "eazydiner.com"),                parse: parseEazyDinerOrder },
+  { match: (s) => fromDomain(s, "district.in"),                  parse: parseDistrictOrder },
   { match: (s) => fromDomain(s, "smartbuyoffers.co"),            parse: parseSmartbuyOrder },
   // iShop's voucher mails belong to the voucher reader, never to orders.
   { match: (s) => fromDomain(s, "ishoprewards.com"),             parse: parseIshopFlight },
@@ -161,7 +164,9 @@ export function parseOrderEmail(
   // Post-parse: stamp a known item for override merchants (e.g. GoRally →
   // "Pickleball Game") when the parser found none — regardless of source, since
   // such merchants often bill via a payment rail that lists no items.
-  return parsed ? applyMerchantItemOverride(parsed, `${parsed.merchant_name ?? ""} ${subject} ${sender}`) : null;
+  if (!parsed || isGatewayOnly(parsed.merchant_name)) return null;
+  if (parsed.source === "razorpay" && (!parsed.merchant_name || diningBillingPlatform(parsed.merchant_name))) return null;
+  return applyMerchantItemOverride({ ...parsed, items: tidyItems(parsed.items) }, `${parsed.merchant_name ?? ""} ${subject} ${sender}`);
 }
 
 function runParsers(sender: string, subject: string, text: string, html: string): ParsedOrder | null {

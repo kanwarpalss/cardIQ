@@ -1,22 +1,14 @@
-import type { GroupedVoucherSpendDetail } from "@/lib/spend-details";
+import { hasSpendReceiptDetails, type GroupedVoucherSpendDetail } from "@/lib/spend-details";
 import type { OrderRow } from "./TransactionsTable";
 import { isConfirmedPurchase } from "@/lib/review-queue";
+import { isDiningSource } from "@/lib/order-merchant";
+import { orderSourceLabel } from "@/lib/order-source-label";
 
 interface Props {
   transactionId: string;
   order: OrderRow | undefined;
   voucherGroups: GroupedVoucherSpendDetail[];
 }
-
-const SOURCE_LABELS: Record<string, string> = {
-  swiggy: "Swiggy",
-  zomato: "Zomato",
-  bigbasket: "BigBasket",
-  amazon: "Amazon",
-  blinkit: "Blinkit",
-  shopify: "Shopify",
-  generic: "Online",
-};
 
 const fmtExact = (value: number) =>
   "₹" + Number(value).toLocaleString("en-IN", { maximumFractionDigits: 2 });
@@ -55,27 +47,27 @@ export default function TransactionSpendDetails({
   voucherGroups,
 }: Props) {
   const order = linkedReceipt && isConfirmedPurchase(linkedReceipt) ? linkedReceipt : undefined;
-  const hasOrderItems = Boolean(order?.items?.length);
+  const hasReceipt = hasSpendReceiptDetails(order);
+  const dining = order && isDiningSource(order.source);
   return (
     <tr id={`spend-details-${transactionId}`} className="border-b border-wire bg-ink/40">
       <td colSpan={5} className="px-5 py-3">
         <div className="ml-6 space-y-2">
-          {order && hasOrderItems && (
+          {order && hasReceipt && (
             <div className="space-y-2">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-2xs uppercase tracking-widest text-gold/70">
-                  {SOURCE_LABELS[order.source] ?? order.source}
-                  {" order"}
+                  {dining ? "Dining receipt" : order.source === "razorpay" ? orderSourceLabel(order.source) : `${orderSourceLabel(order.source)} order`}
                 </span>
-                {order.merchant_name && (
+                {!dining && order.merchant_name && (
                   <span className="text-xs text-mist/80">{order.merchant_name}</span>
                 )}
                 <ConfidenceChip level={order.match_confidence} status={order.review_status} />
                 {order.order_ref && (
-                  <span className="text-2xs text-mist/40 ml-auto tabular-nums">#{order.order_ref}</span>
+                  <span className="text-2xs text-mist/65 ml-auto tabular-nums">#{order.order_ref}</span>
                 )}
               </div>
-              <ul className="space-y-0.5">
+              {order.items.length > 0 && <ul className="space-y-0.5">
                 {order.items.map((item, index) => (
                   <li key={index} className="flex items-baseline gap-2 text-xs">
                     <span className="text-mist/70">
@@ -86,16 +78,16 @@ export default function TransactionSpendDetails({
                     )}
                   </li>
                 ))}
-              </ul>
-              {order.total_amount != null && (
-                <div className="text-2xs text-mist/50 pt-1 border-t border-wire/50">
-                  Order total {fmtExact(Number(order.total_amount))}
+              </ul>}
+              {order.total_amount != null && (!dining || (order.card_paid_amount != null && Number(order.card_paid_amount) !== Number(order.total_amount))) && (
+                <div className="text-2xs text-mist/75 pt-1 border-t border-wire/50">
+                  {dining ? "Total paid" : "Order total"} {fmtExact(Number(order.total_amount))}
                 </div>
               )}
             </div>
           )}
           {voucherGroups.length > 0 && (
-            <div className={`space-y-2 ${hasOrderItems ? "pt-2 border-t border-wire/50" : ""}`}>
+            <div className={`space-y-2 ${hasReceipt ? "pt-2 border-t border-wire/50" : ""}`}>
               <div className="flex items-center gap-2">
                 <span className="text-2xs uppercase tracking-widest text-gold/70">Voucher purchase</span>
                 <span className="text-2xs text-mist/40 ml-auto">

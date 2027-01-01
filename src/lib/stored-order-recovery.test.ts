@@ -15,7 +15,7 @@ const shop = (p: Partial<StoredReceipt> = {}) => mail({
 const order = (p: Partial<StoredOrder> = {}): StoredOrder => ({
   id: "o", gmail_message_id: "synthetic-mail", source: "generic", kind: "order", merchant_name: "Oak Tray", order_ref: "OT1001", total_amount: 2500,
   card_paid_amount: null, voucher_paid_amount: null, voucher_brand_key: null, payment_evidence: null, items: [{ name: "Sofa MRP", price: 9000 }],
-  txn_id: null, review_status: "unmatched", ...p,
+  txn_id: null, review_status: "unmatched", order_at: "2026-11-01T12:00:00Z", ...p,
 });
 const plan = (mails: StoredReceipt[], orders: StoredOrder[] = []) => planStoredOrderRepair(mails, orders, USER);
 

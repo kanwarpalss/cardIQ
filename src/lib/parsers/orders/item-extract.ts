@@ -252,7 +252,7 @@ function rowsIn(block: string, brand?: string): OrderItem[] {
       const free = /^(.{2,100}?)\s+x(\d{1,3})\s+FREE\s+(\S.*)$/i.exec(name);
       if (free) { items.push({ name: free[1], qty: parseInt(free[2], 10) }); name = free[3]; }
       // "<name> × 1 <variant>": the quantity got stuck inside the name.
-      const stuck = /^(.{2,}?)\s*×\s*(\d{1,3})(?:\s|$)/.exec(name);
+      const stuck = /^(.{2,}?)\s*×\s*(\d{1,3})(?:\s|$)/.exec(name) ?? /^(.{2,}?)\s+qty\s*:?\s*(\d{1,3})\s+MRP$/i.exec(name);
       if (stuck) { name = stuck[1]; row.qty ??= parseInt(stuck[2], 10); }
       // Reject fee/total/metadata lines, zero-price rows, and duplicates.
       if (name.length < 2 || NAME_STOPWORD.test(name) || BARE_CODE.test(name) || /^[x×]\s*\d*$/i.test(name)) continue;
@@ -284,9 +284,20 @@ function collapseRepeat(name: string): string {
   return name;
 }
 
+/** Last look at any reader's items: no leftover "×", quote marks or total lines. */
+export function tidyItems(items: readonly OrderItem[]): OrderItem[] {
+  return items
+    .map(i => ({ ...i, name: decodeEntities(i.name).replace(/^[>\s]+|[>\s]+$/g, "")
+      // Words of the table's heading, glued to the first row.
+      .replace(/^.{0,160}?\b(?:ORDER SUMMARY:|(?:Qty|Quantity)\.?\s+(?:Unit\s+)?Price(?:\s+Total)?)\s+(?=\S)/, "").replace(/\s+(?:x|×\s*\d{0,3})$/, "") }))
+    .filter(i => /\p{L}{2}|\d{2}/u.test(i.name) && !/(?:^|\s)TOTAL$|\bEmail Address\b|^(?:service|convenience) charge|^SEQUENCE NO/i.test(i.name.replace(/Total$/, "")));
+}
+
 /** Trim label/variant residue, strip a trailing brand, collapse a doubled title. */
 function cleanName(raw: string, brand?: string): string {
   let s = decodeEntities(raw)
+    // "Order ID: #1 Order Date: July 7, 2026 at 12:47 AM <first product>"
+    .replace(/^.{0,40}?\bOrder\s+Date:?\s*[A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4}(?:\s+at\s+\d{1,2}:\d{2}\s*[AP]M)?\s+/i, "")
     .replace(/^(?:form\s+size|form|size|qty|quantity|price)\b[\s:·|,–—-]*/i, "")
     .replace(/^[\s·|,\-–—]+/, "")
     .replace(/^[\d.,]+\)\s*/, "")      // tail of the previous row's add-on: "(₹0) Name"

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { clockSettles, matchOrderToTxn, type OrderLite, type TxnLite } from "./order-match";
+import { clockSettles, learnedBillingNames, learnedFor, matchOrderToTxn, type OrderLite, type TxnLite } from "./order-match";
 import { planOrderWorkflow, type WorkflowOrder } from "./order-workflow";
 import { findDuplicateOrders } from "./order-dedup";
 import { isObsoleteAmazonDeliveryOrder } from "./imports/order-upload";
@@ -40,12 +40,49 @@ describe("names the bank cuts short or joins up", () => {
     matchOrderToTxn(order({ merchant_name: shop }) as OrderLite, [txn({ merchant: bank, txn_at: at })])?.confidence;
   it("accepts a cut-off name within minutes", () => expect(match("Juniper Tales", "Juniper")).toBe("high"));
   it("accepts a joined name", () => expect(match("Oak and Rye Works", "Oakandryeworks")).toBe("high"));
+  it("accepts a cut-off name the same day when the alert had no time", () => expect(match("Juniper Tales", "Juniper", "2026-11-08T06:30:00+00:00")).toBe("high"));
   it("does not accept it days later", () => expect(match("Juniper Tales", "Juniper", "2026-11-11T12:00:00Z")).not.toBe("high"));
   it("does not accept a short or middle fragment", () => {
     expect(match("Junip Tales", "Junip")).not.toBe("high");
     expect(match("The Juniper", "Juniperus Labs")).not.toBe("high");
   });
   it("leaves an unrelated shop for review even seconds apart", () => expect(match("Oak Rye", "Maple Co")).not.toBe("high"));
+});
+
+describe("a shop whose billing name is known", () => {
+  const swiggy = (merchant: string, at: string) =>
+    matchOrderToTxn(order({ source: "swiggy", merchant_name: "Juniper Kitchen" }) as OrderLite, [txn({ merchant, txn_at: at })]);
+  it("is still proposed when a wallet paid around the same time", () => expect(swiggy("Paytm", "2026-11-08T11:00:00Z")?.confidence).toBe("medium"));
+  it("is not proposed for a stranger's charge hours away", () => expect(swiggy("Paytm", "2026-11-08T09:00:00Z")).toBeNull());
+  it("allows the whole day when the alert had no time", () => expect(swiggy("Paytm", "2026-11-08T06:30:00+00:00")?.confidence).toBe("medium"));
+  it("never lends another shop's charge to an unknown shop days later", () => {
+    const charged = (merchant: string) => matchOrderToTxn(order({ merchant_name: "Oak Tray" }) as OrderLite, [txn({ merchant, txn_at: "2026-11-10T12:00:00Z" })]);
+    expect(charged("Uber")).toBeNull();
+    expect(charged("Amazon")).toBeNull();
+    expect(charged("Lifestyle99")?.confidence).toBe("medium");
+  });
+});
+
+describe("company names behind a shop", () => {
+  const match = (shop: string, bank: string) => matchOrderToTxn(order({ merchant_name: shop }) as OrderLite, [txn({ merchant: bank })])?.confidence;
+  it.each([["IGP", "Intermesh Shopping"], ["IGP", "Igp Com Via Smartbuy"], ["IGP", "Www Igp"], ["homecentre Stores", "Landmark Online"], ["homecentre Stores", "Landma"], ["TATACLiQ Luxury", "Tata Unistore Limited"], ["TATACLiQ", "Tata Unisto"], ["The Whole Truth", "FITSHIT Health Solutio"]])("%s is billed as %s", (shop, bank) => expect(match(shop, bank)).toBe("high"));
+  it("does not work the other way round", () => expect(match("Landmark Online", "Homecentre")).not.toBe("high"));
+});
+
+describe("names learned from KP's own confirmations", () => {
+  const learned = learnedBillingNames([
+    { shop: "Oak Tray", charge: "Lifestyle99" }, { shop: "Fern Cafe", charge: "Paytm" },
+    { shop: "Payu", charge: "Rose Diner" }, { shop: "Fern Cafe", charge: "Eazydiner Gurgaon" },
+  ]);
+  it("recognises the same shop and bank name next time", () => {
+    const o = order({ merchant_name: "OAK TRAY" }) as OrderLite, t = [txn({ merchant: "RAZ*Lifestyle99" })];
+    expect(matchOrderToTxn(o, t)?.confidence).toBe("medium");
+    expect(matchOrderToTxn({ ...o, billed_as: learnedFor(learned, "OAK TRAY") }, t)?.confidence).toBe("high");
+  });
+  it("learns nothing from a wallet, a gateway or a dining app", () => expect([...learned.keys()]).toEqual(["oaktray"]));
+  it("still refuses a different amount", () => {
+    expect(matchOrderToTxn({ ...order({ merchant_name: "Oak Tray" }), billed_as: ["lifestyle99"] } as OrderLite, [txn({ merchant: "Lifestyle99", amount_inr: 9999 })])).toBeNull();
+  });
 });
 
 describe("shops with very short names", () => {

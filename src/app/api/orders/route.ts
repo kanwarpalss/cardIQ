@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isMissingTableError, isMissingColumnError } from "@/lib/supabase/errors";
 import { fetchAllPaginated, type PageResult } from "@/lib/paginate";
 import { importedOrderCoverage } from "@/lib/order-coverage";
+import { ordersWithValidReviewCharge, type ReviewQueueOrder, type ReviewQueueTxn } from "@/lib/review-queue";
 
 // GET /api/orders — the standalone Orders ledger (V2 feature C).
 //
@@ -88,17 +89,36 @@ export async function GET() {
     ]),
   ];
   const txnById = new Map<string, Record<string, unknown>>();
+  const reviewTxns: ReviewQueueTxn[] = [];
   for (let i = 0; i < txnIds.length; i += 100) {
     const slice = txnIds.slice(i, i + 100);
     const { data, error } = await supabase
       .from("transactions")
-      .select("id, card_last4, amount_inr, txn_at, merchant")
+      .select("id, card_last4, amount_inr, txn_at, merchant, txn_type")
       .eq("user_id", user.id)
       .in("id", slice);
     if (error) return NextResponse.json({ error: "Couldn't load payment links. Please retry." }, { status: 500 });
-    for (const t of data ?? []) txnById.set(t.id as string, t);
+    for (const t of data ?? []) {
+      txnById.set(t.id as string, t);
+      reviewTxns.push({ ...t, user_id: user.id, amount_inr: Number(t.amount_inr), txn_type: t.txn_type as ReviewQueueTxn["txn_type"] });
+    }
   }
+  const validIds = new Set(ordersWithValidReviewCharge(all.map(o => ({
+    id: o.id as string,
+    txn_id: o.txn_id as string | null,
+    source: o.source as ReviewQueueOrder["source"],
+    merchant_name: o.merchant_name as string | null,
+    kind: o.kind as ReviewQueueOrder["kind"],
+    total_amount: o.total_amount == null ? null : Number(o.total_amount),
+    card_paid_amount: o.card_paid_amount == null ? null : Number(o.card_paid_amount),
+    order_at: o.order_at as string,
+  })), reviewTxns, user.id).map(o => o.id));
   for (const o of all) {
+    if (o.txn_id && !validIds.has(o.id as string)) {
+      o.txn_id = null;
+      o.match_confidence = null;
+      if (o.review_status !== "rejected") o.review_status = "unmatched";
+    }
     o.txn = o.txn_id ? txnById.get(o.txn_id as string) ?? null : null;
     // For voucher-funded orders, the card that ultimately paid (via the voucher).
     const voucherTxnIds = drawCardTxnIds(o);

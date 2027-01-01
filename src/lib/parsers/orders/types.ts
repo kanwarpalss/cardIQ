@@ -133,7 +133,8 @@ export function decodeEntities(s: string): string {
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
-    .replace(/&#0?39;|&[lr]squo;/g, "'")
+    .replace(/&[lr]squo;/g, "'")
+    .replace(/&#(?:x([0-9a-f]{1,5})|(\d{1,6}));/gi, (_, hex, dec) => String.fromCodePoint(hex ? parseInt(hex, 16) : Math.min(parseInt(dec, 10), 0x10ffff)))
     .replace(/\s+/g, " ")
     .trim();
 }

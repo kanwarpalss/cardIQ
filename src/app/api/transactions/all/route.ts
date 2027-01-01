@@ -117,6 +117,8 @@ export async function GET() {
     ...order,
     id: order.id as string,
     txn_id: order.txn_id as string | null,
+    source: order.source as ReviewQueueOrder["source"],
+    merchant_name: order.merchant_name as string | null,
     kind: order.kind as "order" | "refund",
     total_amount: dbNumber(order.total_amount),
     card_paid_amount: dbNumber(order.card_paid_amount),
@@ -127,6 +129,7 @@ export async function GET() {
     all.map((txn) => ({
       id: txn.id as string,
       user_id: user.id,
+      merchant: txn.merchant as string | null,
       amount_inr: dbNumber(txn.amount_inr) ?? Number.NaN,
       txn_at: txn.txn_at as string,
       txn_type: txn.txn_type as "debit" | "credit",

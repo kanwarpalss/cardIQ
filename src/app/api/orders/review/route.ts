@@ -20,6 +20,7 @@ import { isObsoleteAmazonDeliveryOrder } from "@/lib/imports/order-upload";
 
 const PAGE = 1000;
 const ID_BATCH = 100; // Keep PostgREST .in(...) URLs below header-size limits.
+const PAIR_ORDER_COLUMNS = "id, source, merchant_name, kind, total_amount, card_paid_amount, order_at, txn_id";
 const MIGRATION_014 =
   "Run supabase/migrations/014_order_review_status.sql in the Supabase SQL Editor to enable the review queue.";
 
@@ -27,6 +28,19 @@ function dbNumber(value: unknown): number | null {
   if (value == null || value === "") return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+function reviewPair(order: Record<string, unknown>): ReviewQueueOrder {
+  return {
+    id: order.id as string,
+    txn_id: order.txn_id as string | null,
+    source: order.source as ReviewQueueOrder["source"],
+    merchant_name: order.merchant_name as string | null,
+    kind: order.kind as ReviewQueueOrder["kind"],
+    total_amount: dbNumber(order.total_amount),
+    card_paid_amount: dbNumber(order.card_paid_amount),
+    order_at: order.order_at as string,
+  };
 }
 
 export async function GET(req: Request) {
@@ -105,24 +119,18 @@ export async function GET(req: Request) {
   for (let i = 0; i < txnIds.length; i += ID_BATCH) {
     const { data, error } = await supabase
       .from("orders")
-      .select("id, kind, total_amount, card_paid_amount, order_at, txn_id")
+      .select(PAIR_ORDER_COLUMNS)
       .eq("user_id", user.id)
       .in("txn_id", txnIds.slice(i, i + ID_BATCH));
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     linkedOrders.push(...(data ?? []));
   }
-  const normalizedLinkedOrders: ReviewQueueOrder[] = linkedOrders.map((order) => ({
-    id: order.id as string,
-    txn_id: order.txn_id as string | null,
-    kind: order.kind as "order" | "refund",
-    total_amount: dbNumber(order.total_amount),
-    card_paid_amount: dbNumber(order.card_paid_amount),
-    order_at: order.order_at as string,
-  }));
+  const normalizedLinkedOrders = linkedOrders.map(reviewPair);
   const normalizedTxns = [...txnById.values()].map((txn) => ({
     ...txn,
     id: txn.id as string,
     user_id: txn.user_id as string,
+    merchant: txn.merchant as string | null,
     amount_inr: dbNumber(txn.amount_inr) ?? Number.NaN,
     txn_at: txn.txn_at as string,
     txn_type: txn.txn_type as "debit" | "credit",
@@ -133,12 +141,7 @@ export async function GET(req: Request) {
   );
   const normalizedOrders: Array<Record<string, unknown> & ReviewQueueOrder> = orders.map((order) => ({
     ...order,
-    id: order.id as string,
-    txn_id: order.txn_id as string | null,
-    kind: order.kind as "order" | "refund",
-    total_amount: dbNumber(order.total_amount),
-    card_paid_amount: dbNumber(order.card_paid_amount),
-    order_at: order.order_at as string,
+    ...reviewPair(order),
   }));
   const realPairs = normalizedOrders.filter((order) => validOrderIds.has(order.id));
   for (const o of realPairs) {
@@ -184,7 +187,7 @@ export async function POST(req: Request) {
 
     const { data: txn, error: txnError } = await supabase
       .from("transactions")
-      .select("id, user_id, amount_inr, txn_at, txn_type")
+      .select("id, user_id, amount_inr, txn_at, txn_type, merchant")
       .eq("id", order.txn_id)
       .eq("user_id", user.id)
       .maybeSingle();
@@ -192,23 +195,17 @@ export async function POST(req: Request) {
 
     const { data: claimingOrders, error: claimsError } = await supabase
       .from("orders")
-      .select("id, txn_id, kind, total_amount, card_paid_amount, order_at")
+      .select(PAIR_ORDER_COLUMNS)
       .eq("user_id", user.id)
       .eq("txn_id", order.txn_id);
     if (claimsError) return NextResponse.json({ error: claimsError.message }, { status: 500 });
 
     const valid = txn && ordersWithValidReviewCharge(
-      (claimingOrders ?? []).map((claim) => ({
-        id: claim.id,
-        txn_id: claim.txn_id,
-        kind: claim.kind as "order" | "refund",
-        total_amount: dbNumber(claim.total_amount),
-        card_paid_amount: dbNumber(claim.card_paid_amount),
-        order_at: claim.order_at,
-      })),
+      (claimingOrders ?? []).map(reviewPair),
       [{
         id: txn.id,
         user_id: txn.user_id,
+        merchant: txn.merchant,
         amount_inr: dbNumber(txn.amount_inr) ?? Number.NaN,
         txn_at: txn.txn_at,
         txn_type: txn.txn_type as "debit" | "credit",

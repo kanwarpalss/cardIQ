@@ -5,6 +5,7 @@ import { useOrdersAll, refreshOrdersAll } from "@/lib/orders-cache";
 import { refreshTransactionsAll } from "@/lib/transactions-cache";
 import OrderCoverage from "./OrderCoverage";
 import { paymentPortions } from "@/lib/payment-portions";
+import { orderSourceLabel } from "@/lib/order-source-label";
 
 // Orders tab (V2 feature C) — the standalone ledger: EVERYTHING you've bought,
 // with item detail, cost and merchant, independent of how you paid. Card-matched
@@ -62,12 +63,6 @@ function isLikelyVoucher(o: Order): boolean {
 function isDuplicate(o: Order): boolean {
   return !!o.duplicate_of;
 }
-
-const SOURCE_LABELS: Record<string, string> = {
-  swiggy: "Swiggy", zomato: "Zomato", bigbasket: "BigBasket", amazon: "Amazon",
-  blinkit: "Blinkit", shopify: "Shopify", generic: "Online", razorpay: "Razorpay",
-  smartbuy: "SmartBuy", apple: "Apple",
-};
 
 const PAGE = 10;
 const EIGHT_YEARS_DAYS = 365 * 8;
@@ -482,7 +477,7 @@ export default function OrdersTab({ onReview }: { onReview?: (focus: import("./R
           className="flex-1 min-w-[180px] bg-ink border border-rim rounded-lg px-3 py-1.5 text-sm text-mist placeholder:text-mist/30 focus:border-gold/40 outline-none" />
         <select aria-label="Order source" value={source} onChange={(e) => setSource(e.target.value)}
           className="bg-ink border border-rim rounded-lg px-2 py-1.5 text-xs text-mist/75 focus:border-gold/40 outline-none">
-          {sources.map((s) => <option key={s} value={s}>{s === "all" ? "All sources" : SOURCE_LABELS[s] ?? s}</option>)}
+          {sources.map((s) => <option key={s} value={s}>{s === "all" ? "All sources" : orderSourceLabel(s)}</option>)}
         </select>
         <select aria-label="Order payment link" value={link} onChange={e => setLink(e.target.value as LinkFilter)} className="record-select">
           <option value="all">All payments</option><option value="linked">Card-linked</option><option value="unlinked">Unlinked</option>
@@ -514,11 +509,11 @@ export default function OrdersTab({ onReview }: { onReview?: (focus: import("./R
                     onClick={() => setExpanded(open ? null : o.id)}
                     className="order-row w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-raised/40 transition-colors" aria-expanded={open}>
                     <span className="order-source text-2xs uppercase tracking-widest text-gold/60 w-16 shrink-0">
-                      {SOURCE_LABELS[o.source] ?? o.source}
+                      {orderSourceLabel(o.source)}
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="text-sm text-mist/90 truncate">
-                        {o.merchant_name || o.raw_subject || SOURCE_LABELS[o.source] || o.source}
+                        {o.merchant_name || o.raw_subject || orderSourceLabel(o.source)}
                         {o.kind === "refund" && <span className="text-ruby/80 text-xs"> · refund</span>}
                       </div>
                       <div className="text-2xs text-mist/45">
