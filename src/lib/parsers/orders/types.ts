@@ -12,7 +12,11 @@
 // needs a schema change — the brand itself lives in `merchant_name`.
 export type OrderSource =
   | "amazon" | "swiggy" | "zomato" | "bigbasket" | "blinkit"
-  | "razorpay" | "shopify" | "smartbuy" | "apple" | "ikea" | "generic";
+  | "razorpay" | "shopify" | "smartbuy" | "ishop"
+  | "traveledge" | "district" | "eazydiner" | "bookmyshow" | "apple" | "ikea" | "generic";
+
+/** Joins the order numbers of one Amazon checkout. Dedup compares them singly. */
+export const ORDER_REF_SEPARATOR = " + ";
 
 export type OrderItem = {
   name: string;
@@ -50,6 +54,9 @@ export function parseInrAmount(raw: string): number {
   return parseFloat(raw.replace(/,/g, ""));
 }
 
+// "Sales <ecom.support@brand.com>" names a department, not the shop.
+const ROLE_NAME_RE = /^(?:sales|support|orders?|info|care|customer\s+(?:care|support|service)|no-?\s?reply|do-?not-?reply|help(?:desk)?|admin|notifications?|team)$/i;
+
 /**
  * Brand name from a From header, for D2C orders where the merchant isn't a
  * known marketplace. Prefers the display name ("The Postbox <care@…>" → "The
@@ -60,7 +67,7 @@ export function parseInrAmount(raw: string): number {
  */
 export function merchantFromSender(from: string): string {
   const display = /^\s*"?([^"<]+?)"?\s*</.exec(from)?.[1]?.trim();
-  if (display && !display.includes("@")) return decodeEntities(display);
+  if (display && !display.includes("@") && !ROLE_NAME_RE.test(display)) return decodeEntities(display);
 
   const addr = /<([^<>@\s]+@[^<>\s]+)>/.exec(from)?.[1] ?? from;
   const domain = (addr.split("@")[1] ?? "").replace(/>.*$/, "").trim().toLowerCase();
@@ -112,6 +119,12 @@ export function isShippingStatusEmail(subject: string): boolean {
   return IN_TRANSIT_RE.test(subject) || DELIVERED_RE.test(subject);
 }
 
+/** Some senders write the rupee sign as a numeric entity, which survives the
+ *  text conversion and hides every amount from the parsers. */
+export function decodeRupee(s: string): string {
+  return s.replace(/&#(?:8377|x20b9);/gi, "₹");
+}
+
 /** Decode the handful of HTML entities that survive into text we capture. */
 export function decodeEntities(s: string): string {
   return s
@@ -120,7 +133,7 @@ export function decodeEntities(s: string): string {
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+    .replace(/&#0?39;|&[lr]squo;/g, "'")
     .replace(/\s+/g, " ")
     .trim();
 }

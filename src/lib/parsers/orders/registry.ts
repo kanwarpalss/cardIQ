@@ -7,7 +7,7 @@
 // email receipts, add blinkit.ts + a sender entry here; the orders table
 // already accepts source='blinkit'.
 
-import { type ParsedOrder } from "./types";
+import { type ParsedOrder, decodeRupee } from "./types";
 import { applyMerchantItemOverride } from "./merchant-items";
 import { parseSwiggyOrder } from "./swiggy";
 import { parseInstamartOrder } from "./instamart";
@@ -19,6 +19,9 @@ import { parseSmartbuyOrder } from "./smartbuy";
 import { parseAppleOrder } from "./apple";
 import { looksLikeShopify, parseShopifyOrder } from "./shopify";
 import { parseGenericOrder } from "./generic";
+import { parseDistrictBill, parseEazyDiner, parseSwiggyDineout } from "./dining";
+import { parseIshopFlight, parseTravelEdgeFlight, parseYatraFlight } from "./flights";
+import { parseAirtel, parseBookMyShow, parseIgp, parsePvr } from "./receipts";
 
 export type { ParsedOrder, OrderItem, OrderSource } from "./types";
 
@@ -33,6 +36,9 @@ export const ORDER_QUERY_SENDERS = [
   "noreply@zomato.com",
   "alerts@bigbasket.com",
   "order-update@amazon.in",
+  // One "Ordered:" mail per checkout, with every item and total.
+  "auto-confirm@amazon.in",
+  "digital-no-reply@amazon.in",
   "payments-messages@amazon.in",
   // Amazon Pay sends brand gift-card delivery receipts from a separate domain.
   // They are voucher issuances, not Amazon orders.
@@ -42,6 +48,14 @@ export const ORDER_QUERY_SENDERS = [
   // matches the bank descriptor. Highest-yield single sender.
   "no-reply@razorpay.com",
   "subscriptions@razorpay.com",
+  // Restaurant bills, tickets and travel whose subjects carry no order keyword.
+  "dining@district.in",
+  "noreply@eazydiner.com",
+  "tickets@bookmyshow.com",
+  "donotreply@ishoprewards.com",
+  "donotreply@yatra.com",
+  "travel.edge@axis.bank.in",
+  "update@airtel.com",
 ] as const;
 
 /**
@@ -91,7 +105,7 @@ function fromDomain(sender: string, domain: string): boolean {
 const LOGISTICS_DOMAINS = [
   "shiprocket.in", "delhivery.com", "bluedart.com", "ekartlogistics.com",
   "xpressbees.com", "dtdc.com", "ecomexpress.in", "shadowfax.in", "gati.com",
-  "aftership.com", "clickpost.in",
+  "aftership.com", "clickpost.in", "shift.in", "ithinklogistics.com", "rapidshyp.com",
 ];
 
 /** A courier/logistics relay whose mail is always a status ping, never an order. */
@@ -104,12 +118,23 @@ const ORDER_SENDER_PARSERS: Array<{
   parse: (subject: string, text: string, html: string) => ParsedOrder | null;
 }> = [
   { match: (s) => fromDomain(s, "instamart.in"),                 parse: parseInstamartOrder },
-  { match: (s) => fromDomain(s, "swiggy.in"),                    parse: (subject, text, html) => /instamart/i.test(subject) ? parseInstamartOrder(subject, text) : parseSwiggyOrder(subject, text, html) },
-  { match: (s) => fromDomain(s, "zomato.com"),                   parse: parseZomatoOrder },
+  { match: (s) => fromDomain(s, "swiggy.in"),                    parse: (subject, text, html) => /instamart/i.test(subject) ? parseInstamartOrder(subject, text) : /dineout/i.test(subject) ? parseSwiggyDineout(subject, text) : parseSwiggyOrder(subject, text, html) },
+  { match: (s) => fromDomain(s, "zomato.com"),                   parse: (subject, text, html) => parseDistrictBill("zomato", subject, text) ?? parseZomatoOrder(subject, text, html) },
+  { match: (s) => fromDomain(s, "district.in"),                  parse: (subject, text) => parseDistrictBill("district", subject, text) },
+  { match: (s) => fromDomain(s, "eazydiner.com"),                parse: parseEazyDiner },
+  { match: (s) => fromDomain(s, "bookmyshow.com"),               parse: parseBookMyShow },
   { match: (s) => senderAddress(s) === "alerts@bigbasket.com",   parse: parseBigbasketOrder },
+  { match: (s) => fromDomain(s, "bigbasket.com"),                parse: () => null }, // marketing
   { match: (s) => fromDomain(s, "amazon.in"),                    parse: parseAmazonOrder },
   { match: (s) => fromDomain(s, "razorpay.com"),                 parse: parseRazorpayOrder },
   { match: (s) => fromDomain(s, "smartbuyoffers.co"),            parse: parseSmartbuyOrder },
+  // iShop's voucher mails belong to the voucher reader, never to orders.
+  { match: (s) => fromDomain(s, "ishoprewards.com"),             parse: parseIshopFlight },
+  { match: (s) => fromDomain(s, "yatra.com"),                    parse: (_subject, text) => parseYatraFlight(text) },
+  // Only this address: axis.bank.in also sends the bank's own alerts.
+  { match: (s) => /^travel\.edge@axis\.?bank\.(?:bank\.in|com|in)$/.test(senderAddress(s)), parse: parseTravelEdgeFlight },
+  { match: (s) => fromDomain(s, "pvrinox.com"),                  parse: parsePvr },
+  { match: (s) => fromDomain(s, "airtel.com"),                   parse: parseAirtel },
   { match: (s) => fromDomain(s, "apple.com"),                    parse: parseAppleOrder },
 ];
 
@@ -119,7 +144,7 @@ export function parseOrderEmail(
   text: string,
   html: string
 ): ParsedOrder | null {
-  const parsed = runParsers(sender, subject, text, html);
+  const parsed = runParsers(sender, subject, decodeRupee(text), decodeRupee(html));
   // Post-parse: stamp a known item for override merchants (e.g. GoRally →
   // "Pickleball Game") when the parser found none — regardless of source, since
   // such merchants often bill via a payment rail that lists no items.
@@ -130,11 +155,19 @@ function runParsers(sender: string, subject: string, text: string, html: string)
   // 0. Courier/logistics relays never carry a real order — reject before any
   //    parser can mistake their status ping (with a total) for a purchase.
   if (isLogisticsSender(sender)) return null;
+  // A personal reply quotes the shop's mail, so it reads like a second order.
+  if (fromDomain(sender, "gmail.com") && /^\s*re\s*:/i.test(subject)) return null;
   // 1. Known marketplaces — sender-gated, richest extraction. A marketplace
   //    match is authoritative: if its parser returns null (e.g. a Swiggy
   //    cancellation), that's a real "not an order", not a fall-through.
   for (const { match, parse } of ORDER_SENDER_PARSERS) {
     if (match(sender)) return parse(subject, text, html);
+  }
+  // IGP prints its amounts away from their labels, which the generic reader
+  // cannot follow. Its other mails still take the ordinary route below.
+  if (fromDomain(sender, "igp.com")) {
+    const parsed = parseIgp(subject, text);
+    if (parsed) return parsed;
   }
   // 2. Shopify — covers the large D2C-on-Shopify family from any sender.
   if (looksLikeShopify(html, text)) {

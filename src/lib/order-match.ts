@@ -85,6 +85,14 @@ const SOURCE_HINTS: Partial<Record<OrderSource, string[]>> = {
   bigbasket: ["bigbasket", "big basket", "bbnow", "bb now", "innovative retail"],
   amazon:    ["amazon", "amzn"],
   blinkit:   ["blinkit", "grofers"],
+  // The app is charged, so the bank never names the restaurant.
+  district:   ["district"],
+  eazydiner:  ["eazydiner"],
+  bookmyshow: ["bookmyshow", "book my show", "bigtree"],
+  ishop:      ["ishop", "i shop"],
+  traveledge: ["vernost", "travel edge", "traveledge"],   // Vernost runs Axis Travel Edge
+  // SmartBuy sells each partner's tickets under that partner's billing name.
+  smartbuy:   ["smartbuy", "sb emt flight", "sb ct flight", "sb yatra flight", "yatra flight via", "ct flight via", "emt flight via", "goibibo"],
 };
 
 // Noise tokens that must never, on their own, count as a brand-name match
@@ -179,6 +187,9 @@ export function isOrderTxnPairCompatible(order: AssociationOrder, txn: Associati
     && Math.abs(txnAmount - matchAmount) <= AMOUNT_TOLERANCE;
 }
 
+const squash = (name: string | null | undefined) =>
+  (name ?? "").toLowerCase().replace(/\.(?:com|in|co\.in)\b/g, "").replace(/[^a-z0-9]+/g, "");
+
 /** Significant lowercase tokens (len ≥ 4, non-stopword) of a merchant string. */
 function brandTokens(name: string | null | undefined): string[] {
   if (!name) return [];
@@ -205,6 +216,10 @@ export function hasOrderTxnAffinity(order: OrderLite, txn: TxnLite): boolean {
   const hints = instamart ? ["instamart", "swiggy", "bundl"] : SOURCE_HINTS[order.source] ?? [];
   if (hints.some((hint) => (` ${merchant} `).includes(` ${hint} `))) return true;
 
+  // The very same name. Short ones (IGP, PVR, H&M) leave no brand tokens below.
+  const whole = squash(order.merchant_name);
+  if (whole.length >= 2 && !AFFINITY_STOPWORDS.has(whole) && whole === squash(txn.merchant)) return true;
+
   const merchantTokens = new Set(brandTokens(merchant));
   const orderTokens = brandTokens(order.merchant_name);
   const aliases = BILLING_ALIASES[orderTokens.join(" ")] ?? [];
@@ -214,8 +229,12 @@ export function hasOrderTxnAffinity(order: OrderLite, txn: TxnLite): boolean {
   return orderTokens.length > 0 && orderTokens.every((t) => merchantTokens.has(t));
 }
 
-/** One typo or a spacing difference in a sufficiently distinctive brand. */
+/** One typo or a spacing difference in a sufficiently distinctive brand, or the
+ *  same name cut short: banks print "Nukkad" for "Nukkad Tales", and gateways
+ *  join "Bathandbodyworks". Only a shared beginning counts, never a substring. */
 export function hasSimilarMerchantName(order: OrderLite, txn: TxnLite): boolean {
+  const [short, long] = [squash(order.merchant_name), squash(txn.merchant)].sort((x, y) => x.length - y.length);
+  if (short.length >= 6 && !AFFINITY_STOPWORDS.has(short) && long.startsWith(short)) return true;
   const a = brandTokens(order.merchant_name).join("");
   const b = brandTokens(txn.merchant).join("");
   if (Math.min(a.length, b.length) < 7 || Math.abs(a.length - b.length) > 1) return false;
@@ -227,6 +246,25 @@ export function hasSimilarMerchantName(order: OrderLite, txn: TxnLite): boolean 
     if (b.length >= a.length) j++;
   }
   return edits + (a.length - i) + (b.length - j) <= 1;
+}
+
+const NEAR_MS = 30 * 60_000, FAR_MS = 12 * 3_600_000;
+
+/** A row added from a statement knows its day, not its time. */
+const hasClockTime = (t: TxnLite) => !t.gmail_message_id?.startsWith("stmt:");
+
+/**
+ * Is `near` minutes from `at` while every one of `others` is at least half a day
+ * further off? Then the clock has settled which of several equal amounts it is:
+ * a ₹500 order at 10:02 is not last Tuesday's ₹500 charge.
+ */
+export function clockSettles(at: string, near: string, others: readonly string[]): boolean {
+  const start = instantMillis(at), hit = instantMillis(near);
+  if (start == null || hit == null || Math.abs(hit - start) > NEAR_MS) return false;
+  return others.every(other => {
+    const ms = instantMillis(other);
+    return ms != null && Math.abs(ms - start) >= FAR_MS;
+  });
 }
 
 /**
@@ -249,20 +287,27 @@ export function matchOrderToTxn(
   const sameAmount = txns.filter((t) => isOrderTxnPairCompatible(order, t));
   const available = sameAmount.filter((t) => !usedTxnIds.has(t.id));
   const affine = available.filter((t) => hasOrderTxnAffinity(order, t));
+  const settled = (t: TxnLite) => sameAmount.length === 1 || (sameAmount.every(hasClockTime)
+    && clockSettles(order.order_at, t.txn_at, sameAmount.filter(x => x.id !== t.id).map(x => x.txn_at)));
 
   if (affine.length > 0) {
     const nearest = affine.reduce((best, t) =>
       daysApart(order.order_at, t.txn_at) < daysApart(order.order_at, best.txn_at) ? t : best
     );
-    if (sameAmount.length > 1) return { txnId: nearest.id, confidence: "low" };
+    if (!settled(nearest)) return { txnId: nearest.id, confidence: "low" };
     const gap = daysApart(order.order_at, nearest.txn_at);
     return { txnId: nearest.id, confidence: gap <= 2 ? "high" : "medium" };
   }
 
   // An unknown merchant plus a unique, timely amount is a useful proposal.
   // Only a close spelling match for a distinctive brand can skip review.
-  if (sameAmount.length !== 1 || available.length !== 1) return null;
-  const [candidate] = available;
+  if (!available.length) return null;
+  const candidate = available.reduce((best, t) =>
+    daysApart(order.order_at, t.txn_at) < daysApart(order.order_at, best.txn_at) ? t : best);
+  if (!settled(candidate)) return null;
+  // Swiggy or Amazon always bill under a name we know, so for them a charge that
+  // says something else needs to be the only one of its amount.
+  if (sameAmount.length > 1 && SOURCE_HINTS[order.source]) return null;
   const gap = daysApart(order.order_at, candidate.txn_at);
   if (gap <= 2 / 24 && hasSimilarMerchantName(order, candidate)) {
     return { txnId: candidate.id, confidence: "high" };

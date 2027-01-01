@@ -1,5 +1,5 @@
 /** One association plan for Gmail sync, imports and offline repair. No I/O. */
-import { isOrderTxnPairCompatible, matchOrderToTxn, matchSplitOrderToTxn, orderMatchRank, reviewStatusFor, type MatchConfidence, type TxnLite } from "./order-match";
+import { clockSettles, hasOrderTxnAffinity, isOrderTxnPairCompatible, matchOrderToTxn, matchSplitOrderToTxn, orderMatchRank, reviewStatusFor, type MatchConfidence, type TxnLite } from "./order-match";
 import { planDedup } from "./order-dedup";
 import { compatibleVoucherKeys, isInferredFifoEligible, normalizeBrand, reconcileWithInferred, type Draw, type VoucherPaidOrder, type VoucherPurchase } from "./voucher-bridge";
 import { chargeIssuer, matchIshopBookings, matchVoucherBatchToCharge, voucherIssuer } from "./voucher-match";
@@ -26,7 +26,7 @@ export type WorkflowVoucher = {
 export const WORKFLOW_ORDER_COLUMNS = "id,source,kind,gmail_message_id,merchant_name,order_ref,total_amount,card_paid_amount,voucher_paid_amount,voucher_brand_key,payment_evidence,order_at,items,txn_id,review_status,match_confidence,duplicate_of,voucher_draws";
 export const WORKFLOW_VOUCHER_COLUMNS = "id,gmail_message_id,code,brand_key,face_value,purchased_at,txn_id,match_confidence,raw_subject,funding_source";
 export const WORKFLOW_TXN_COLUMNS = "id,amount_inr,txn_at,merchant,txn_type,gmail_message_id";
-const MARKETPLACE = new Set(["swiggy", "zomato", "bigbasket", "amazon", "blinkit"]);
+const MARKETPLACE = new Set(["swiggy", "zomato", "bigbasket", "amazon", "blinkit", "district", "eazydiner", "bookmyshow"]);
 export const orderBrandKey = (o: { source: string; merchant_name: string | null }) =>
   normalizeBrand(MARKETPLACE.has(o.source) ? o.source : o.merchant_name ?? o.source);
 const rank = (o: WorkflowOrder) => orderMatchRank({ source: o.source, itemsCount: o.items?.length ?? 0 });
@@ -120,7 +120,10 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
   }
   const candidates = eligible.filter(o => (!o.txn_id || o.review_status === "pending") && !(o.kind === "order" && o.voucher_paid_amount != null && o.voucher_paid_amount >= (o.total_amount ?? Infinity)))
     .sort((a, b) => rank(b) - rank(a) || a.order_at.localeCompare(b.order_at) || a.id.localeCompare(b.id));
-  for (const o of candidates) {
+  // Two rounds: what can be proven claims its charge first, so a guess for one
+  // shop can never sit on a charge that carries another shop's name.
+  for (const [round, o] of [...candidates.map(o => [1, o] as const), ...candidates.map(o => [2, o] as const)]) {
+    if (round === 2 && o.txn_id && o.review_status === "confirmed") continue;
     const available = new Set(used);
     // Pending proposals may become automatic, but never change their proposed
     // charge behind the user's back, nor release somebody else's claim.
@@ -132,9 +135,15 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
     const match = matchOrderToTxn(o, pool, available);
     if (!match || (o.txn_id && match.txnId !== o.txn_id)) continue;
     const charge = input.txns.find(t => t.id === match.txnId)!;
+    const named = hasOrderTxnAffinity(o, charge);
     const rival = eligible.some(other => other.id !== o.id && (!other.txn_id || other.txn_id === charge.id)
-      && isOrderTxnPairCompatible(other, charge));
+      && isOrderTxnPairCompatible(other, charge)
+      // Same amount, but the charge names this shop and not that one, or that
+      // order was half a day away while this one was minutes away.
+      && !(named && !hasOrderTxnAffinity(other, charge))
+      && !(!charge.gmail_message_id?.startsWith("stmt:") && clockSettles(charge.txn_at, o.order_at, [other.order_at])));
     const confidence = rival ? "low" : match.confidence;
+    if (round === 1 && confidence !== "high") continue;
     if (o.txn_id) {
       if (confidence === "high") {
         o.review_status = "confirmed"; o.match_confidence = "high"; stats.promoted++;

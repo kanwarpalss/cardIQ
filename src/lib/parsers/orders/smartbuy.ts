@@ -20,6 +20,7 @@
 // the rest), which is what matches the bank charge — NOT the full "Amount Paid".
 
 import { type ParsedOrder, type OrderItem, parseInrAmount } from "./types";
+import { parseSmartbuyFlight } from "./flights";
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
@@ -99,6 +100,8 @@ function parseHotel(text: string): ParsedOrder | null {
 
 export function parseSmartbuyOrder(subject: string, text: string, _html: string): ParsedOrder | null {
   if (!/Booking with SmartBuy/i.test(subject) && !/smartbuy\s+(Flight|Hotel)/i.test(text)) return null;
+  const current = parseSmartbuyFlight(text);
+  if (current) return current;
   if (/\bFlight\b/i.test(text.slice(0, 40)) || /Flight Booking/i.test(subject)) return parseFlight(text);
   if (/\bHotel\b/i.test(text.slice(0, 40)) || /Hotel Booking/i.test(subject)) return parseHotel(text);
   return null;

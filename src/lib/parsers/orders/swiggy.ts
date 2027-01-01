@@ -70,15 +70,19 @@ function paymentBreakdown(text: string): PaidBreakdown | undefined {
     paid.push({ method: m[1], amount: parseInrAmount(m[2]) });
   }
   if (paid.length === 0) return undefined;
-  const card = paid.filter((p) => /card/i.test(p.method) && !/gift|voucher/i.test(p.method));
+  const card = paid.filter((p) => /card|\bbank\b/i.test(p.method) && !/gift|voucher/i.test(p.method));
   const voucher = paid.filter((p) => /money|wallet|voucher|gift\s*card|balance/i.test(p.method));
   return {
     // Payment rows are mutually exclusive funding portions. Their sum is the
     // actual order value, whereas the old parser silently kept only the card
     // row and lost the voucher-funded portion of split orders.
     total: paid.reduce((sum, p) => sum + p.amount, 0),
-    card: card.reduce((sum, p) => sum + p.amount, 0),
-    voucher: voucher.reduce((sum, p) => sum + p.amount, 0),
+    // "Split Payment" names neither side. Calling that a ₹0 card payment stopped
+    // the real card charge from ever matching.
+    ...(card.length + voucher.length > 0 || !paid.some(p => /split/i.test(p.method)) ? {
+      card: card.reduce((sum, p) => sum + p.amount, 0),
+      voucher: voucher.reduce((sum, p) => sum + p.amount, 0),
+    } : {}),
     ...(voucher.length ? {
       voucherBrand: voucher[voucher.length - 1].method.trim(),
     } : {}),

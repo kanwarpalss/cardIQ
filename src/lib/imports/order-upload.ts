@@ -6,14 +6,15 @@ import { mergeBlinkitOrders, parseBlinkitOrderDetails, parseBlinkitOrders } from
 
 export type OrderUploadSource = "amazon" | "blinkit";
 
-/** Old Amazon Delivered emails are deliberately not ledger orders anymore.
- * CSV imports use this stable synthetic identity, so they remain visible. */
+/** Old Amazon Delivered emails are deliberately not ledger orders anymore: they
+ * state no amount. CSV rows and "Ordered:" emails do, so they remain visible. */
 export function isObsoleteAmazonDeliveryOrder(order: {
   source?: unknown;
   kind?: unknown;
   gmail_message_id?: unknown;
+  total_amount?: unknown;
 }): boolean {
-  return order.source === "amazon" && order.kind === "order"
+  return order.source === "amazon" && order.kind === "order" && !(Number(order.total_amount) > 0)
     && (typeof order.gmail_message_id !== "string" || !order.gmail_message_id.startsWith("amazon-csv:"));
 }
 
