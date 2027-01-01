@@ -232,8 +232,8 @@ const squash = (name: string | null | undefined) =>
 const PAYMENT_APP = /^(?:paytm|one97|(?:one)?mobikwik|(?:get)?simpl|phonepe|googlepay|amazon|cred|lazypay|freecharge|payzapp|smartbuy|airtelpayments)/;
 
 /**
- * Shops KP has matched by hand → the names their charges carry. "Three Sixty" is
- * billed as "Lifestyle36"; once he has said so, the next one needs no asking.
+ * Shops KP has matched by hand → the names their charges carry. "Oak Tray" may be
+ * billed as "Lifestyle99"; once he has said so, the next one needs no asking.
  */
 export function learnedBillingNames(confirmedByHand: ReadonlyArray<{ shop: string | null; charge: string | null }>): Map<string, string[]> {
   const names = new Map<string, string[]>();
