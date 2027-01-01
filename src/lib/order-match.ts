@@ -34,6 +34,8 @@ export type TxnLite = {
   txn_at: string;
   merchant: string | null;
   txn_type: "debit" | "credit";
+  /** Rows added from a statement start "stmt:" and carry a day, not a real time. */
+  gmail_message_id?: string | null;
 };
 
 export type OrderLite = {

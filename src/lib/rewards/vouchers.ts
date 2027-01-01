@@ -8,12 +8,14 @@ export function parseIshopVouchers(from: string, body: string): ParsedVoucher[] 
   if (!fromDomain(from, "ishoprewards.com") || !/SHOPPING VOUCHER\(S\) PURCHASED/i.test(body)) return [];
   const start = /E-Voucher T&Cs\s*/i.exec(body);
   const t = start ? body.slice(start.index + start[0].length) : body;
-  const heads = [...t.matchAll(/([A-Za-z][A-Za-z &+.'-]{0,65}?)\s+E-Voucher\s+INR\s+([\d,]+(?:\.\d{1,2})?)/gi)];
+  // iShop misspells its own heading on some brands ("Blinkit E-Vouicher"), and
+  // sells Amazon Pay as an "eGift Card". Missing either lost the whole email.
+  const heads = [...t.matchAll(/([A-Za-z][A-Za-z &+.'-]{0,65}?)\s+(?:E-Voui?cher|e-?Gift\s+Card)\s+INR\s+([\d,]+(?:\.\d{1,2})?)/gi)];
   const out: ParsedVoucher[] = [];
   for (let h = 0; h < heads.length; h++) {
     const head = heads[h];
     const region = t.slice(head.index! + head[0].length, heads[h + 1]?.index);
-    const codes = [...region.matchAll(/Voucher Code\s*:\s*([A-Z0-9-]{6,})/gi)];
+    const codes = [...region.matchAll(/(?:Voucher|Gift\s+Card) Code\s*:\s*([A-Z0-9-]{6,})/gi)];
     for (let i = 0; i < codes.length; i++) {
       const code = codes[i];
       const row = region.slice(code.index! + code[0].length, codes[i + 1]?.index);
