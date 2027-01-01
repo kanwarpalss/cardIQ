@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StatementLine } from "./parse";
-import { alertSpans, amountAgreement, bankFeeRows, emiNamesPurchase, familiarMerchant, followCovered, isBankFeeRow, matchLines, merchantsAgree, numberInUse, planRemovals, releasedHolds, secondPass, statementLineKey, statementMerchant, statementsWaiting, type DbTxn, type RemovalCandidate, type StmtLineRef } from "./reconcile";
+import { alertSpans, amountAgreement, bankFeeRows, emiNamesPurchase, familiarMerchant, followCovered, isBankFeeRow, matchLines, merchantsAgree, numberInUse, planRemovals, releasedHolds, secondPass, statementLineKey, statementMerchant, type DbTxn, type RemovalCandidate, type StmtLineRef } from "./reconcile";
 
 const line = (over: Partial<StmtLineRef> & { key: string }): StmtLineRef => ({
   date: "2026-10-04",
@@ -279,24 +279,6 @@ describe("bank fees become one row a month", () => {
     expect(bankFeeRows("m2", [fee({})])[0].key).not.toBe(key);
     expect(isBankFeeRow(key)).toBe(true);
     expect(isBankFeeRow(statementLineKey("m1", fee({}), 1))).toBe(false);
-  });
-});
-
-describe("a new statement waiting to be added", () => {
-  const now = new Date("2027-01-25T06:00:00Z");
-  const rows = [{ card_last4: "7301", gmail_message_id: "stmt:dec:fees:7301:2026-12" }, { card_last4: "7301", gmail_message_id: "stmt:nov:ab12" }];
-  const mail = (id: string, over = {}) => ({ id, ending: "01", receivedAt: "2027-01-19T06:00:00Z", ...over });
-  const ids = (mails: ReturnType<typeof mail>[], held = rows) => statementsWaiting(mails, held, now).map((m) => m.id);
-
-  it("names only the one not added yet", () => {
-    expect(ids([mail("jan"), mail("dec", { receivedAt: "2026-12-19T06:00:00Z" }), mail("nov", { receivedAt: "2026-12-01T06:00:00Z" })])).toEqual(["jan"]);
-  });
-  it("goes quiet once any of its lines are in", () => {
-    expect(ids([mail("jan")], [...rows, { card_last4: "7301", gmail_message_id: "stmt:jan:cd34" }])).toEqual([]);
-  });
-  it("leaves alone cards nobody tracks, old statements and undated mail", () => {
-    expect(ids([mail("a", { ending: "77" }), mail("b", { receivedAt: "2026-11-19T06:00:00Z" }), mail("c", { receivedAt: null })])).toEqual([]);
-    expect(ids([mail("jan")], [{ card_last4: "7301", gmail_message_id: "stmt:nov:ab12" }])).toEqual([]);
   });
 });
 

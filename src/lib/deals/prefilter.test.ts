@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { screen, matchBank, bankOfIssuer, dealSearchQuery } from "./prefilter";
 import { CARD_REGISTRY } from "@/lib/cards/registry";
+import { TRANSFER_SPECS } from "@/lib/transfer-partners/cards";
 
 // Real subject lines and senders from KP's inbox and the four blog feeds,
 // Jul–Nov 2026. Each one is labelled by what it actually was.
@@ -77,8 +78,9 @@ describe("screen — the free first pass", () => {
 });
 
 describe("matchBank / bankOfIssuer", () => {
-  it("maps every registry issuer to a bank key", () => {
-    for (const spec of Object.values(CARD_REGISTRY)) expect(bankOfIssuer(spec.issuer), spec.issuer).not.toBeNull();
+  it("maps the issuer of every card whose points can move to a bank key", () => {
+    // Cards kept only for their charges have no points a deal could be about.
+    for (const [key, spec] of Object.entries(CARD_REGISTRY)) if (!TRANSFER_SPECS[key]?.charges_only) expect(bankOfIssuer(spec.issuer), spec.issuer).not.toBeNull();
   });
 
   it("knows the banks' portal names", () => {

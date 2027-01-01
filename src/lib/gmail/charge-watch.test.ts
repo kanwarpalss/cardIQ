@@ -57,6 +57,15 @@ describe("what reaches KP", () => {
     expect(r.items[0].text).toContain("card 7402 never became a charge");
     expect(r).toMatchObject({ ok: true, last_good: now.toISOString() });
   });
+  it("puts every waiting statement in one line, and asks again when a new month's arrives", () => {
+    const waiting = [candidate({ key: "statement:a", kind: "statement_ready", subject: "HDFC ••02", date: "2026-11-16" }), candidate({ key: "statement:b", kind: "statement_ready", subject: "AU CheQ", date: "2026-12-04" })];
+    const r = buildReport(result(waiting), null, now);
+    expect(r.items).toHaveLength(1);
+    expect(r.items[0].key).toBe("statements:2026-12");
+    expect(r.items[0].text).toContain("2 card statements haven't been checked against cardIQ: HDFC ••02 (16 Nov), AU CheQ (4 Dec).");
+    expect(buildReport(result([waiting[0]]), null, now).items[0]).toMatchObject({ key: "statements:2026-11", text: expect.stringContaining("1 card statement hasn't") });
+    expect(buildReport(result([]), null, now).items).toEqual([]);
+  });
   it("keeps every other kind whatever its date", () => {
     const kinds = ["unlisted_sender", "quiet_card", "no_card"] as const;
     const r = buildReport(result(kinds.map((kind) => candidate({ kind, key: kind, date: "2025-01-01" }))), null, now);

@@ -22,9 +22,8 @@ import {
 } from "../parsers/format-watch";
 import { archivedWatchSource, MAILBOX_WINDOW_DAYS, runMailboxWatch } from "./mailbox-watch";
 import { pickMailSource } from "./mail-source";
-import { axisStatement } from "../statements/email-dates";
-import { statementsWaiting } from "../statements/reconcile";
-import { statementMails } from "../statements/statement-mail";
+import { loadStatementChecks, waitingStatements } from "../statements/checks";
+import { cardStatementMails } from "../statements/statement-mail";
 
 const PAGE = 1000;
 const DAY_MS = 86400 * 1000;
@@ -34,7 +33,7 @@ const DAY_MS = 86400 * 1000;
  *   unlisted_sender mentions a card, from a sender the sync never searches
  *   quiet_card      a regularly used card has stopped showing charges
  *   no_card         a stored transaction has no card number, so no tab shows it
- *   statement_ready a new Axis statement's fees and refunds aren't added yet
+ *   statement_ready a card statement nobody has checked yet
  *   check_failed    part of this check couldn't run, so silence proves nothing
  */
 export type WatchKind = "unparsed" | "unlisted_sender" | "quiet_card" | "no_card" | "statement_ready" | "check_failed";
@@ -70,6 +69,18 @@ export function windowFor(lastGoodRun: string | null | undefined, now: number): 
   const t = lastGoodRun ? Date.parse(lastGoodRun) : NaN;
   if (!Number.isFinite(t) || t > now) return MAILBOX_WINDOW_DAYS;
   return Math.max(MAILBOX_WINDOW_DAYS, Math.ceil((now - t) / DAY_MS) + 7);
+}
+
+/** Ids of every row that came from a statement since the cycle before last. */
+export async function statementRowIds(sb: SupabaseClient, uid: string): Promise<string[]> {
+  const ids: string[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await sb.from("transactions").select("gmail_message_id")
+      .eq("user_id", uid).like("gmail_message_id", "stmt:%").order("gmail_message_id").range(from, from + PAGE - 1);
+    if (error) throw new Error(error.message);
+    ids.push(...(data ?? []).map((r) => r.gmail_message_id as string));
+    if (!data || data.length < PAGE) return ids;
+  }
 }
 
 export async function runChargeWatch(sb: SupabaseClient, windowDays = MAILBOX_WINDOW_DAYS): Promise<WatchResult> {
@@ -160,23 +171,20 @@ export async function runChargeWatch(sb: SupabaseClient, windowDays = MAILBOX_WI
     checkFailed("mailbox", (e as Error).message);
   }
 
-  // ── Axis statements whose fees and refunds aren't in yet ──────────────────
-  // Axis sends no alert for either, so only its locked monthly PDF has them.
+  // ── Statements nobody has checked ─────────────────────────────────────────
+  // No bank emails about its fees, and few about refunds: only the locked PDF has them.
   try {
-    const { data, error } = await sb.from("transactions").select("card_last4, gmail_message_id")
-      .eq("user_id", uid).like("gmail_message_id", "stmt:%").gte("txn_at", new Date(Date.now() - 180 * DAY_MS).toISOString());
-    if (error) throw new Error(error.message);
-    if (data?.length && settings.gmail_user && settings.gmail_app_password_encrypted) {
-      const mails = (await statementMails(settings.gmail_user, decrypt(settings.gmail_app_password_encrypted))).flatMap((m) => {
-        const named = axisStatement(m);
-        return named && m.id ? [{ id: m.id, receivedAt: m.sentAt, from: m.from, ...named }] : [];
-      });
-      for (const m of statementsWaiting(mails, data, new Date())) {
-        candidates.push({ key: `statement:${m.id}`, kind: "statement_ready", date: m.receivedAt?.slice(0, 10) ?? null, sender: m.from, subject: m.month, matched_last4: m.ending, snippet: "" });
+    if (settings.gmail_user && settings.gmail_app_password_encrypted) {
+      const [rowIds, checks, mails] = await Promise.all([
+        statementRowIds(sb, uid), loadStatementChecks(sb, uid),
+        cardStatementMails(settings.gmail_user, decrypt(settings.gmail_app_password_encrypted).replace(/\s+/g, "")),
+      ]);
+      for (const m of waitingStatements(mails, checks, rowIds)) {
+        candidates.push({ key: `statement:${m.id}`, kind: "statement_ready", date: m.received_on, sender: "statements", subject: m.label, matched_last4: "", snippet: "" });
       }
     }
   } catch (e) {
-    checkFailed("Axis statements", (e as Error).message);
+    checkFailed("card statements", (e as Error).message);
   }
 
   // ── Cards that went quiet ─────────────────────────────────────────────────
@@ -239,20 +247,33 @@ export type CheckReport = {
 /** Older unparsed mail was reviewed by hand on 31 Oct and 25 Dec 2026 (marketing and declines). */
 export const REPORT_UNPARSED_DAYS = 35;
 
-const PLAIN: Record<Exclude<WatchKind, "check_failed">, (c: WatchCandidate) => string> = {
+const shortDay = (iso: string | null) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : "undated");
+
+/** All the waiting statements as one item, because one sitting clears them all. A new month asks again. */
+function statementsItem(waiting: WatchCandidate[]): { key: string; text: string }[] {
+  if (!waiting.length) return [];
+  const newest = waiting.map((c) => c.date ?? "").sort().at(-1)!.slice(0, 7);
+  const names = waiting.map((c) => `${c.subject} (${shortDay(c.date)})`).join(", ");
+  return [{
+    key: `statements:${newest}`,
+    text: `${waiting.length === 1 ? "1 card statement hasn't" : `${waiting.length} card statements haven't`} been checked against cardIQ: ${names}. Until they are, missed refunds and bank fees on them stay hidden. Run “npm run statements” in the cardIQ folder and type what it asks for.`,
+  }];
+}
+
+const PLAIN: Record<Exclude<WatchKind, "check_failed" | "statement_ready">, (c: WatchCandidate) => string> = {
   unparsed: (c) => `Bank email on ${c.date ?? "an unknown date"} about card ${c.matched_last4} never became a charge: “${c.subject.trim()}”`,
   unlisted_sender: (c) => `Card email from an address cardIQ doesn't read (${c.sender}), ${c.date ?? "undated"}: “${c.subject.trim()}”`,
   quiet_card: (c) => `${c.subject}. ${c.snippet} Is that right, or did its emails stop?`,
-  statement_ready: (c) => `Your ${c.subject} Axis statement (card ending ${c.matched_last4}) is in. To add its fees and refunds, run “npm run statements” in the cardIQ folder and type the two answers it asks for.`,
   no_card: (c) => `A saved charge has no card number, so no tab shows it: ${c.snippet} on ${c.date}`,
 };
 
 export function buildReport(result: WatchResult, prevLastGood: string | null, now: Date): CheckReport {
   const cutoff = new Date(now.getTime() - Math.max(REPORT_UNPARSED_DAYS, result.windowDays) * DAY_MS).toISOString().slice(0, 10);
   const failed = result.candidates.filter((c) => c.kind === "check_failed");
-  const items = result.candidates
-    .filter((c) => c.kind !== "check_failed" && (c.kind !== "unparsed" || c.date === null || c.date >= cutoff))
-    .map((c) => ({ key: c.key, text: PLAIN[c.kind as Exclude<WatchKind, "check_failed">](c) }));
+  const items = result.candidates.flatMap((c) =>
+    c.kind === "check_failed" || c.kind === "statement_ready" || (c.kind === "unparsed" && c.date !== null && c.date < cutoff)
+      ? [] : [{ key: c.key, text: PLAIN[c.kind](c) }]);
+  items.push(...statementsItem(result.candidates.filter((c) => c.kind === "statement_ready")));
   const ok = failed.length === 0;
   const ran_at = now.toISOString();
   return {

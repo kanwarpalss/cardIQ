@@ -82,5 +82,21 @@ module.exports = {
       cron_restart: "30 7 * * *",
       env: { NODE_ENV: "production" },
     },
+    // Daily money controls (scripts/controls-check.ts): unpaid and late bills,
+    // missing refunds, double and test charges, points that moved without a
+    // reason, statement surprises. Runs at 07:45, writes its report, exits.
+    {
+      name: "cardiq-controls",
+      cwd: __dirname,
+      script: "scripts/controls-check.ts",
+      args: "--write",
+      interpreter: "/opt/homebrew/bin/node",
+      interpreter_args: "--import tsx",
+      exec_mode: "fork",
+      instances: 1,
+      autorestart: false,
+      cron_restart: "45 7 * * *",
+      env: { NODE_ENV: "production" },
+    },
   ],
 };

@@ -31,13 +31,6 @@ const SENDERS = {
   hsbcNotice: ["campaign@mail.hsbc.co.in", "campaign@mail.hsbc.bank.in"],
 };
 
-/** An Axis statement email's card ending ("01") and month ("December 2026"), or null. */
-export function axisStatement(mail: StatementMail): { ending: string; month: string } | null {
-  if (!SENDERS.axis.some((s) => mail.from.toLowerCase().includes(s))) return null;
-  const m = /ending XX(\d{2})\s*-\s*([A-Z][a-z]+ \d{4})/.exec(mail.subject);
-  return m ? { ending: m[1], month: m[2] } : null;
-}
-
 /** Gmail search for every email read here. Two years; older cycles repeat the oldest day found. */
 export const STATEMENT_MAIL_QUERY =
   `newer_than:2y subject:statement {${Object.values(SENDERS).flat().map((s) => `from:${s}`).join(" ")}}`;

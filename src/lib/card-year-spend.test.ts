@@ -1,8 +1,8 @@
 import { expect, it, vi } from "vitest";
-import { cardYearSpend, parseRupees, type CardYearTxn, type SpendCard } from "./card-year-spend";
+import { cardYearSpend, parseRupees, spendAccounts, type CardYearTxn, type SpendCard } from "./card-year-spend";
 
 // Made-up endings: the real chains are locked in private-details.ts.
-vi.mock("./private-details", () => ({ reissuedCards: () => [["7705", "0724", "7206"], ["0245", "7619", "7402"]] }));
+vi.mock("./private-details", () => ({ reissuedCards: () => [["7705", "0724", "7206"], ["0245", "7619", "7402"], ["7806", "7831"]] }));
 
 const card: SpendCard = {
   id: "card", last4: "7402", product_key: "hdfc_infinia", nickname: null, anniversary_date: "2000-04-01",
@@ -24,6 +24,13 @@ it("cuts at midnight in India and puts statement dates and billed rupees ahead o
     { start: "2026-04-01", end: "2027-03-31", purchases: 42, statementEntries: 1, otherEntries: 1 },
     { start: "2025-04-01", end: "2026-03-31", purchases: 90, statementEntries: 1, otherEntries: 1 },
   ]);
+});
+
+it("counts a card whose statements print a newer number than its alerts as one account", () => {
+  const card = { id: "s", product_key: "hdfc_swiggy", nickname: null, last4: "7806", anniversary_date: null };
+  expect(spendAccounts([card])).toEqual([{ card, last4s: ["7806", "7831"] }]);
+  // The same number on another product is a different account.
+  expect(spendAccounts([{ ...card, product_key: "hdfc_infinia" }])[0].last4s).toEqual(["7806"]);
 });
 
 it("combines verified reissued card numbers once and keeps paise exact", () => {

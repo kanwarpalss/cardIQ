@@ -52,6 +52,8 @@ export type TransferSpec = {
   caveat?: string;
   /** Why a card has no partners (cashback cards). */
   none_reason?: string;
+  /** Tracked for its charges only; its rewards were never looked up, so nothing may be said about them. */
+  charges_only?: true;
   sources: Source[];
   checked_on: string;
 };
@@ -303,9 +305,15 @@ const HDFC_SWIGGY: TransferSpec = {
   checked_on: "2026-11-08",
 };
 
+// Tracked for charges and bills. Neither card's rewards have been looked up.
+const CHARGES_ONLY: TransferSpec[] = ["indusind_credit_card", "au_cheq"].map((product_key) => ({
+  product_key, partners: [], none_reason: "cardIQ tracks this card’s charges and bills, not its rewards.",
+  charges_only: true, rules: [], sources: [], checked_on: "2027-01-01",
+}));
+
 export const TRANSFER_SPECS: Record<string, TransferSpec> = Object.fromEntries(
   [AXIS_MAGNUS_BURGUNDY, HSBC_TRAVELONE, HSBC_PREMIER, HDFC_INFINIA, ICICI_EPM,
-    AMEX_PLATINUM_TRAVEL, HDFC_SWIGGY].map((s) => [s.product_key, s])
+    AMEX_PLATINUM_TRAVEL, HDFC_SWIGGY, ...CHARGES_ONLY].map((s) => [s.product_key, s])
 );
 
 export function transferSpecFor(productKey: string, now: Date = new Date()): TransferSpec | undefined {

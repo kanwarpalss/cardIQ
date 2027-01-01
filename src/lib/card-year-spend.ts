@@ -1,5 +1,6 @@
 import { validDay, istDay } from "./rewards/dates";
 import { reissuedCards } from "./private-details";
+import { billedPaise as billedOf } from "./billed-amount";
 import { parseRupees } from "./format";
 export { parseRupees } from "./format";
 
@@ -75,7 +76,7 @@ export function spendAccounts(cards: SpendCard[]) {
   return cards.flatMap(card => {
     if (claimed.has(card.last4)) return [];
     const chain = reissuedCards().find((last4s, index) =>
-      (index === 1 ? card.product_key === "hdfc_infinia" : /^citi(?:_|$)/i.test(card.product_key)) &&
+      (index === 0 ? /^citi(?:_|$)/i.test(card.product_key) : card.product_key === ["hdfc_infinia", "hdfc_swiggy"][index - 1]) &&
       last4s.some(last4 => last4 === card.last4));
     // A registered number belonging to a different product takes precedence.
     const last4s = (chain ? [...chain] : [card.last4]).filter(last4 =>
@@ -101,11 +102,10 @@ export function spendEntries(transactions: CardYearTxn[], now: Date): SpendEntry
   const today = istDay(now);
   return transactions.flatMap(txn => {
     const time = Date.parse(txn.txn_at);
-    const billedDay = txn.statement_txn_on && validDay(txn.statement_txn_on) ? txn.statement_txn_on : null;
-    const billedPaise = billedDay ? parseRupees(txn.statement_amount_inr) : null;
+    const billedPaise = billedOf(txn);
     const statement = Boolean(billedPaise) || txn.gmail_message_id.startsWith("stmt:");
     if (!Number.isFinite(time) || (!statement && time > now.getTime())) return [];
-    const day = billedDay && billedPaise ? billedDay : new Date(time + INDIA_OFFSET).toISOString().slice(0, 10);
+    const day = billedPaise ? txn.statement_txn_on! : new Date(time + INDIA_OFFSET).toISOString().slice(0, 10);
     if (day > today) return [];
     return [{ day, paise: billedPaise || parseRupees(txn.amount_inr) || null, refund: txn.txn_type !== "debit", statement }];
   });

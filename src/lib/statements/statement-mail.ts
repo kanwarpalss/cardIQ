@@ -1,5 +1,7 @@
 import { ImapSource } from "../gmail/mail-source";
+import { CHECKED_SINCE } from "./checks";
 import { STATEMENT_MAIL_QUERY, type StatementMail } from "./email-dates";
+import { statementQuery } from "./families";
 
 // Statements arrive once a month, so one look at the mailbox lasts six hours.
 // A close that falls inside that gap is still right: the expected day fills in.
@@ -8,12 +10,12 @@ const LIMIT_MS = 45_000;
 const kept = new Map<string, { at: number; mails: StatementMail[] }>();
 const running = new Map<string, Promise<StatementMail[]>>();
 
-async function read(user: string, pass: string): Promise<StatementMail[]> {
+async function read(user: string, pass: string, query = STATEMENT_MAIL_QUERY): Promise<StatementMail[]> {
   const source = new ImapSource(user, pass);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const headers = await Promise.race([
-      source.searchHeaders(STATEMENT_MAIL_QUERY, { files: true }),
+      source.searchHeaders(query, { files: true }),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error("Gmail took too long to answer.")), LIMIT_MS);
       }),
@@ -25,6 +27,9 @@ async function read(user: string, pass: string): Promise<StatementMail[]> {
     void source.close().catch((e) => console.warn("[statement dates] close:", e instanceof Error ? e.message : e));
   }
 }
+
+/** Every bank's statement emails since checking began, read fresh. Throws if Gmail fails. */
+export const cardStatementMails = (user: string, pass: string) => read(user, pass, statementQuery(CHECKED_SINCE));
 
 /** Statement emails' senders, subjects, times and file names. Falls back to the last good look if Gmail fails. */
 export async function statementMails(user: string, pass: string, now = Date.now()): Promise<StatementMail[]> {
