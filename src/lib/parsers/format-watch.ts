@@ -73,6 +73,7 @@ const AUTOPAY_LIFECYCLE_RE = /auto\s*pay.*(activated|reminder)/i; // mandate set
 const MARKETING_SENDER_LOCAL_PART_RE = /^informations?$/i;  // local part excludes the @ delimiter
 const APPLE_PAY_READY_RE = /\bis ready for Apple Pay$/i;    // card added to a phone, no money moved (2026-11)
 const TRANSACTION_LIMITS_RE = /^transaction\s+limits\b/i;   // HSBC limit-change notice, no money moved
+const BILL_PAID_RE = /^payment confirmation on your IndusInd Bank credit card$/i; // KP paid the bill; controls/mail.ts reads it (2027-01)
 
 function isBenignNotification(sender: string, subject: string, combined: string): boolean {
   if (RE_THREAD_RE.test(subject)) return true;
@@ -80,6 +81,7 @@ function isBenignNotification(sender: string, subject: string, combined: string)
   if (AUTOPAY_LIFECYCLE_RE.test(subject)) return true;
   if (TRANSACTION_LIMITS_RE.test(subject)) return true;
   if (APPLE_PAY_READY_RE.test(subject.trim())) return true;
+  if (BILL_PAID_RE.test(subject.trim())) return true;
   const localPart = sender.match(/<?([^<>@\s]+)@/)?.[1] ?? "";
   if (MARKETING_SENDER_LOCAL_PART_RE.test(localPart)) return true;
   if (NON_TRANSACTION_NOTIFICATION_RE.test(combined)) return true;
