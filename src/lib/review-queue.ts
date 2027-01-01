@@ -10,6 +10,8 @@ export type ReviewQueueOrder = {
   id: string;
   source?: OrderSource;
   merchant_name?: string | null;
+  review_status?: string | null;
+  match_confidence?: string | null;
   txn_id: string | null;
   kind: "order" | "refund";
   total_amount: number | null;
@@ -45,7 +47,10 @@ export function ordersWithValidReviewCharge<T extends ReviewQueueOrder>(
   const compatible = orders.filter((order) => {
     if (!order.txn_id) return false;
     const txn = txnById.get(order.txn_id);
-    return txn?.user_id === userId && isOrderTxnPairCompatible(order, txn);
+    // Medium and low confidence links only become confirmed through approval.
+    const previouslyApproved = order.review_status === "confirmed"
+      && (order.match_confidence === "medium" || order.match_confidence === "low");
+    return txn?.user_id === userId && isOrderTxnPairCompatible(order, txn, { previouslyApproved });
   });
   const claims = new Map<string, number>();
   for (const order of compatible) {

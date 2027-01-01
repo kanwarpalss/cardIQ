@@ -108,6 +108,8 @@ export async function GET() {
     txn_id: o.txn_id as string | null,
     source: o.source as ReviewQueueOrder["source"],
     merchant_name: o.merchant_name as string | null,
+    review_status: o.review_status as string | null,
+    match_confidence: o.match_confidence as string | null,
     kind: o.kind as ReviewQueueOrder["kind"],
     total_amount: o.total_amount == null ? null : Number(o.total_amount),
     card_paid_amount: o.card_paid_amount == null ? null : Number(o.card_paid_amount),
