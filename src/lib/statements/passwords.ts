@@ -60,7 +60,7 @@ export function passwordCandidates(family: string, { name4, dob, last4s, last6s 
 
   const byFamily: Record<string, string[]> = {
     citi: [upper + ddmmm],
-    hdfc: nameLast4,
+    hdfc: [...nameLast4, upper + ddmm],
     axis: [upper + ddmm, ...nameLast4],
     icici: [lower + ddmm],
     indusind: [lower + ddmm],

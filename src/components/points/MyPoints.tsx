@@ -10,7 +10,7 @@ import { fmtDate, fmtNum } from "@/lib/format";
 import type { LoyaltyRow, RewardBalanceRow } from "@/lib/perks";
 import {
   accountGroups, accountSource, cardSource, cashbackNote, emailCheckText, type emailState, expiryText, formOf, KIND_LABEL, needsYou, shortDay,
-  type Account, type AccountForm, type Need,
+  type Account, type AccountForm, type LockedStatement, type Need,
 } from "@/lib/points/accounts";
 import { progGroup, progName } from "@/lib/points/labels";
 import { cardFullName, cashbackCards, familyNames, nextExpiry, type PlanWallet, type PointsCard } from "@/lib/points/wallet";
@@ -22,8 +22,8 @@ import { PROGRAM_GROUPS, type ProgramKey } from "@/lib/transfer-partners/program
 import Certificates from "./Certificates";
 import { removeAccount, removeCardBalance, saveAccount, saveCardBalance, type BalanceForm } from "./saves";
 import { CardArt, Chevron, Mark, Warn } from "./ui";
+import Unlock from "./Unlock";
 
-export type LockedStatement = { card_id: string; closed_on: string };
 export type EmailState = ReturnType<typeof emailState> | null;
 
 export type MyPointsProps = {
@@ -72,7 +72,7 @@ export default function MyPoints(props: MyPointsProps) {
       <p className="soft">Add an airline or hotel account here. Card points appear once you add a card.</p>
       <button type="button" className="btn q" onClick={() => onNavigate("Cards")}>Go to Cards</button>
     </div>}
-    <p className="note">A balance you type stays until a newer email or statement replaces it. Dates marked “about” are worked out from the programme’s rule and your emails. Tap a programme for its full rules.{cashback && ` ${cashback}`}</p>
+    <p className="note">A balance you type stays until a newer email or statement replaces it. Dates marked “about” are worked out from the programme’s rule and your emails.{cards.some((c) => c.about) && " A balance marked “about” is your last typed one plus what statements say you earned, so type it again after you redeem."} Tap a programme for its full rules.{cashback && ` ${cashback}`}</p>
 
     <Certificates data={data} now={now} open={certificate} onOpen={setCertificate} onSaved={onSaved} onWallet={() => onNavigate("Vouchers")} />
     <Lounges data={data} />
@@ -119,54 +119,21 @@ function NeedRow({ need, onEdit, onCertificate, onSaved }: {
   const [unlocking, setUnlocking] = useState(false);
   return (
     <div className="row">
-      <span><b>{need.who}</b> <span className="soft">{need.text}</span></span>
+      <span><b>{need.who}</b> <span className="soft">{need.text}{need.action === "unlock" && !unlocking && ` ${need.locked}`}</span></span>
       {need.action === "account" ? <button type="button" className="link" onClick={() => onEdit(need.target)}>Update expiry</button>
         : need.action === "voucher" ? <button type="button" className="link" onClick={() => onCertificate(need.target)}>Open it</button>
+        : need.action === "balance" ? <button type="button" className="link" onClick={() => onEdit(need.target)}>Type balance</button>
         : unlocking ? <Unlock card={need.card} onSaved={onSaved} onCancel={() => setUnlocking(false)} />
         : <button type="button" className="link" onClick={() => setUnlocking(true)}>Unlock and update</button>}
     </div>
   );
 }
 
-function Unlock({ card, onSaved, onCancel }: { card: PointsCard; onSaved: MyPointsProps["onSaved"]; onCancel: () => void }) {
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/rewards/statement-balance", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ card_id: card.id, password }),
-      });
-      const body = await res.json().catch(() => null) as { error?: string; balance?: number; as_of?: string } | null;
-      if (!res.ok || body?.balance == null || !body.as_of) { setError(body?.error ?? "Opening the statement took too long. Please try again."); return; }
-      setPassword("");
-      await onSaved(`${cardFullName(card)}: ${fmtNum(body.balance)} ${card.unit} on ${fmtDate(body.as_of)}.`);
-    } catch {
-      setError("Couldn’t reach cardIQ. Check your connection and try again.");
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <form className="unlock-form" onSubmit={submit}>
-      <div className="unlock">
-        <input type="password" autoComplete="off" autoFocus aria-label={`Password for the ${cardFullName(card)} statement`} placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        <button className="btn s" disabled={busy || !password}>{busy ? "Opening…" : "Unlock"}</button>
-        <button type="button" className="link" onClick={onCancel}>Cancel</button>
-      </div>
-      <p className={`sm ${error ? "alert" : "soft"}`} role={error ? "alert" : undefined}>{error ?? "Used once to read the balance, never saved."}</p>
-    </form>
-  );
-}
-
 // ── Rows ────────────────────────────────────────────────────────────────────
 
 /** The parts every row shares: a balance to tap, or a box to fill when none is saved. */
-function Row({ mark, name, small, card = false, balance, source, updated, expires, noExpiry, rule, open, onOpen, onName, onQuickSave, children }: {
-  mark: React.ReactNode; name: string; small?: string; card?: boolean; balance: number | null; source: string;
+function Row({ mark, name, small, card = false, balance, about = false, source, updated, expires, noExpiry, rule, open, onOpen, onName, onQuickSave, children }: {
+  mark: React.ReactNode; name: string; small?: string; card?: boolean; balance: number | null; about?: boolean; source: string;
   updated: string | null; expires: ReturnType<typeof expiryText> | null; noExpiry?: string; rule?: string; open: boolean; onOpen: (open: boolean) => void;
   onName?: () => void; onQuickSave: (balance: string) => Promise<string | null>; children: React.ReactNode;
 }) {
@@ -178,7 +145,7 @@ function Row({ mark, name, small, card = false, balance, source, updated, expire
   return <>
     <div className={`row acct ${card ? "cd" : ""}`}>
       <span className="nm">{mark}{onName ? <button type="button" className="who" onClick={onName}>{label}</button> : <span>{label}</span>}</span>
-      <span className="bl">{balance != null ? <button type="button" className="bal max-sm:min-h-11 max-sm:min-w-[44px]" aria-expanded={open} aria-controls={id} aria-label={`${name}: ${fmtNum(balance)}, change`} onClick={() => onOpen(!open)}>{fmtNum(balance)}</button>
+      <span className="bl">{balance != null ? <button type="button" className="bal max-sm:min-h-11 max-sm:min-w-[44px]" aria-expanded={open} aria-controls={id} aria-label={`${name}: ${about ? "about " : ""}${fmtNum(balance)}, change`} onClick={() => onOpen(!open)}>{about && <span className="abt">About </span>}{fmtNum(balance)}</button>
         : open ? <span className="soft">Not added</span> : (
           <form className="edit" onSubmit={async (e) => {
             e.preventDefault();
@@ -280,7 +247,7 @@ function CardRow({ card, history, now, editing, onEditing, onSaved }: MyPointsPr
   };
   const blank: BalanceForm = { balance: "", as_of: istDay(now), expires_on: card.expires_on ?? "", notes: "" };
   return (
-    <Row card mark={<CardArt productKey={card.product_key} />} name={name} balance={card.balance} source={cardSource(card)}
+    <Row card mark={<CardArt productKey={card.product_key} />} name={name} balance={card.balance} about={card.about} source={cardSource(card)}
       updated={card.as_of ? shortDay(card.as_of, now) : null} expires={expiry} open={editing === target} onOpen={(open) => onEditing(open ? target : null)}
       onQuickSave={(typed) => save({ ...blank, balance: typed })}>
       <EditCard card={card} blank={{ ...blank, balance: card.balance == null ? "" : fmtNum(card.balance) }} history={history} onSave={save} onDelete={async (id) => {

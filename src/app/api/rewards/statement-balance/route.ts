@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { newerThanSaved, newestStatement, POINTS_PROGRAM, readStatementPoints, statementHasPoints } from "@/lib/balances/statement-unlock";
+import { pointsLines, type PickFigure, type PointsLine } from "@/lib/balances/points-lines";
+import { isStatementFile, POINTS_PROGRAM, readStatementPoints, statementGives, statementsOf, waitingStatements } from "@/lib/balances/statement-unlock";
 import { mailboxOf, withMailbox } from "@/lib/gmail/mailbox";
 import type { StatementCard } from "@/lib/statements/email-dates";
 import { STATEMENT_MAIL_QUERY } from "@/lib/statements/email-dates";
@@ -34,9 +35,10 @@ export async function GET() {
     const box = await mailboxOf(sb, user.id);
     if (!box) return respond({ statements: [] });
     const [{ cards, newest }, mails] = await Promise.all([cardsAndBalances(sb, user.id), statementMails(box.user, box.pass)]);
-    const statements = cards.filter((c) => statementHasPoints(c.product_key)).flatMap((c) => {
-      const s = newestStatement(cards, mails, c.id);
-      return s && newerThanSaved(s.closed_on, newest.get(c.id)?.as_of ?? null) ? [{ card_id: c.id, closed_on: s.closed_on }] : [];
+    const now = new Date();
+    const statements = cards.filter((c) => statementGives(c.product_key)).flatMap((c) => {
+      const waiting = waitingStatements(cards, mails, c, newest.get(c.id)?.as_of ?? null, now);
+      return waiting.length ? [{ card_id: c.id, closed_on: waiting.at(-1)!.closed_on, ...(waiting.length > 1 ? { count: waiting.length } : {}) }] : [];
     });
     return respond({ statements });
   } catch (e) {
@@ -45,8 +47,15 @@ export async function GET() {
   }
 }
 
+/** How far back to search: past the saved balance, or the full two years without one. */
+function searchDays(savedAsOf: string | null, now: Date): number {
+  const age = savedAsOf ? Math.ceil((now.getTime() - Date.parse(savedAsOf)) / 86400000) + 40 : 730;
+  return Math.min(730, Math.max(100, age));
+}
+
 /** Opens the newest statement with the password just typed and saves its points
- *  balance. The password is used here and nowhere else: never logged or stored. */
+ *  balance, or answers with its points lines when the person has to pick. The
+ *  password is used here and nowhere else: never logged, stored or answered back. */
 export async function POST(req: Request) {
   const sb = await createClient();
   const { data: { user } } = await sb.auth.getUser();
@@ -58,41 +67,60 @@ export async function POST(req: Request) {
   try {
     const { cards, newest } = await cardsAndBalances(sb, user.id);
     const card = cards.find((c) => c.id === body?.card_id);
-    if (!card || !statementHasPoints(card.product_key)) return respond({ error: "This card’s statement doesn’t show a points balance." }, 400);
+    const gives = card && statementGives(card.product_key);
+    if (!card || !gives) return respond({ error: "This card’s statement doesn’t show a points balance." }, 400);
+    const saved = newest.get(card.id) ?? null;
+    if (gives === "earned" && !saved) return respond({ error: "Type this card’s balance first. Its statements only say what you earned." }, 409);
     const box = await mailboxOf(sb, user.id);
     if (!box) return respond({ error: "Connect Gmail in Cards, Settings first." }, 409);
 
-    const files = await withMailbox(box.open(), 45_000, async (source) => {
-      const headers = await source.searchHeaders(STATEMENT_MAIL_QUERY.replace("newer_than:2y", "newer_than:100d"), { files: true });
-      const found = newestStatement(cards, headers.map(({ id, from, subject, receivedAt, files }) => ({ id, from, subject, sentAt: receivedAt, files })), card.id);
-      if (!found?.mail.id) return [];
-      return Promise.all((await source.fetchMessage(found.mail.id)).attachments.map((a) => a.getBytes()));
-    });
-    if (!files.length) return respond({ error: "No statement for this card was found in your email." }, 404);
-
-    let opened = false;
-    for (const bytes of files) {
-      const pdf = await openPdf(bytes, password);
-      if (!pdf) continue;
-      opened = true;
-      const rows = asRows(await extractLines(pdf));
-      await pdf.destroy();
-      const points = readStatementPoints(card, rows);
-      if (!points) continue;
-      const saved = newest.get(card.id);
-      if (saved && saved.as_of > points.as_of) return respond({ ...saved, already: true });
-      if (saved?.as_of !== points.as_of || saved.balance !== points.balance) {
-        const { error } = await sb.from("reward_balances").insert({
-          user_id: user.id, card_id: card.id, program: POINTS_PROGRAM[card.product_key.split("_")[0]],
-          balance: points.balance, as_of: points.as_of, source: "parsed", notes: "From the statement you unlocked",
-        });
-        if (error) throw error;
+    const now = new Date();
+    const found = await withMailbox(box.open(), 45_000, async (source) => {
+      const headers = await source.searchHeaders(STATEMENT_MAIL_QUERY.replace("newer_than:2y", `newer_than:${searchDays(saved?.as_of ?? null, now)}d`), { files: true });
+      const mails = headers.map(({ id, from, subject, receivedAt, files }) => ({ id, from, subject, sentAt: receivedAt, files }));
+      const wanted = gives === "earned" ? waitingStatements(cards, mails, card, saved!.as_of, now) : statementsOf(cards, mails, card.id).slice(-1);
+      const out: { closed_on: string; files: Uint8Array[] }[] = [];
+      for (const s of wanted) {
+        const { attachments } = await source.fetchMessage(s.mail.id!);
+        out.push({ closed_on: s.closed_on, files: await Promise.all(attachments.filter((a) => isStatementFile(card.product_key, a.filename)).map((a) => a.getBytes())) });
       }
-      return respond(points);
+      return out;
+    });
+    if (!found.some((s) => s.files.length)) return respond({ error: "No new statement for this card was found in your email." }, 404);
+
+    const picks: PickFigure["statements"] = [];
+    let opened = false;
+    for (const { closed_on, files } of found) {
+      const lines: PointsLine[] = [];
+      for (const bytes of files) {
+        const pdf = await openPdf(bytes, password);
+        // Every month opens or none counts: one left out would make the total too low.
+        if (!pdf && gives === "earned") return respond({ error: "That password didn’t open the statement." }, 422);
+        if (!pdf) continue;
+        opened = true;
+        const rows = asRows(await extractLines(pdf));
+        await pdf.destroy();
+        if (gives !== "read") {
+          lines.push(...pointsLines(rows));
+          continue;
+        }
+        const points = readStatementPoints(card, rows);
+        if (!points) continue;
+        if (saved && saved.as_of > points.as_of) return respond({ ...saved, already: true });
+        if (saved?.as_of !== points.as_of || saved.balance !== points.balance) {
+          const { error } = await sb.from("reward_balances").insert({
+            user_id: user.id, card_id: card.id, program: POINTS_PROGRAM[card.product_key.split("_")[0]],
+            balance: points.balance, as_of: points.as_of, source: "parsed", notes: "From the statement you unlocked",
+          });
+          if (error) throw error;
+        }
+        return respond(points);
+      }
+      picks.push({ closed_on, lines });
     }
-    return opened
-      ? respond({ error: "The statement opened, but its points balance couldn’t be read. Type it in instead." }, 422)
-      : respond({ error: "That password didn’t open the statement." }, 422);
+    if (!opened) return respond({ error: "That password didn’t open the statement." }, 422);
+    if (gives === "read") return respond({ error: "The statement opened, but its points balance couldn’t be read. Type it in instead." }, 422);
+    return respond({ pick: gives === "earned" ? "earned" : "balance", base: gives === "earned" ? saved : null, statements: picks } satisfies PickFigure);
   } catch (e) {
     console.error("[statement balance]", e instanceof Error ? e.message : (e as { message?: string })?.message ?? "failed");
     return respond({ error: "Couldn’t read the statement. Your saved balance is unchanged." }, 503);

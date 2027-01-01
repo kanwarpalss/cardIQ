@@ -3,6 +3,7 @@
 // network. A balance nobody saved stays null here, never zero.
 
 import { programSources, type Member, type Person, type Source, type Wallet } from "@/lib/award-prices/plan";
+import { isEstimate } from "@/lib/balances/statement-unlock";
 import { CARD_REGISTRY } from "@/lib/cards/registry";
 import { latestBalanceByCard, type LoyaltyRow } from "@/lib/perks";
 import type { RedemptionsData } from "@/lib/redemptions-data";
@@ -23,6 +24,8 @@ export type PointsCard = {
   owner: string | null;
   unit: string;
   balance: number | null;
+  /** Worked out from monthly statements, not stated by the bank. */
+  about?: boolean;
   as_of: string | null;
   expires_on: string | null;
   spec: TransferSpec | undefined;
@@ -53,7 +56,7 @@ export function pointsCards(data: Pick<RedemptionsData, "cards" | "rewards">, no
     return {
       id: c.id, product_key: c.product_key, last4: c.last4, name: cardShort(c.product_key), owner: ownerOf(c.nickname),
       unit: unitOf(c.product_key), balance: balance != null && Number.isFinite(balance) && balance >= 0 ? balance : null,
-      as_of: b?.as_of ?? null, expires_on: b?.points_expire_on ?? null, spec: transferSpecFor(c.product_key, now),
+      ...(isEstimate(b?.notes) ? { about: true } : {}), as_of: b?.as_of ?? null, expires_on: b?.points_expire_on ?? null, spec: transferSpecFor(c.product_key, now),
     };
   }).filter((c) => c.balance != null || !c.spec?.none_reason);
   const twice = (c: PointsCard) => rows.filter((x) => x.product_key === c.product_key && x.owner === c.owner).length > 1;

@@ -10,8 +10,8 @@
 //                  disbursed − lapsed must equal the closing figure, or the
 //                  reading is refused.
 // ICICI prints only points earned that cycle (no balance), Swiggy is
-// cashback, and HSBC's statements haven't been unlocked — so those cards
-// have no statement balance, and the screen says so rather than guessing.
+// cashback, and nobody has seen HSBC's layout opened, so none of them is
+// read here. statement-unlock.ts says what each of those cards does instead.
 
 import { parsePoints } from "./loyalty-emails";
 

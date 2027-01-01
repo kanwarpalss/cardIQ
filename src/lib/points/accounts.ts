@@ -1,7 +1,8 @@
 // My points: how accounts are grouped, where each balance comes from, what
 // needs him, and what a typed edit saves. Pure; the screen does the saving.
 
-import { statementHasPoints } from "@/lib/balances/statement-unlock";
+import type { PickFigure } from "@/lib/balances/points-lines";
+import { estimateNote, statementGives } from "@/lib/balances/statement-unlock";
 import { daysUntil, fmtDate, fmtNum } from "@/lib/format";
 import type { LoyaltyRow } from "@/lib/perks";
 import type { ExpiringItem } from "@/lib/redemptions";
@@ -35,7 +36,11 @@ const BY_EMAIL = new Set<string>(REWARD_PROGRAM_SENDERS.map((s) => s.key));
 /** The mailbox is his, so a family member's account is always typed. */
 export const accountSource = (program: ProgramKey | null, owner?: string | null) => (program && !owner && BY_EMAIL.has(program) ? "Email" : "You type it");
 export function cardSource(card: Pick<PointsCard, "product_key" | "owner">): string {
-  if (!statementHasPoints(card.product_key)) return "You type it";
+  const gives = statementGives(card.product_key);
+  if (!gives) return "You type it";
+  // HSBC has emailed some months' statements and only a notice for others.
+  if (gives === "pick") return "Emailed statement";
+  if (gives === "earned") return "You + statements";
   return card.product_key.startsWith("axis_") && !card.owner ? "Email, statement" : "Monthly statement";
 }
 
@@ -103,22 +108,51 @@ export function accountSave(form: AccountForm, before: LoyaltyRow | null, now: D
   };
 }
 
+/** True when a month between the saved balance and the last statement has no
+ *  email, so the total would be short without saying so. A closing day can
+ *  move by a day or two. */
+export function monthMissing(answer: PickFigure): boolean {
+  if (answer.pick !== "earned" || !answer.base) return false;
+  const days = [answer.base.as_of, ...answer.statements.map((s) => s.closed_on)];
+  return days.slice(1).some((close, i) => {
+    const [y, m, d] = close.split("-").map(Number);
+    const monthBefore = Date.UTC(y, m - 2, Math.min(d, new Date(Date.UTC(y, m - 1, 0)).getUTCDate()));
+    return monthBefore - Date.parse(days[i]) > 2 * 86400000;
+  });
+}
+
+/** What to save once a figure is chosen in every opened statement. */
+export function pickedBalance(answer: PickFigure, figures: number[]): Typed<{ balance: number; as_of: string; notes: string }> {
+  const as_of = answer.statements.at(-1)?.closed_on;
+  if (!as_of || figures.length !== answer.statements.length) return { ok: false, error: "Choose a figure for every statement." };
+  const sum = figures.reduce((a, b) => a + b, 0);
+  if (answer.pick === "balance") return { ok: true, value: { balance: figures[figures.length - 1], as_of, notes: "From the statement you unlocked" } };
+  if (!answer.base) return { ok: false, error: "Type this card’s balance first." };
+  const balance = answer.base.balance + sum;
+  if (balance < 0) return { ok: false, error: "That takes the balance below zero, so type the real one instead." };
+  return { ok: true, value: { balance, as_of, notes: estimateNote(answer.base, sum) } };
+}
+
 // ── Needs you ───────────────────────────────────────────────────────────────
 
 export type Need = { id: string; who: string; text: string } & (
   | { action: "account"; target: string }
   | { action: "voucher"; target: string }
-  | { action: "unlock"; card: PointsCard }
+  | { action: "balance"; target: string }
+  | { action: "unlock"; card: PointsCard; /** Said until he opens the password box. */ locked: string }
 );
 
 const when = (days: number, on: string) =>
   days < 0 ? `expired on ${fmtDate(on)}` : days === 0 ? "expire today" : days === 1 ? "expire tomorrow" : `expire on ${fmtDate(on)}`;
 
+/** `count`: how many months one unlock will read, for a card whose statements only add to a balance. */
+export type LockedStatement = { card_id: string; closed_on: string; count?: number };
+
 /** Everything waiting on him, most urgent first. `expiring` is the same list
  *  the menu's badge counts, so the badge and this list can't disagree. */
 export function needsYou(opts: {
   expiring: ExpiringItem[]; loyalty: LoyaltyRow[]; cards: PointsCard[];
-  next: Partial<Record<ProgramKey, Batch>>; statements: { card_id: string; closed_on: string }[];
+  next: Partial<Record<ProgramKey, Batch>>; statements: LockedStatement[];
 }): Need[] {
   const out: Need[] = opts.expiring.map((item): Need => {
     const id = item.id.slice(item.id.indexOf(":") + 1);
@@ -140,7 +174,18 @@ export function needsYou(opts: {
   for (const s of opts.statements) {
     const card = opts.cards.find((c) => c.id === s.card_id);
     // Once his saved balance is as new as the statement, there is nothing left to unlock.
-    if (card && !(card.as_of && card.as_of >= s.closed_on)) out.push({ id: `statement:${s.card_id}`, who: cardFullName(card), action: "unlock", card, text: `has a newer statement, to ${fmtDate(s.closed_on)}. It’s locked, so it needs its password.` });
+    if (!card || (card.as_of && card.as_of >= s.closed_on)) continue;
+    const many = (s.count ?? 1) > 1;
+    out.push({
+      id: `statement:${s.card_id}`, who: cardFullName(card), action: "unlock", card,
+      text: `has ${many ? `${s.count} newer statements` : card.as_of ? "a newer statement" : "a statement"}, to ${fmtDate(s.closed_on)}.`,
+      locked: many ? "They’re locked, so they need their password." : "It’s locked, so it needs its password.",
+    });
+  }
+  for (const card of opts.cards) {
+    if (statementGives(card.product_key) === "earned" && card.balance == null) {
+      out.push({ id: `start:${card.id}`, who: cardFullName(card), action: "balance", target: `card:${card.id}`, text: "needs its balance typed once, from the bank’s app. After that, each statement adds what you earned." });
+    }
   }
   return out;
 }
