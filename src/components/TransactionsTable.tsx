@@ -10,6 +10,7 @@ import { fmtTxnDate } from "@/lib/format";
 import { groupVoucherSpendDetails, hasExpandableSpendDetails } from "@/lib/spend-details";
 import { isDiningSource, paymentPayee } from "@/lib/order-merchant";
 import { orderSourceLabel } from "@/lib/order-source-label";
+import { reviewMerchant } from "@/lib/review-presentation";
 import TransactionSpendDetails from "./TransactionSpendDetails";
 import CategorizeDialog from "./category/CategorizeDialog";
 import CategoryField from "./category/CategoryField";
@@ -36,6 +37,7 @@ export type OrderRow = {
   merchant_name: string | null;
   total_amount: number | string | null;
   card_paid_amount?: number | string | null;
+  order_at?: string | null;
   items: Array<{ name: string; qty?: number; price?: number }>;
   match_confidence: "high" | "medium" | "low" | null;
   review_status?: "unmatched" | "pending" | "confirmed" | "rejected" | null;
@@ -55,6 +57,8 @@ interface Props {
   taxonomy: Taxonomy;
   /** Matched order emails keyed by txn id. */
   ordersByTxn: Map<string, OrderRow>;
+  /** Likely orders that still need a yes or no, keyed by txn id. */
+  proposalsByTxn?: Map<string, OrderRow>;
   /** Vouchers a charge funded, keyed by txn id — shows the brand a GYFTR charge
    *  bought ("Gyftr → Pure Home + Living"). Optional; absent → no labels. */
   vouchersByTxn?: Map<string, { brand: string; face_value: number }[]>;
@@ -108,7 +112,7 @@ const createAsTyped = async (s: CreateSuggestion): Promise<CategoryPair> =>
   s.kind === "category" ? { category: s.category, subcategory: null } : { category: s.category, subcategory: s.subcategory };
 
 export default function TransactionsTable({
-  resultKey, transactions, dateTimeZone, allTransactions, cards, taxonomy, ordersByTxn, vouchersByTxn, existingNotes,
+  resultKey, transactions, dateTimeZone, allTransactions, cards, taxonomy, ordersByTxn, proposalsByTxn, vouchersByTxn, existingNotes,
   onMerchantSave, onCategoryChange, onBulkCategory, onCreateCategory, onManageCategories, onNotesChange, onNotesBulk,
 }: Props) {
   // Filtering is owned by SpendTab so the table and every metric always use
@@ -301,7 +305,8 @@ export default function TransactionsTable({
             const noteSuggestions   = isNoteEditing ? suggestNotes(editNoteText, existingNotes) : [];
             const order             = ordersByTxn.get(t.id);
             const voucherGroups     = groupVoucherSpendDetails(vouchersByTxn?.get(t.id));
-            const hasSpendDetails   = hasExpandableSpendDetails(order, voucherGroups);
+            const proposal          = order || voucherGroups.length > 0 ? undefined : proposalsByTxn?.get(t.id);
+            const hasSpendDetails   = hasExpandableSpendDetails(order, voucherGroups) || !!proposal;
             const isExpanded        = expandedId === t.id;
             const dining = order && isDiningSource(order.source);
             // "Auto-rename": for confident matches the order's real merchant
@@ -376,6 +381,13 @@ export default function TransactionsTable({
                         )}
                       </button>
                     </div>
+                  )}
+
+                  {proposal && !isExpanded && !isMerchantEditing && (
+                    <button type="button" onClick={() => setExpandedId(t.id)}
+                      className="txn-question mt-0.5 min-h-10 text-left text-xs text-gold underline decoration-gold/40 underline-offset-2 sm:min-h-0">
+                      Was this {reviewMerchant(proposal.merchant_name, orderSourceLabel(proposal.source))}?
+                    </button>
                   )}
 
                   {/* ── Notes (per-transaction) ── */}
@@ -467,8 +479,9 @@ export default function TransactionsTable({
               {/* ── Expanded spend details: orders and vouchers share one UI ── */}
               {isExpanded && hasSpendDetails && (
                 <TransactionSpendDetails
-                  transactionId={t.id}
+                  transaction={t}
                   order={order}
+                  proposal={proposal}
                   voucherGroups={voucherGroups}
                 />
               )}

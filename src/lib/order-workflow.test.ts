@@ -172,6 +172,31 @@ describe("shared order association workflow", () => {
     expect(r.orders[0]).toMatchObject({ txn_id: "t", review_status: "pending" });
     expect(r.orders[1]).toMatchObject({ txn_id: null, duplicate_of: "merchant" });
   });
+  it("a fuller receipt from the same shop keeps the confirmed link, but not when another order competes", () => {
+    const fuller = order({ id: "merchant", merchant_name: "OakTrayForex", order_at: "2026-11-08T12:02:00Z" });
+    const paid = order({ id: "gateway", source: "razorpay", merchant_name: "Oak Tray Forex Pvt. Ltd.", items: [], txn_id: "t", review_status: "confirmed", match_confidence: "high", order_at: "2026-11-08T12:00:00Z" });
+    const charge = txn({ merchant: "Worlds" });
+    const r = run([fuller, paid], [charge]);
+    expect(r.orders[0]).toMatchObject({ txn_id: "t", review_status: "confirmed", match_confidence: "high" });
+    expect(r.orders[1]).toMatchObject({ txn_id: null, duplicate_of: "merchant" });
+    expect(run([fuller, { ...paid, match_confidence: null, review_status: "pending" }], [charge]).orders[0].review_status).toBe("pending");
+    expect(run([fuller, { ...paid, merchant_name: "Juniper Tales" }], [charge]).orders[0].review_status).toBe("pending");
+    const other = order({ id: "other", merchant_name: "OakTrayForex", order_ref: "synthetic-2", order_at: "2026-11-08T12:40:00Z" });
+    expect(run([fuller, paid, other], [charge]).orders[0].review_status).toBe("pending");
+    // A date-only alert: the payment receipt's own minute rules out the next day's status mail.
+    const dateOnly = { ...charge, txn_at: "2026-11-08T06:30:00+00:00" };
+    expect(run([fuller, paid, { ...other, order_at: "2026-11-09T05:00:00Z" }], [dateOnly]).orders[0].review_status).toBe("confirmed");
+    expect(run([fuller, paid, other], [dateOnly]).orders[0].review_status).toBe("pending");
+  });
+  it("two equal charges minutes apart: the fuller receipt never takes the earlier one", () => {
+    const first = order({ id: "first", source: "razorpay", merchant_name: "Vernost Tech", order_ref: "pay_a", items: [], txn_id: "t", review_status: "confirmed", match_confidence: "high", order_at: "2026-11-08T12:00:00Z" });
+    const flight = order({ id: "flight", source: "traveledge", merchant_name: "Axis Travel Edge", order_at: "2026-11-08T12:04:50Z" });
+    const charges = [txn({ merchant: "Vernost" }), txn({ id: "t2", merchant: "Vernost", txn_at: "2026-11-08T12:04:48Z" })];
+    const r = run([first, flight], charges).orders;
+    expect(r[0]).toMatchObject({ txn_id: "t", review_status: "confirmed", duplicate_of: null });
+    expect(r[1]).toMatchObject({ txn_id: "t2", review_status: "pending" }); // right charge, but twins always ask
+    expect(run([first, flight], charges.slice(0, 1)).orders[1]).toMatchObject({ txn_id: "t" });
+  });
   it("a richer receipt cannot repurpose a charge the user approved", () => {
     const approved = order({ id: "gateway", source: "razorpay", items: [], txn_id: "t",
       review_status: "confirmed", match_confidence: "high", match_reviewed_at: "2026-11-09T00:00:00Z",

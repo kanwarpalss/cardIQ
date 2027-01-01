@@ -50,7 +50,7 @@ type Txn = {
 type CardRow = { id: string; last4: string; nickname: string | null; product_key: string };
 type OrderApiRow = OrderRow & { txn_id: string | null };
 type VoucherApiRow = { id: string; brand: string; brand_key: string; face_value: number | string; txn_id: string | null };
-type AllData = { transactions: Txn[]; orders?: OrderApiRow[]; vouchers?: VoucherApiRow[]; cards: CardRow[]; last_sync: string | null };
+type AllData = { transactions: Txn[]; orders?: OrderApiRow[]; proposals?: OrderApiRow[]; vouchers?: VoucherApiRow[]; cards: CardRow[]; last_sync: string | null };
 const spendCardsKey = "cardiq:spend-cards:v1";
 
 // ── Utils ────────────────────────────────────────────────────────────────────
@@ -370,6 +370,8 @@ export default function SpendTab({ focusCard, view, onViewChange, onVoucherLimit
 
   // Matched order emails keyed by transaction id (expand-row enrichment).
   const ordersByTxn = useMemo(() => confirmedPurchasesByTxn(allData?.orders ?? []), [allData]);
+  // Likely matches waiting for a yes or no. Shown on the charge, counted nowhere.
+  const proposalsByTxn = useMemo(() => new Map((allData?.proposals ?? []).flatMap(o => o.txn_id ? [[o.txn_id, o] as const] : [])), [allData]);
 
   // Vouchers a charge funded, keyed by that funding txn id — lets a GYFTR row
   // show the brand it bought ("Gyftr → Pure Home + Living"). One charge can buy
@@ -595,6 +597,7 @@ export default function SpendTab({ focusCard, view, onViewChange, onVoucherLimit
               cards={allData.cards}
               taxonomy={taxonomy}
               ordersByTxn={ordersByTxn}
+              proposalsByTxn={proposalsByTxn}
               vouchersByTxn={vouchersByTxn}
               existingNotes={existingNotes}
               onMerchantSave={handleMerchantSave}

@@ -37,6 +37,11 @@ export function isConfirmedPurchase(order: {
   return order.kind === "order" && order.review_status === "confirmed" && !order.duplicate_of;
 }
 
+/** A likely purchase that still needs a yes or no. Never counted as confirmed. */
+export function isProposedPurchase(order: Parameters<typeof isConfirmedPurchase>[0]) {
+  return order.kind === "order" && order.review_status === "pending" && !order.duplicate_of;
+}
+
 /** Keep only genuine, still-compatible order ↔ transaction pairs. */
 export function ordersWithValidReviewCharge<T extends ReviewQueueOrder>(
   orders: T[],

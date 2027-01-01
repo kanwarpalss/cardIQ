@@ -36,14 +36,30 @@ export function groupVoucherSpendDetails(
 }
 
 export function hasExpandableSpendDetails(
-  order: { source: string; items: readonly unknown[] } | undefined,
+  order: ReceiptDetail | undefined,
   voucherGroups: readonly GroupedVoucherSpendDetail[]
 ): boolean {
   return hasSpendReceiptDetails(order) || voucherGroups.length > 0;
 }
 
-export function hasSpendReceiptDetails(order: { source: string; items: readonly unknown[] } | undefined): boolean {
-  return !!order && (Boolean(order.items?.length) || isDiningSource(order.source));
+type ReceiptDetail = { source: string; items: readonly unknown[]; merchant_name?: string | null; order_ref?: string | null };
+
+/** A receipt without items still says which shop and order the charge was for. */
+export function hasSpendReceiptDetails(order: ReceiptDetail | undefined): boolean {
+  return !!order && Boolean(order.items?.length || isDiningSource(order.source) || order.merchant_name || order.order_ref);
+}
+
+/** Is the receipt's total news? Not when it is the charge itself and the listed
+ *  prices add up to it. A discount or a voucher makes it worth a line. */
+export function shouldShowOrderTotal(
+  order: { total_amount: number | string | null; items: readonly { qty?: number | null; price?: number | null }[] }, charged: number,
+): boolean {
+  if (order.total_amount == null) return false;
+  const total = Number(order.total_amount);
+  const is = (n: number) => Math.abs(total - n) <= 0.75;
+  if (!is(charged)) return true;
+  const priced = order.items.filter(i => i.price != null);
+  return priced.length > 0 && !is(priced.reduce((sum, i) => sum + i.price!, 0)) && !is(priced.reduce((sum, i) => sum + i.price! * (i.qty ?? 1), 0));
 }
 
 export function confirmedPurchasesByTxn<T extends Parameters<typeof isConfirmedPurchase>[0] & { txn_id: string | null }>(

@@ -53,6 +53,9 @@ function extractApple(content: string): ParsedOrder | null {
 }
 
 export function parseAppleOrder(subject: string, text: string, html: string): ParsedOrder | null {
+  // "Your Subscription Renewal / is Expiring" and "Billing Problem" announce a
+  // price. The charge itself always has its own invoice or receipt.
+  if (/\bsubscription\b|\bbilling problem\b/i.test(subject)) return null;
   if (!/from Apple\b/i.test(subject) && !/APPLE ACCOUNT|Apple Account/i.test(text)) return null;
   // Some Apple emails carry a sparse colon-formatted text/plain part with the
   // item only in the HTML — try both renderings and prefer the one that yields

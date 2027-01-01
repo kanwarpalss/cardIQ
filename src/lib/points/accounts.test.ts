@@ -3,7 +3,7 @@ import type { LoyaltyRow } from "@/lib/perks";
 import type { ExpiringItem } from "@/lib/redemptions";
 import {
   accountGroups, accountSave, accountSource, cardSource, cashbackNote, EMPTY_ACCOUNT, emailCheckText, emailState, expiryText, formOf,
-  needsYou, parseBalance, shortDay,
+  monthMissing, needsYou, parseBalance, pickedBalance, shortDay,
 } from "./accounts";
 import type { PointsCard } from "./wallet";
 
@@ -29,6 +29,8 @@ describe("how accounts are listed", () => {
     expect(cardSource(card({ owner: "Papa" }))).toBe("Monthly statement");
     expect(cardSource(card({ product_key: "hdfc_infinia" }))).toBe("Monthly statement");
     expect(cardSource(card({ product_key: "hsbc_premier" }))).toBe("You type it");
+    expect(cardSource(card({ product_key: "hsbc_travelone" }))).toBe("Emailed statement");
+    expect(cardSource(card({ product_key: "icici_emeralde_private_metal" }))).toBe("You + statements");
   });
 });
 
@@ -106,10 +108,52 @@ describe("needs you", () => {
   });
   it("offers to unlock a newer statement, and stops once the balance is that new", () => {
     const statements = [{ card_id: "m", closed_on: "2026-12-27" }];
-    expect(list({ statements })[0]).toMatchObject({ who: "Magnus", action: "unlock", text: "has a newer statement, to 27 Dec 2026. It’s locked, so it needs its password." });
+    expect(list({ statements })[0]).toMatchObject({ who: "Magnus", action: "unlock", text: "has a newer statement, to 27 Dec 2026.", locked: "It’s locked, so it needs its password." });
     expect(list({ statements, cards: [card({ as_of: "2026-12-27" })] })).toEqual([]);
     expect(list({ statements, cards: [card({ as_of: null, balance: null })] })).toHaveLength(1);
     expect(list({ statements: [{ card_id: "gone", closed_on: "2026-12-27" }] })).toEqual([]);
+  });
+  it("counts the months one password will read, and never calls a first statement newer", () => {
+    const emeralde = card({ id: "e", product_key: "icici_emeralde_private_metal", name: "Emeralde" });
+    expect(list({ cards: [emeralde], statements: [{ card_id: "e", closed_on: "2027-02-18", count: 2 }] })[0]).toMatchObject({ text: "has 2 newer statements, to 18 Feb 2027.", locked: "They’re locked, so they need their password." });
+    expect(list({ cards: [card({ balance: null, as_of: null })], statements: [{ card_id: "m", closed_on: "2026-12-27" }] })[0].text).toBe("has a statement, to 27 Dec 2026.");
+  });
+  it("asks once for the balance that monthly points add to, and only for such a card", () => {
+    const emeralde = card({ id: "e", product_key: "icici_emeralde_private_metal", name: "Emeralde", balance: null, as_of: null });
+    expect(list({ cards: [emeralde, card({ id: "h", product_key: "hsbc_premier", balance: null, as_of: null })] })).toEqual([
+      { id: "start:e", who: "Emeralde", action: "balance", target: "card:e", text: "needs its balance typed once, from the bank’s app. After that, each statement adds what you earned." }]);
+    expect(list({ cards: [{ ...emeralde, balance: 0, as_of: "2026-12-27" }] })).toEqual([]);
+  });
+});
+
+describe("a figure tapped in an opened statement", () => {
+  const month = (closed_on: string) => ({ closed_on, lines: [] });
+  const base = { balance: 120000, as_of: "2026-10-05" };
+  it("is the balance itself, dated by the statement", () => {
+    expect(pickedBalance({ pick: "balance", base: null, statements: [month("2026-10-22")] }, [43100])).toEqual({ ok: true, value: { balance: 43100, as_of: "2026-10-22", notes: "From the statement you unlocked" } });
+  });
+  it("or the month's points, added to the saved balance and marked as worked out", () => {
+    const answer = { pick: "earned" as const, base, statements: [month("2026-10-18"), month("2026-11-18")] };
+    expect(pickedBalance(answer, [3000, 200])).toEqual({ ok: true, value: { balance: 123200, as_of: "2026-11-18", notes: "About: 1,20,000 on 5 Oct 2026, plus 3,200 from statements since" } });
+    expect(pickedBalance(answer, [0, -450])).toMatchObject({ ok: true, value: { balance: 119550 } });
+  });
+  it("notices a month with no statement email, before the first or between two", () => {
+    const missing = (as_of: string, ...closes: string[]) => monthMissing({ pick: "earned", base: { balance: 1, as_of }, statements: closes.map(month) });
+    expect(missing("2026-09-18", "2026-11-18", "2026-12-18")).toBe(true);
+    expect(missing("2026-10-10", "2026-11-18")).toBe(true); // typed before the missing 18 October one
+    expect(missing("2026-10-05", "2026-10-18", "2026-12-18")).toBe(true);
+    expect(missing("2026-10-20", "2026-11-18", "2026-12-18")).toBe(false);
+    expect(missing("2026-10-18", "2026-11-18")).toBe(false);
+    expect(missing("2026-10-17", "2026-11-18")).toBe(false); // a closing day that moved by one
+    expect(missing("2027-02-28", "2027-03-31")).toBe(false);
+    expect(missing("2026-12-18", "2027-01-18")).toBe(false);
+    expect(monthMissing({ pick: "balance", base: null, statements: [month("2026-10-22")] })).toBe(false);
+  });
+  it("never saves with a month missing, nothing to add to, or a balance below zero", () => {
+    expect(pickedBalance({ pick: "earned", base, statements: [month("2026-10-18"), month("2026-11-18")] }, [3000]).ok).toBe(false);
+    expect(pickedBalance({ pick: "earned", base: null, statements: [month("2026-10-18")] }, [3000]).ok).toBe(false);
+    expect(pickedBalance({ pick: "earned", base: { ...base, balance: 100 }, statements: [month("2026-10-18")] }, [-101]).ok).toBe(false);
+    expect(pickedBalance({ pick: "balance", base: null, statements: [] }, []).ok).toBe(false);
   });
 });
 

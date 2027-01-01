@@ -212,12 +212,15 @@ body:has(.more-drawer[open]) { overflow: hidden; }
   .txn-merchant > .add-note { grid-area: note; align-self: center; text-align: right; margin: 0; }
   .transaction-row:has(.txn-note) { grid-template-areas: 'merchant amount' 'note note' 'category category' 'card date'; }
   .txn-merchant > .txn-note { grid-area: note; }
+  .transaction-row:has(.txn-question) { grid-template-areas: 'merchant amount' 'question question' 'category note' 'card date'; }
+  .transaction-row:has(.txn-question):has(.txn-note) { grid-template-areas: 'merchant amount' 'question question' 'note note' 'category category' 'card date'; }
+  .txn-merchant > .txn-question { grid-area: question; }
   .transaction-row:has(input, textarea, select) > .txn-merchant { display: block !important; grid-area: merchant; }
   .txn-merchant > div > button { font-weight: 500; }
   .txn-merchant button[aria-expanded] { min-width: 32px; margin: -8px 0 0 -8px; }
-  .txn-merchant .add-note { opacity: 0.7; font-size: 11px; }
+  .txn-merchant .add-note { opacity: 1; color: #53716a; font-size: 11px; }
   .txn-category { grid-area: category; }
-  .txn-category > button { color: #53716a; font-size: 11px; }
+  .txn-category > button { color: #53716a; font-size: 11px; align-content: center; }
   .txn-card { grid-area: card; font-size: 11px; margin-top: 6px; padding-right: 6px; }
   .txn-amount { grid-area: amount; font-size: 15px; padding-top: 3px !important; max-width: 145px; }
   .transaction-row:has(input, textarea, select) { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'merchant' 'category' 'amount' 'card' 'date'; gap: 8px; }

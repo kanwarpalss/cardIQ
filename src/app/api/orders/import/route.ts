@@ -81,7 +81,7 @@ export async function POST(request: Request) {
   let removedDeliveredEmails = 0;
   if (sourceValue === "amazon") {
     const { data, error } = await supabase.from("orders").delete()
-      .eq("user_id", user.id).eq("source", "amazon").eq("kind", "order")
+      .eq("user_id", user.id).eq("source", "amazon").eq("kind", "order").is("total_amount", null)
       .not("gmail_message_id", "like", "amazon-csv:%").select("id");
     if (error) return NextResponse.json({ error: "cleanup_failed", message: `Orders imported, but old Amazon delivery emails couldn't be cleared: ${error.message}` }, { status: 500 });
     removedDeliveredEmails = data?.length ?? 0;

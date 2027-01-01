@@ -1,5 +1,5 @@
 import { diningBillingPlatform, isGatewayOnly } from "../../order-merchant";
-import { decodeEntities, parseInrAmount, type ParsedOrder } from "./types";
+import { decodeEntities, parseInrAmount, type OrderSource, type ParsedOrder } from "./types";
 
 const MONEY = String.raw`(?:₹|Rs\.?|INR)\s*((?:\d{1,3}(?:,\d{2,3})*,\d{3}|\d+)(?:\.\d{1,2})?)(?![\d,]|\.\d)`;
 const EAZY_SUBJECT = new RegExp(String.raw`^${MONEY}\s+paid\s+to\s+(.+?)\s+via\s+PayEazy[.!]?$`, "i");
@@ -40,4 +40,53 @@ export function parseDistrictOrder(subject: string, text: string): ParsedOrder |
   if (!Number.isFinite(amount) || amount <= 0 || (cardAmount != null && (!Number.isFinite(cardAmount) || cardAmount > amount))) return null;
   return { source: "district", kind: "order", merchant_name: merchant, total_amount: amount,
     card_paid_amount: cardAmount, order_ref: TXN_REF.exec(text)?.[1], items: [] };
+}
+
+// Swiggy Dineout and Zomato bills. Unlike the two above they are charged under
+// the app's usual billing name, so they stay with the "swiggy"/"zomato" source.
+const paise = (n: number) => Math.round(n * 100);
+
+/** One line for the drop-down: the bill before any discount, when it differs. */
+function bill(source: OrderSource, merchant: string, paid: number, full: number | undefined, order_ref: string | undefined, split: Partial<ParsedOrder> = {}): ParsedOrder {
+  const merchant_name = decodeEntities(merchant);
+  return {
+    source, kind: "order", order_ref, merchant_name, total_amount: paid,
+    ...split,
+    items: [{ name: `Restaurant bill at ${merchant_name}`, ...(full != null && full >= paid ? { price: full } : { price: paid }) }],
+  };
+}
+
+/** "via Bank ₹X via Zomato Money ₹Y". Only a split that adds up is believed. */
+function paidVia(text: string, total: number): Partial<ParsedOrder> {
+  const after = text.slice(text.search(/Total\s+Amount\s+Paid/i));
+  const parts = [...after.matchAll(new RegExp(String.raw`\bvia\s+([A-Za-z][A-Za-z ]{1,24}?)\s*` + MONEY, "gi"))]
+    .map(m => ({ how: m[1].trim(), value: parseInrAmount(m[2]) }));
+  const wallet = parts.filter(p => /\b(?:money|wallet|balance|credits?|gift\s*card|voucher)\b/i.test(p.how));
+  const sum = (list: typeof parts) => list.reduce((n, p) => n + paise(p.value), 0);
+  if (!wallet.length || sum(parts) !== paise(total)) return {};
+  return {
+    card_paid_amount: (sum(parts) - sum(wallet)) / 100,
+    voucher_paid_amount: sum(wallet) / 100,
+    voucher_brand: wallet[0].how,
+  };
+}
+
+export function parseSwiggyDineout(subject: string, text: string): ParsedOrder | null {
+  if (!/dineout\s+payment/i.test(subject) || /refund|fail|cancel/i.test(subject)) return null;
+  const done = new RegExp(String.raw`payment\s+of\s+` + MONEY + String.raw`\s+at\s+(.{2,100}?)\s+(?:is|was)\s+(?:successful|completed)`, "is").exec(text);
+  if (!done) return null;
+  const paid = parseInrAmount(done[1]);
+  return paid > 0 ? bill("swiggy", done[2], paid, undefined, /Order\s+ID\s*:\s*(\d{6,})/i.exec(text)?.[1]) : null;
+}
+
+const amount = (label: string, text: string): number | undefined => {
+  const raw = new RegExp(label + String.raw`\s*` + MONEY, "i").exec(text)?.[1];
+  return raw ? parseInrAmount(raw) || undefined : undefined;
+};
+
+export function parseZomatoBill(subject: string, text: string): ParsedOrder | null {
+  const where = DISTRICT_SUBJECT.exec(decodeEntities(subject))?.[1];
+  const paid = amount(String.raw`Total\s+Amount\s+Paid`, text) ?? amount(String.raw`You\s+paid\s*:?`, text);
+  if (!where || !paid || FAILURE.test(text)) return null;
+  return bill("zomato", where, paid, amount(String.raw`Bill\s+amount`, text), TXN_REF.exec(text)?.[1], paidVia(text, paid));
 }

@@ -35,6 +35,8 @@ export type TxnLite = {
   txn_at: string;
   merchant: string | null;
   txn_type: "debit" | "credit";
+  /** Rows added from a statement start "stmt:" and carry a day, not a real time. */
+  gmail_message_id?: string | null;
 };
 
 export type OrderLite = {
@@ -47,6 +49,8 @@ export type OrderLite = {
   order_at: string;
   /** Brand/store name (marketplace restaurant, or D2C brand from the sender). */
   merchant_name?: string | null;
+  /** Bank names KP has already confirmed for this shop (see learnedBillingNames). */
+  billed_as?: readonly string[];
 };
 
 export type MatchConfidence = "high" | "medium" | "low";
@@ -79,12 +83,22 @@ const WINDOW_DAYS_WITH_AMOUNT = 5;
 // D2C sources (shopify/generic) have no fixed hint — their affinity comes from
 // the brand name in the order email overlapping the bank descriptor.
 const SOURCE_HINTS: Partial<Record<OrderSource, string[]>> = {
-  swiggy:    ["swiggy", "bundl"],
+  swiggy:    ["swiggy", "bundl", "bundltechnologie"],
   zomato:    ["zomato", "eternal"],
   bigbasket: ["bigbasket", "big basket", "bbnow", "bb now", "innovative retail"],
   amazon:    ["amazon", "amzn"],
   blinkit:   ["blinkit", "grofers"],
+  bookmyshow: ["bookmyshow", "book my show", "bigtree"],
+  ishop:      ["ishop", "i shop"],
+  traveledge: ["vernost", "travel edge", "traveledge"],   // Vernost runs Axis Travel Edge
+  // SmartBuy sells each partner's tickets under that partner's billing name.
+  apple:      ["apple"],
+  ikea:       ["ikea"],
+  smartbuy:   ["smartbuy", "sb emt flight", "sb ct flight", "sb yatra flight", "yatra flight via", "ct flight via", "emt flight via", "goibibo"],
 };
+
+/** Shops without a reader of their own here whose charges always say who they are. */
+const OTHER_KNOWN_SHOPS = ["uber", "flipkart", "myntra", "airtel", "starbucks"];
 
 // Noise tokens that must never, on their own, count as a brand-name match
 // between an order and a transaction (payment-gateway prefixes, generic words).
@@ -96,6 +110,14 @@ const AFFINITY_STOPWORDS = new Set([
 const BILLING_ALIASES: Record<string, readonly string[]> = {
   "hourglass design": ["hourglass"],
 };
+/** Shops billed under their company's name, which banks cut short ("Tata Unisto").
+ *  Both sides are squash()ed first. */
+const COMPANY_NAMES: ReadonlyArray<[shop: RegExp, billed: RegExp]> = [
+  [/^igp$/, /^(?:igp(?:com)?(?:viasmartbuy)?$|intermeshshopping)/], // Intermesh Shopping Network
+  [/^homecentre/, /^landma(?:rk(?:online.*)?)?$/],  // Landmark Online India
+  [/^tatacliq/, /^tataunisto/],                    // Tata UniStore
+  [/^wholetruth/, /^fitshit/],                     // Fitshit Health Solutions
+];
 
 function daysApart(a: string, b: string): number {
   return Math.abs(new Date(a).getTime() - new Date(b).getTime()) / DAY_MS;
@@ -108,6 +130,7 @@ type AssociationOrder = {
   total_amount: number | null;
   card_paid_amount?: number | null;
   order_at: string;
+  billed_as?: readonly string[];
 };
 
 type AssociationTxn = {
@@ -200,6 +223,29 @@ function hasEligiblePayee(order: AssociationOrder, txn: AssociationTxn, gap: num
   return !platform;
 }
 
+/** One comparable word: "www.The-Shop.com" and "THE SHOP THE SHOP" are both "shop". */
+const squash = (name: string | null | undefined) =>
+  (name ?? "").toLowerCase().replace(/\.(?:com|in|co\.in)\b/g, "").replace(/^(?:https?:\/\/)?www[\s.]+/, "")
+    .replace(/[^a-z0-9]+/g, "").replace(/^(.{4,})\1$/, "$1").replace(/^the(?=.{4})/, "");
+
+/** Wallets and pay-later apps stand in for any shop, so their name teaches nothing. */
+const PAYMENT_APP = /^(?:paytm|one97|(?:one)?mobikwik|(?:get)?simpl|phonepe|googlepay|amazon|cred|lazypay|freecharge|payzapp|smartbuy|airtelpayments)/;
+
+/**
+ * Shops KP has matched by hand → the names their charges carry. "Oak Tray" may be
+ * billed as "Lifestyle99"; once he has said so, the next one needs no asking.
+ */
+export function learnedBillingNames(confirmedByHand: ReadonlyArray<{ shop: string | null; charge: string | null }>): Map<string, string[]> {
+  const names = new Map<string, string[]>();
+  for (const { shop, charge } of confirmedByHand) {
+    const key = squash(shop), billed = squash(paymentPayee(charge));
+    if (key.length < 3 || billed.length < 4 || isGatewayOnly(shop) || PAYMENT_APP.test(billed) || diningBillingPlatform(charge)) continue;
+    if (!names.get(key)?.includes(billed)) names.set(key, [...names.get(key) ?? [], billed]);
+  }
+  return names;
+}
+export const learnedFor = (names: ReadonlyMap<string, string[]>, shop: string | null) => names.get(squash(shop));
+
 /** Significant lowercase tokens (len ≥ 4, non-stopword) of a merchant string. */
 function brandTokens(name: string | null | undefined): string[] {
   if (!name) return [];
@@ -232,6 +278,12 @@ function hasMerchantAffinity(order: AssociationOrder, txn: AssociationTxn): bool
   if (hints.some((hint) => (` ${merchant} `).includes(` ${hint} `))) return true;
   if (sameBillingBrand(order.merchant_name, txn.merchant)) return true;
 
+  // The very same name. Short ones (IGP, PVR, H&M) leave no brand tokens below.
+  const whole = squash(order.merchant_name), billed = squash(paymentPayee(txn.merchant));
+  if (whole.length >= 2 && !AFFINITY_STOPWORDS.has(whole) && whole === billed) return true;
+  if (order.billed_as?.includes(billed)) return true;
+  if (COMPANY_NAMES.some(([shop, company]) => shop.test(whole) && company.test(billed))) return true;
+
   const tokens = brandTokens(merchant);
   const merchantTokens = new Set(tokens);
   const orderTokens = brandTokens(order.merchant_name);
@@ -243,8 +295,17 @@ function hasMerchantAffinity(order: AssociationOrder, txn: AssociationTxn): bool
     || orderTokens.join("") === tokens.join(""));
 }
 
-/** One typo or a spacing difference in a sufficiently distinctive brand. */
+/** One typo or a spacing difference in a sufficiently distinctive brand, or the
+ *  same name cut short: banks print "Nukkad" for "Nukkad Tales", and gateways
+ *  join "Bathandbodyworks". Only a shared beginning counts, never a substring, and
+ *  a shop's whole name must end where a word of the bank's does ("Juniper" is not
+ *  "Juniperus Labs"). */
 export function hasSimilarMerchantName(order: OrderLite, txn: TxnLite): boolean {
+  const shop = squash(order.merchant_name), payee = paymentPayee(txn.merchant), bank = squash(payee);
+  const enough = (name: string) => name.length >= 6 && !AFFINITY_STOPWORDS.has(name);
+  if (enough(bank) && shop.startsWith(bank)) return true;
+  const words = payee.split(/[^A-Za-z0-9]+/).filter(Boolean);
+  if (enough(shop) && words.some((_, i) => squash(words.slice(0, i + 1).join(" ")) === shop)) return true;
   const a = brandTokens(order.merchant_name).join("");
   const b = brandTokens(paymentPayee(txn.merchant)).join("");
   if (Math.min(a.length, b.length) < 7 || Math.abs(a.length - b.length) > 1) return false;
@@ -256,6 +317,28 @@ export function hasSimilarMerchantName(order: OrderLite, txn: TxnLite): boolean 
     if (b.length >= a.length) j++;
   }
   return edits + (a.length - i) + (b.length - j) <= 1;
+}
+
+const NEAR_MS = 30 * 60_000, NEAR_NAMED_MS = 2 * 3_600_000, FAR_MS = 12 * 3_600_000;
+
+/** A statement row knows its day, not its time. So does an alert without a time,
+ *  which is stored as noon in India. */
+export const hasClockTime = (t: Pick<TxnLite, "txn_at" | "gmail_message_id">) =>
+  !t.gmail_message_id?.startsWith("stmt:") && !/T06:30:00(?:\.0+)?(?:Z|\+00:00)$/.test(t.txn_at);
+
+/**
+ * Is `near` minutes from `at` while every one of `others` is at least half a day
+ * further off? Then the clock has settled which of several equal amounts it is:
+ * a ₹500 order at 10:02 is not last Tuesday's ₹500 charge. When the charge carries
+ * the shop's `named`, two hours is near: food receipts arrive after the delivery.
+ */
+export function clockSettles(at: string, near: string, others: readonly string[], named = false): boolean {
+  const start = instantMillis(at), hit = instantMillis(near);
+  if (start == null || hit == null || Math.abs(hit - start) > (named ? NEAR_NAMED_MS : NEAR_MS)) return false;
+  return others.every(other => {
+    const ms = instantMillis(other);
+    return ms != null && Math.abs(ms - start) >= FAR_MS;
+  });
 }
 
 /**
@@ -278,23 +361,37 @@ export function matchOrderToTxn(
   const sameAmount = txns.filter((t) => isOrderTxnPairCompatible(order, t));
   const available = sameAmount.filter((t) => !usedTxnIds.has(t.id));
   const affine = available.filter((t) => hasOrderTxnAffinity(order, t));
+  const settled = (t: TxnLite, named: boolean) => sameAmount.length === 1 || (sameAmount.every(hasClockTime)
+    && clockSettles(order.order_at, t.txn_at, sameAmount.filter(x => x.id !== t.id).map(x => x.txn_at), named));
 
   if (affine.length > 0) {
     const nearest = affine.reduce((best, t) =>
       daysApart(order.order_at, t.txn_at) < daysApart(order.order_at, best.txn_at) ? t : best
     );
-    if (sameAmount.length > 1) return { txnId: nearest.id, confidence: "low" };
+    if (!settled(nearest, true)) return { txnId: nearest.id, confidence: "low" };
     const gap = daysApart(order.order_at, nearest.txn_at);
     return { txnId: nearest.id, confidence: gap <= 2 ? "high" : "medium" };
   }
 
   // An unknown merchant plus a unique, timely amount is a useful proposal.
   // Only a close spelling match for a distinctive brand can skip review.
-  if (sameAmount.length !== 1 || available.length !== 1) return null;
-  const [candidate] = available;
+  if (!available.length) return null;
+  const candidate = available.reduce((best, t) =>
+    daysApart(order.order_at, t.txn_at) < daysApart(order.order_at, best.txn_at) ? t : best);
+  if (!settled(candidate, false)) return null;
+  // Swiggy or Amazon always bill under a name we know, so for them a charge that
+  // says something else needs to be the only one of its amount.
+  if (sameAmount.length > 1 && SOURCE_HINTS[order.source]) return null;
   const gap = daysApart(order.order_at, candidate.txn_at);
   if (order.source === "razorpay") return null;
-  if (gap <= 2 / 24 && hasSimilarMerchantName(order, candidate)) {
+  // A charge that names a different known shop, or an order from a shop whose
+  // billing name we know, is only worth asking about when the clocks agree
+  // (a wallet or pay-later app paid). Days apart it is a coincidence of price.
+  const names = ` ${(candidate.merchant ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+  const knownShop = !!SOURCE_HINTS[order.source] || [...OTHER_KNOWN_SHOPS, ...Object.values(SOURCE_HINTS).flat()].some(h => names.includes(` ${h} `));
+  const near = hasClockTime(candidate) ? 2 / 24 : 14 / 24;
+  if (knownShop && gap > near) return null;
+  if (gap <= near && hasSimilarMerchantName(order, candidate)) {
     return { txnId: candidate.id, confidence: "high" };
   }
   return { txnId: candidate.id, confidence: gap <= 2 ? "medium" : "low" };

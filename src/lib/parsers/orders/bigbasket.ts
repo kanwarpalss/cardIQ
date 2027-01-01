@@ -23,6 +23,8 @@ const FINAL_TOTAL_RE = /Final\s+Total:\s*Rs\.\s*([\d,]+(?:\.\d{1,2})?)/i;
 const SUB_TOTAL_RE   = /Sub\s+Total:\s*Rs\.\s*([\d,]+(?:\.\d{1,2})?)/i;
 // Item names are anchor text of /pd/ product links — the one structural
 // element BigBasket can't render the email without.
+// The stored copy of a mail has no HTML, only "<no.> <name> <qty> Rs. … Rs. … Rs. …".
+const ITEM_TEXT_RE   = /(?:^|\s)\d{1,3}\s+(\S.{1,140}?)\s+(\d{1,3}\.\d{1,3})\s+Rs\.\s*[\d,]+(?:\.\d{1,2})?\s+Rs\.\s*([\d,]+(?:\.\d{1,2})?)\s+Rs\.\s*[\d,]+(?:\.\d{1,2})?/gs;
 const ITEM_LINK_RE   = /<a[^>]*\/pd\/\d+[^>]*>\s*([^<]{2,120}?)\s*<\/a>/gi;
 
 function escapeRegex(s: string): string {
@@ -57,6 +59,12 @@ export function parseBigbasketOrder(subject: string, text: string, html: string)
       name,
       ...(row ? { qty: parseFloat(row[1]), price: parseInrAmount(row[3]) } : {}),
     });
+  }
+
+  if (!items.length) {
+    // From the last column heading on, or the delivery date leads the first name.
+    const table = text.slice(Math.max(0, text.search(/\bSavings\b/i)));
+    for (const m of table.matchAll(ITEM_TEXT_RE)) items.push({ name: decodeEntities(m[1]), qty: parseFloat(m[2]), price: parseInrAmount(m[3]) });
   }
 
   return {

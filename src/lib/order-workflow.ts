@@ -1,8 +1,9 @@
 /** One association plan for Gmail sync, imports and offline repair. No I/O. */
-import { hasOrderTxnAffinity, hasSimilarMerchantName, isOrderTxnPairCompatible, matchOrderToTxn, matchSplitOrderToTxn, orderMatchRank, reviewStatusFor, type MatchConfidence, type TxnLite } from "./order-match";
+import { clockSettles, hasClockTime, hasOrderTxnAffinity, learnedBillingNames, learnedFor, hasSimilarMerchantName, isOrderTxnPairCompatible, matchOrderToTxn, matchSplitOrderToTxn, orderMatchRank, reviewStatusFor, type MatchConfidence, type TxnLite } from "./order-match";
 import { planDedup } from "./order-dedup";
 import { compatibleVoucherKeys, isInferredFifoEligible, normalizeBrand, reconcileWithInferred, type Draw, type VoucherPaidOrder, type VoucherPurchase } from "./voucher-bridge";
-import { matchVoucherBatchToCharge } from "./voucher-match";
+import { chargeIssuer, matchIshopBookings, matchVoucherBatchToCharge, voucherIssuer } from "./voucher-match";
+import type { PortalBooking } from "./voucher-limits/limits";
 import { withoutRepeats } from "./voucher-repeats";
 import { isObsoleteAmazonDeliveryOrder } from "./imports/order-upload";
 import type { OrderSource } from "./parsers/orders/types";
@@ -20,10 +21,12 @@ export type WorkflowOrder = {
 export type WorkflowVoucher = {
   id: string; gmail_message_id: string; code?: string | null; brand_key: string; face_value: number;
   purchased_at: string; txn_id: string | null; match_confidence: MatchConfidence | null;
+  raw_subject?: string | null; funding_source?: string | null;
 };
 export const WORKFLOW_ORDER_COLUMNS = "id,source,kind,gmail_message_id,merchant_name,order_ref,total_amount,card_paid_amount,voucher_paid_amount,voucher_brand_key,payment_evidence,order_at,items,txn_id,review_status,match_confidence,duplicate_of,voucher_draws";
-export const WORKFLOW_VOUCHER_COLUMNS = "id,gmail_message_id,code,brand_key,face_value,purchased_at,txn_id,match_confidence";
-const MARKETPLACE = new Set(["swiggy", "zomato", "bigbasket", "amazon", "blinkit"]);
+export const WORKFLOW_VOUCHER_COLUMNS = "id,gmail_message_id,code,brand_key,face_value,purchased_at,txn_id,match_confidence,raw_subject,funding_source";
+export const WORKFLOW_TXN_COLUMNS = "id,amount_inr,txn_at,merchant,txn_type,gmail_message_id";
+const MARKETPLACE = new Set(["swiggy", "zomato", "bigbasket", "amazon", "blinkit", "district", "eazydiner", "bookmyshow"]);
 export const orderBrandKey = (o: { source: string; merchant_name: string | null }) =>
   normalizeBrand(MARKETPLACE.has(o.source) ? o.source : o.merchant_name ?? o.source);
 const rank = (o: WorkflowOrder) => orderMatchRank({ source: o.source, itemsCount: o.items?.length ?? 0 });
@@ -31,12 +34,12 @@ const round = (n: number) => Math.round(n * 100) / 100;
 const userReviewed = (o: WorkflowOrder) => o.review_status === "confirmed" &&
   (Boolean(o.match_reviewed_at) || o.match_confidence === "medium" || o.match_confidence === "low");
 
-export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: WorkflowVoucher[]; txns: TxnLite[] }) {
+export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: WorkflowVoucher[]; txns: TxnLite[]; bookings?: PortalBooking[] }) {
   const orders = input.orders.map(o => ({ ...o }));
   // A resent or quoted email repeats a voucher. Only its first row is money.
   const vouchers = withoutRepeats(input.vouchers).map(v => ({ ...v }));
   const active = orders.filter(o => !isObsoleteAmazonDeliveryOrder(o));
-  const stats = { matched: 0, autoConfirmed: 0, promoted: 0, pending: 0, duplicates: 0, voucherFunding: 0, splits: 0, likelyVoucher: 0, invalidReleased: 0 };
+  const stats = { matched: 0, autoConfirmed: 0, promoted: 0, pending: 0, duplicates: 0, voucherFunding: 0, splits: 0, likelyVoucher: 0, invalidReleased: 0, fundingReleased: 0 };
   for (const o of active) {
     // Wallet-only receipts historically stored a null card portion, which the
     // matcher interpreted as the entire total. Explicit full-voucher evidence
@@ -61,13 +64,28 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
     o.kind === kind && o.payment_evidence !== "manual" && o.review_status !== "rejected" && !userReviewed(o)
   ).map(o => ({ ...o, itemsCount: o.items?.length ?? 0, merchantKey: orderBrandKey(o) }))));
   const blockedTransfers = new Set<string>();
+  // Who held each charge before the clean-up, and what their receipts prove:
+  // the shop's billing name, and the minute it was paid.
+  const holders = new Map(active.filter(o => o.txn_id && o.review_status === "confirmed" && o.match_confidence === "high").map(o => [o.txn_id!, o]));
+  const proven: { shop: string | null; charge: string | null }[] = [];
+  const paidAt = new Map<string, string>();
   for (const a of dedupActions) {
     if (a.kind === "transfer") {
       const primary = byId.get(a.primaryId)!;
       const txn = input.txns.find(t => t.id === a.txnId);
-      if (!txn || !isOrderTxnPairCompatible(primary, txn) || vouchers.some(v => v.txn_id === a.txnId)) { blockedTransfers.add(a.primaryId); continue; }
+      // Paid twice within minutes: the fuller receipt belongs to the nearer charge.
+      const away = (t: TxnLite) => Math.abs(Date.parse(t.txn_at) - Date.parse(primary.order_at));
+      const nearer = !!txn && hasClockTime(txn) && input.txns.some(t => t.id !== txn.id && hasClockTime(t)
+        && isOrderTxnPairCompatible(primary, t) && hasOrderTxnAffinity(primary, t) && away(t) < away(txn));
+      if (!txn || nearer || !isOrderTxnPairCompatible(primary, txn) || vouchers.some(v => v.txn_id === a.txnId)) { blockedTransfers.add(a.primaryId); continue; }
       // Re-evaluate using the receiving receipt's merchant and competing
-      // evidence in the ordinary matching pass below.
+      // evidence in the ordinary matching pass below. When both receipts name
+      // the same shop, the confirmed one already proved what the bank calls it.
+      const holder = holders.get(txn.id);
+      if (holder && holder.id !== primary.id && hasSimilarMerchantName(primary, { ...txn, merchant: holder.merchant_name })) {
+        proven.push({ shop: primary.merchant_name, charge: txn.merchant });
+        paidAt.set(primary.id, holder.order_at);
+      }
       Object.assign(primary, { txn_id: a.txnId, match_confidence: "low", review_status: "pending", duplicate_of: null });
     } else if (a.kind === "unflag") byId.get(a.id)!.duplicate_of = null;
     else {
@@ -76,19 +94,35 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
       stats.duplicates++;
     }
   }
+  // A voucher pinned to the other shop's charge is proof of a wrong link, and it
+  // also hides that charge from the vouchers it really paid for. Let it go.
+  const merchants = new Map(input.txns.map(t => [t.id, t.merchant]));
+  const misfunded = new Set<string>();
+  for (const v of vouchers) {
+    const sold = voucherIssuer(v), paid = v.txn_id ? chargeIssuer(merchants.get(v.txn_id)) : null;
+    if (!sold || !paid || sold === paid) continue;
+    Object.assign(v, { txn_id: null, match_confidence: null });
+    misfunded.add(v.id); stats.fundingReleased++;
+  }
   const used = new Set([
-    ...orders.map(o => o.txn_id), ...input.vouchers.map(v => v.txn_id),
+    ...orders.map(o => o.txn_id), ...input.vouchers.filter(v => !misfunded.has(v.id)).map(v => v.txn_id),
   ].filter((id): id is string => !!id));
   const batches = new Map<string, WorkflowVoucher[]>();
   for (const v of vouchers) batches.set(v.gmail_message_id, [...batches.get(v.gmail_message_id) ?? [], v]);
+  const ishop = matchIshopBookings(input.bookings ?? [], input.txns, used);
   for (const batch of [...batches.values()].sort((a, b) => a[0].purchased_at.localeCompare(b[0].purchased_at))) {
     // Existing funding is retained; do not steal a card charge from an order.
     if (batch.some(v => v.txn_id)) continue;
-    const match = matchVoucherBatchToCharge({ faceValue: batch.reduce((sum, v) => sum + v.face_value, 0), purchasedAt: batch[0].purchased_at, voucherCount: batch.length }, input.txns, used);
+    const issuer = voucherIssuer(batch[0]);
+    const booked = ishop.get(batch[0].gmail_message_id);
+    const match = issuer === "ishop" ? (booked && !used.has(booked.txnId) ? booked : null)
+      : issuer !== "gyftr" ? null : matchVoucherBatchToCharge({ faceValue: batch.reduce((sum, v) => sum + v.face_value, 0), purchasedAt: batch[0].purchased_at, voucherCount: batch.length }, input.txns, used);
     if (!match) continue;
     for (const v of batch) Object.assign(v, { txn_id: match.txnId, match_confidence: match.confidence });
     used.add(match.txnId); stats.voucherFunding += batch.length;
   }
+  const learned = learnedBillingNames([...orders.filter(o => o.txn_id && userReviewed(o)).map(o => ({ shop: o.merchant_name, charge: merchants.get(o.txn_id!) ?? null })), ...proven]);
+  const billed = new Map(active.map(o => [o.id, { ...o, billed_as: learnedFor(learned, o.merchant_name) }]));
   const eligible = active.filter(o => !o.duplicate_of && o.review_status !== "rejected");
   // Narrow ordinary matching by amount before the shared guard parses dates.
   // Neighbouring rupee buckets cover the full ₹0.75 tolerance; restore input
@@ -103,7 +137,10 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
   }
   const candidates = eligible.filter(o => (!o.txn_id || o.review_status === "pending") && !(o.kind === "order" && o.voucher_paid_amount != null && o.voucher_paid_amount >= (o.total_amount ?? Infinity)))
     .sort((a, b) => rank(b) - rank(a) || a.order_at.localeCompare(b.order_at) || a.id.localeCompare(b.id));
-  for (const o of candidates) {
+  // Two rounds: what can be proven claims its charge first, so a guess for one
+  // shop can never sit on a charge that carries another shop's name.
+  for (const [round, o] of [...candidates.map(o => [1, o] as const), ...candidates.map(o => [2, o] as const)]) {
+    if (round === 2 && o.txn_id && o.review_status === "confirmed") continue;
     const available = new Set(used);
     // Pending proposals may become automatic, but never change their proposed
     // charge behind the user's back, nor release somebody else's claim.
@@ -112,14 +149,19 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
     const bucket = Math.floor(amount ?? NaN);
     const pool = [...new Set([bucket - 1, bucket, bucket + 1])].flatMap(key => byRupee.get(key) ?? [])
       .sort((a,b) => txnPositions.get(a)! - txnPositions.get(b)!);
-    const match = matchOrderToTxn(o, pool, available);
+    const match = matchOrderToTxn(billed.get(o.id)!, pool, available);
     if (!match || (o.txn_id && match.txnId !== o.txn_id)) continue;
     const charge = input.txns.find(t => t.id === match.txnId)!;
-    const namedMatch = hasOrderTxnAffinity(o, charge);
+    const named = hasOrderTxnAffinity(billed.get(o.id)!, charge);
+    const clock = hasClockTime(charge) ? charge.txn_at : paidAt.get(o.id);
     const rival = eligible.some(other => other.id !== o.id && (!other.txn_id || other.txn_id === charge.id)
       && isOrderTxnPairCompatible(other, charge)
-      && (!namedMatch || hasOrderTxnAffinity(other, charge) || hasSimilarMerchantName(other, charge)));
+      // Same amount, but the charge names this shop and not that one, or that
+      // order was half a day away while this one was minutes away.
+      && !(named && !hasOrderTxnAffinity(billed.get(other.id)!, charge) && !hasSimilarMerchantName(other, charge))
+      && !(clock && clockSettles(clock, o.order_at, [other.order_at], named)));
     const confidence = rival ? "low" : match.confidence;
+    if (round === 1 && confidence !== "high") continue;
     if (o.txn_id) {
       if (confidence === "high") {
         o.review_status = "confirmed"; o.match_confidence = "high"; stats.promoted++;

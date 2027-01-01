@@ -10,7 +10,7 @@ describe("passwordCandidates", () => {
     expect(passwordCandidates("indusind", inputs)).toEqual(["abcd0501"]);
     expect(passwordCandidates("idfc", inputs)).toEqual(["0501"]);
     expect(passwordCandidates("au", inputs)).toEqual(["ABCD0501"]);
-    expect(passwordCandidates("hdfc", inputs)).toEqual(["ABCD1111", "ABCD2222"]);
+    expect(passwordCandidates("hdfc", inputs)).toEqual(["ABCD1111", "ABCD2222", "ABCD0501"]);
     expect(passwordCandidates("axis", inputs)).toEqual(["ABCD0501", "ABCD1111", "ABCD2222"]);
   });
 
@@ -33,7 +33,7 @@ describe("passwordCandidates", () => {
   });
 
   it("removes duplicate last-4s", () => {
-    expect(passwordCandidates("hdfc", { ...inputs, last4s: ["1111", "1111"] })).toEqual(["ABCD1111"]);
+    expect(passwordCandidates("hdfc", { ...inputs, last4s: ["1111", "1111"] })).toEqual(["ABCD1111", "ABCD0501"]);
   });
 });
 
