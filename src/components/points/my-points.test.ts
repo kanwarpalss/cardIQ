@@ -6,6 +6,7 @@ import { mapCards, pointsCards } from "@/lib/points/wallet";
 import type { RedemptionsData } from "@/lib/redemptions-data";
 import MyPoints, { type MyPointsProps } from "./MyPoints";
 import TransferMap from "./TransferMap";
+import { PasswordHint, PickPoints } from "./Unlock";
 
 // Made-up cards, endings and balances.
 const NOW = new Date("2026-12-28T06:00:00Z");
@@ -94,6 +95,50 @@ describe("what needs him", () => {
   it("says when the email check has a problem, and stays quiet when it hasn't", () => {
     expect(render()).not.toContain('role="alert"');
     expect(text(render({ email: { at: null, problem: "The daily check couldn’t open your mailbox." } }))).toContain("The daily check couldn’t open your mailbox.");
+  });
+});
+
+describe("statements that need him", () => {
+  const ICICI = { ...DATA, cards: [card("e", "icici_emeralde_private_metal")] };
+  it("a card whose statements only add up asks for its first balance", () => {
+    const t = text(render({ data: { ...ICICI, rewards: [] } }));
+    expect(t).toContain("needs its balance typed once, from the bank's app. After that, each statement adds what you earned. Type balance".replace("bank's", "bank’s"));
+    expect(t).not.toContain("is your last typed one");
+  });
+  it("a worked-out balance says about, on the row and in the note under the table", () => {
+    const html = render({ data: { ...ICICI, rewards: [{ ...balance("e", 123200), notes: "About: 1,20,000 on 5 Oct 2026, plus 3,200 from statements since" }] } });
+    expect(row(html, "Emeralde")).toContain("About 1,23,200 Updated 15 Dec You + statements");
+    expect(html).toContain("about 1,23,200, change");
+    expect(text(html)).toContain("A balance marked “about” is your last typed one plus what statements say you earned, so type it again after you redeem.");
+  });
+  it("a typed balance on the same card does not", () => {
+    expect(text(render({ data: { ...ICICI, rewards: [balance("e", 123200)] } }))).not.toMatch(/About 1,23,200|is your last typed one/);
+  });
+  it("the password box says what the password is made of, and whose", () => {
+    const hint = (product_key: string, owner: string | null) => text(renderToStaticMarkup(createElement(PasswordHint, { card: { product_key, last4: "7301", owner } })));
+    expect(hint("axis_magnus_burgundy", "Papa")).toBe("First 4 letters of Papa’s name as printed on the card, in CAPITALS, then their birth day and month. Like RAVI0507 Or: The same 4 letters, then the card’s last 4 digits. Like RAVI7301");
+    expect(hint("hsbc_travelone", null)).toContain("then the card’s last 6 digits. Like 050780123456");
+  });
+});
+
+describe("tapping the figure in an opened statement", () => {
+  const draw = (answer: Parameters<typeof PickPoints>[0]["answer"]) => renderToStaticMarkup(createElement(PickPoints, { card: pointsCards(DATA, NOW)[0], answer, onSaved: async () => {}, onCancel: () => {} }));
+  it("offers the statement's own points lines, a balance never below zero, and a box for anything else", () => {
+    const html = draw({ pick: "balance", base: null, statements: [{ closed_on: "2026-10-22", lines: [{ text: "Opening · Redeemed · Closing", figures: [] }, { text: "", figures: [40000, -500, 43100] }] }] });
+    expect(text(html)).toBe("Tap your points balance in the statement to 22 Oct 2026. Opening · Redeemed · Closing 40,000 43,100 Save Cancel");
+    expect(html).toContain('placeholder="Not listed? Type it"');
+  });
+  it("goes month by month when points are added up, and can take some back", () => {
+    const t = text(draw({ pick: "earned", base: { balance: 1, as_of: "2026-10-01" }, statements: [{ closed_on: "2026-10-18", lines: [{ text: "Points earned", figures: [-500] }] }, { closed_on: "2026-11-18", lines: [] }] }));
+    expect(t).toBe("Tap the points you earned in the statement to 18 Oct 2026 (1 of 2). Points earned -500 Next Cancel");
+  });
+  it("warns when a month in between has no email, and only then", () => {
+    const answer = (as_of: string) => ({ pick: "earned" as const, base: { balance: 1, as_of }, statements: [{ closed_on: "2026-11-18", lines: [] }] });
+    expect(text(draw(answer("2026-09-20")))).toContain("A month in between has no statement email, so the total may be low.");
+    expect(text(draw(answer("2026-10-20")))).not.toContain("no statement email");
+  });
+  it("says so when no line mentions points", () => {
+    expect(text(draw({ pick: "balance", base: null, statements: [{ closed_on: "2026-10-22", lines: [] }] }))).toContain("It opened, but no line in it mentions points.");
   });
 });
 

@@ -9,7 +9,7 @@ import { placeName } from "@/lib/award-prices/places";
 import { loadRuns, loadSavedPrices, pricesHealth, type PriceRun, type SavedPrice } from "@/lib/award-prices/saved";
 import { SEED } from "@/lib/award-prices/seed";
 import { loadDeals, type DealsData } from "@/lib/deals/load";
-import { emailState } from "@/lib/points/accounts";
+import { emailState, type LockedStatement } from "@/lib/points/accounts";
 import { planOffers, scoreCards, sortOffers } from "@/lib/points/offers";
 import { isText, useRemembered } from "@/lib/points/remembered";
 import type { PointsRoute, PointsView, Trip } from "@/lib/points/trip";
@@ -20,7 +20,7 @@ import { partnerAccounts, type PartnerExpiry } from "@/lib/transfer-partners/par
 import type { ProgramKey } from "@/lib/transfer-partners/programs";
 import AccountSheet from "./AccountSheet";
 import Deals from "./Deals";
-import MyPoints, { type EmailState, type LockedStatement } from "./MyPoints";
+import MyPoints, { type EmailState } from "./MyPoints";
 import PartnerSheet from "./PartnerSheet";
 import Plan from "./Plan";
 import { removeDeal, saveDeal } from "./saves";
