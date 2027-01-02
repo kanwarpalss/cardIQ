@@ -195,6 +195,8 @@ Moved here from the retired `HANDOFF.md` (2026-12-06); it was the one part of it
 
 ## §7 Known Issues
 
+**Old Orders without saved mail headers:** A retired row only leaves Orders when its saved sender proves it was never a purchase. An older row with no saved sender stays visible unless another rule safely excludes it.
+
 **Performance evidence — 2 Jan 2027:** Signed-in Safari completed empty Gmail sync in 24.33 s at 390 px and 40.15 s at 1,440 px, with zero errors. The Orders pass accounted for most of the time and variability. The earlier server-only check totaled 12.37 s. Spend and Orders loaded at both widths, and all-cards Spend made zero statement-date requests.
 
 **Fixed in review — 2 Jan 2027:** a second month with the same total was skipped as a copy yet marked checked; a wipe lost the rows statements had added; a late foreign charge could lose its billed rupees; charges on an unknown default card vanished silently; a month's bank fees could be added twice once a replacement card came into use; a save that failed part-way could strand half a statement's rows; a row could be missed if the ledger grew while it was read. None had touched saved data: no statement had been checked from the screen, and no fee row sits on a replaced card.
@@ -367,6 +369,8 @@ The signed-in MacBook Pro Safari check used the Mini at 390 and 1,440 pixels. Ho
 Earlier handoffs are in the archive. Current open issues are in §7.
 
 ## §10 Deployment
+
+- **Orders cleanup, 2027-01-02:** the receipt reader and ledger changes are in `18e0c94`. The Mini's web process and Gmail worker reloaded, and Vercel completed production. All 2,871 tests, types, lint, and production build passed. The Orders API was checked read-only on actual saved receipts. Phone and laptop rendering used synthetic receipts because the signed-in Safari check timed out. Includes a follow-up to make the two Orders filters tappable in mobile WebKit.
 
 - **Names, categories and receipt links, 2027-01-02:** application source `9e2ea8e` on Vercel and the Mini (build `gYGi8KXNhYJKnbN2XUGzI`); `cardiq`, `cardiq-gmail` and `cardiq-rewards` reloaded. Login answered on both and a signed-out request was turned away. All 2,866 tests, types, lint and the build passed. Not looked at signed in.
 - Gmail worker release `6d2ba4f` on Mini and Vercel. Migration `20270102042952_gmail_refresh_jobs` applied. PM2 `cardiq-gmail` checks every 30 min, picks up an idle request within 15 s. First run 18.3 s, zero new seen mail, no errors.

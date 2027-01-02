@@ -472,10 +472,10 @@ export default function OrdersTab({ onReview }: { onReview?: (focus: import("./R
           placeholder="Search item, merchant, order #…"
           className="flex-1 min-w-[180px] bg-ink border border-rim rounded-lg px-3 py-1.5 text-sm text-mist placeholder:text-mist/30 focus:border-gold/40 outline-none" />
         <select aria-label="Order source" value={source} onChange={(e) => setSource(e.target.value)}
-          className="record-select min-h-9">
+          className="record-select">
           {sources.map((s) => <option key={s} value={s}>{s === "all" ? "All sources" : orderSourceLabel(s)}</option>)}
         </select>
-        <select aria-label="Order payment link" value={link} onChange={e => setLink(e.target.value as LinkFilter)} className="record-select min-h-9">
+        <select aria-label="Order payment link" value={link} onChange={e => setLink(e.target.value as LinkFilter)} className="record-select">
           <option value="all">All payments</option><option value="linked">Card-linked</option><option value="unlinked">Unlinked</option>
         </select>
 
