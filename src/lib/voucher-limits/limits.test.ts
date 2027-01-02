@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { VOUCHER_LIMITS, NO_VOUCHER_BONUS } from "./rules";
 import {
   addMonths, buildLimitCharges, chargeDescriptor, estimatePurchase, limitMonths,
-  monthUsage, pairBookings, parseIshopBooking, periodFor, portalActivity, purchaseRoom, voucherRoom,
+  monthUsage, noBonusBrands, pairBookings, parseIshopBooking, periodFor, portalActivity, purchaseRoom, voucherRoom,
   type IssuedVoucher, type PortalBooking, type PortalTxn,
 } from "./limits";
 import { CARD_REGISTRY } from "../cards/registry";
@@ -237,6 +237,28 @@ describe("iShop confirmations", () => {
     const january = [txn("2026-01-10", 2_000, "i shop", { txn_at: "2026-01-10T09:00:00+05:30" })];
     expect(use(epm, january, "2026-01", [booking("b", "2026-01-10T03:29:00Z", 2_000)], [v("Swiggy Money", 2_000, "AAA111")]).total.used).toBe(300);
   });
+  describe("brands that stopped earning on iShop", () => {
+    const bonusOn = (brand: string, txn_at: string) => {
+      const id = `t${++n}`;
+      const bought: IssuedVoucher = { txn_id: id, gmail_message_id: "b", brand, face_value: 2_000, code: "AAA111" };
+      const charge = txn("2026-12-10", 2_000, "i shop", { id, txn_at });
+      return buildLimitCharges(epm, [charge], [], [bought]).charges[0];
+    };
+    it.each([
+      "Zomato", "Zomato Gift Card", "Apple", "Apple Premium Reseller", "Bhima Jewellers - Gold Jewellery", "Caratlane Diamond Jewellery", "Caratlane Jewellery",
+      "Shaya by CaratLane Silver Jewellery", "Euphoria Gold Coin", "Giva Gold Jewellery", "Giva Silver Jewellery", "GRT Jewellers",
+      "Jos Alukkas Gold Jewellery", "Joyalukkas Diamond & Platinum", "Joyalukkas Gold Jewellery", "Mia E-Gift Card",
+    ])("%s counts no bonus from 2 January 2027 in India, and its usual bonus before", brand => {
+      expect(bonusOn(brand, "2027-01-01T23:59:59+05:30")).toMatchObject({ bonus: 300, note: null });
+      expect(bonusOn(brand, "2027-01-02T00:00:00+05:30")).toMatchObject({ bonus: 0, base: 60, note: expect.stringMatching(/^No bonus on /) });
+    });
+    it.each(["Amazon Pay", "Swiggy Money", "Kalyan Jewellers Gold Jewellery", "Tanishq Studded", "Mia By Tanishq", "Reliance Jewels"])("%s stays without a bonus from February 2026 on", brand => {
+      expect(["2026-01-31", "2026-02-01", "2027-01-01", "2027-01-02", "2027-06-01"].map(day => bonusOn(brand, `${day}T12:00:00+05:30`).bonus)).toEqual([300, 0, 0, 0, 0]);
+    });
+    it.each(["Amazon Shopping", "Amazon Fresh", "Starbucks", "Campus", "Estele", "Titan", "Taneira", "Pineapple House", "Miami Grill", "Applebee's"])("%s keeps its bonus", brand => {
+      expect(bonusOn(brand, "2027-01-02T12:00:00+05:30")).toMatchObject({ bonus: 300, note: null });
+    });
+  });
   it("an iShop order never relabels a SmartBuy purchase made the same minute", () => {
     const pill = txn("2026-12-10", 6_000, "pharmeasy via smartbuy", { txn_at: "2026-12-10T10:20:00+05:30" });
     const vouchers: IssuedVoucher[] = [{ txn_id: null, gmail_message_id: "b", brand: "Uber", face_value: 6_000, code: "AAA111" }];
@@ -285,5 +307,18 @@ describe("the rules themselves", () => {
     expect(spec.periods.map(p => p.from)).toEqual(spec.periods.map(p => p.from).sort());
     expect(spec.earns.some(r => r.match.test("never seen before"))).toBe(true);
     expect(spec.earns.find(r => r.kind === "voucher" && r.times > 1)!.times).toBe(spec.voucherTimes);
+  });
+  it("names every no-bonus brand it acts on, and shows the newest list", () => {
+    const lists = epm.noBonusBrands!;
+    expect(lists.map(list => list.from)).toEqual(["2026-02-01", "2027-01-02"]);
+    for (const list of lists) {
+      for (const name of list.names.split(/, | and /)) {
+        expect(name).toMatch(list.match);
+        expect(epm.rules.filter(rule => /none on|No bonus since/.test(rule)).join(" ")).toContain(name);
+      }
+    }
+    expect(epm.except).toBe(lists.at(-1)!.names);
+    expect(noBonusBrands(epm, "2026-01-31")).toBeUndefined();
+    expect(noBonusBrands(infinia, "2027-01-02")).toBeUndefined();
   });
 });

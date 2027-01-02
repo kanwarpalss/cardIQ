@@ -1,4 +1,5 @@
 import { fmtRupees } from "../format";
+import { noBonusBrands } from "../voucher-limits/limits";
 import { VOUCHER_LIMITS } from "../voucher-limits/rules";
 import { brandSearch, type IshopRate, type VoucherListing } from "./catalog";
 
@@ -42,12 +43,12 @@ export function voucherRewards(row: VoucherListing, day: string): string[] {
     if (row.evidence === "purchase history") return ["Current iShop card rewards unchecked"];
     const spec = VOUCHER_LIMITS.icici_emeralde_private_metal;
     const variant = brandSearch(`${row.id} ${row.name}`);
-    const excluded = spec.noBonusBrands && day >= spec.noBonusBrands.from && spec.noBonusBrands.match.test(variant);
-    if (excluded) return ["1X base on Emeralde Private if eligible · no iShop bonus on this voucher"];
+    // What iShop shows on the voucher today beats the dated list, which is only for vouchers with no rate to read.
     const groups = ishopGroups(row, "points");
     if (groups.length) return groups.map(({ pays, on }) => pays > 0
       ? `${pays}X Emeralde Private${on} · eligible iShop checkout, subject to bonus limits`
       : `No iShop points bonus${on} · 1X base on Emeralde Private if eligible`);
+    if (noBonusBrands(spec, day)?.match.test(variant)) return ["1X base on Emeralde Private if eligible · no iShop bonus on this voucher"];
     if (row.evidence === "catalogue") return ["iShop’s points rate couldn’t be read · check it at checkout"];
     if (/\bamazon\b/.test(variant) && !/\bamazon (?:shopping|fresh|prime|pay)\b/.test(variant)) {
       return ["Emeralde Private · reward rate needs the exact Amazon voucher type"];

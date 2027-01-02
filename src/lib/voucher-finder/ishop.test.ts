@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { emptyCatalogue, findVouchers, type VoucherListing } from "./catalog";
+import { emptyCatalogue, findVouchers, voucherListing, type VoucherListing } from "./catalog";
 import { ishopCash, voucherRewards } from "./comparison";
 import { withIshopHistory } from "./ishop-history";
 import { catalogueCrawler, emptyRefresh } from "./refresh";
@@ -42,6 +42,14 @@ describe("iShop's voucher list", () => {
     expect(voucherRewards(rows[1], today)[0]).toMatch(/^No iShop points bonus/);
     expect(voucherRewards(rows[3], today).join()).not.toMatch(/6X/);
     expect(ishopCash(rows[3])).toEqual([]);
+  });
+
+  it("trusts the rate iShop shows today over the dated no-bonus list", () => {
+    expect(voucherRewards(one(card("Zomato", "Zomato E-Voucher INR 500", "6X Points")), today)[0]).toMatch(/^6X/);
+    expect(voucherRewards(one(card("Zomato", "Zomato E-Voucher INR 500", "")), today)[0]).toMatch(/^No iShop points bonus/);
+    // With no rate to read, the dated list still stops a 6X guess.
+    expect(voucherRewards(voucherListing("ishop", "zomato", "Zomato", "bank terms"), today)[0]).toMatch(/^1X.*no iShop bonus/);
+    expect(voucherRewards(voucherListing("ishop", "zomato", "Zomato", "bank terms"), "2027-01-01")[0]).toMatch(/^6X/);
   });
 
   it("surfaces an offer it can't read and refuses to guess its rate", () => {

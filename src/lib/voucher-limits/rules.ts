@@ -19,6 +19,8 @@ export type EarnRule = { match: RegExp; kind: PurchaseKind; label: string; times
 /** Limits from the first of `from` (YYYY-MM) until the next period starts. */
 export type LimitPeriod = { from: string; voucherCap?: number; totalCap: number; dailyCap?: number };
 
+export type NoBonusBrands = { from: string; match: RegExp; names: string };
+
 export type VoucherLimitSpec = {
   product_key: string;
   /** What to buy, and where, to earn the bonus. */
@@ -38,8 +40,8 @@ export type VoucherLimitSpec = {
   /** The bank's text never says what was bought, so ask the iShop emails. */
   ishopEmails?: true;
   earns: EarnRule[];
-  /** Voucher brands that stopped earning the bonus. */
-  noBonusBrands?: { from: string; match: RegExp; names: string };
+  /** Voucher brands that earn no bonus. Each list holds from its day until the next; add a list, never edit an old one. */
+  noBonusBrands?: NoBonusBrands[];
   periods: LimitPeriod[];
   rules: string[];
   sources: Source[];
@@ -95,12 +97,20 @@ const INFINIA: VoucherLimitSpec = {
   checked_on: "2026-12-27",
 };
 
-const ISHOP_NO_BONUS = "Amazon Pay, Swiggy, Kalyan Jewellers, Tanishq and Reliance Jewels";
+const ISHOP_NO_BONUS: NoBonusBrands[] = [
+  { from: "2026-02-01", match: /amazon pay|swiggy|kalyan|tanishq|reliance jewels/i,
+    names: "Amazon Pay, Swiggy, Kalyan Jewellers, Tanishq and Reliance Jewels" },
+  // Dated from the day cardIQ first read iShop's whole list, which shows a rate for every voucher but not since when.
+  { from: "2027-01-02",
+    match: /amazon pay|swiggy|kalyan|tanishq|reliance jewels|\bapple\b|zomato|bhima|caratlane|\bshaya\b|euphoria|\bgiva\b|\bgrt\b|alukkas|\bmia\b/i,
+    names: "Amazon Pay, Apple, Bhima, CaratLane, Euphoria, Giva, GRT, Jos Alukkas, Joyalukkas, Kalyan Jewellers, Mia, Reliance Jewels, Shaya, Swiggy, Tanishq and Zomato" },
+];
+const [ISHOP_FROM_FEBRUARY, ISHOP_NOW] = ISHOP_NO_BONUS;
 
 const EMERALDE: VoucherLimitSpec = {
   product_key: "icici_emeralde_private_metal",
   shop: "iShop vouchers",
-  except: ISHOP_NO_BONUS,
+  except: ISHOP_NOW.names,
   portal: "iShop",
   unit: 200,
   base: 6,
@@ -115,21 +125,19 @@ const EMERALDE: VoucherLimitSpec = {
     { match: /\bvoucher/, kind: "voucher", label: "Voucher", times: 6 },
     { match: /./, kind: "other", label: "iShop purchase", times: 6 },
   ],
-  noBonusBrands: {
-    from: "2026-02-01",
-    match: /amazon pay|swiggy|kalyan|tanishq|reliance jewels/i,
-    names: ISHOP_NO_BONUS,
-  },
+  noBonusBrands: ISHOP_NO_BONUS,
   periods: [{ from: "2025-10", totalCap: 18_000, dailyCap: 10_000 }],
   rules: [
     "Vouchers, flights and buses earn 6X: 6 ordinary points and 30 bonus points for every full ₹200. Hotels earn 12X.",
     "Bonus stops at 18,000 points a month and 10,000 in one day, for everything on iShop together. There is no separate voucher limit.",
     "ICICI publishes both limits. That the month runs from the 1st, and that only bonus points count, comes from Card Maven rather than ICICI.",
-    `No bonus since 1 February 2026 on ${ISHOP_NO_BONUS} vouchers.`,
+    `No bonus since 1 February 2026 on ${ISHOP_FROM_FEBRUARY.names} vouchers.`,
+    "From 2 January 2027 cardIQ also counts none on Apple, Bhima, CaratLane, Euphoria, Giva, GRT, Jos Alukkas, Joyalukkas, Mia, Shaya and Zomato. iShop’s own list shows no points on them but not when that began, so earlier purchases still count a bonus here.",
     "ICICI’s iShop FAQ lists a 2.5% card processing fee on select vouchers, including Amazon e-Pay, Flipkart and Swiggy Money. Net Banking has no processing fee on those vouchers. Check the final checkout quote.",
   ],
   sources: [
     { label: "ICICI Bank, iShop FAQ and voucher fees", url: "https://www.icici.bank.in/ishop/faqs" },
+    { label: "iShop, voucher list with points, read 2 January 2027", url: "https://www.ishoprewards.com/shopping-vouchers-list" },
     { label: "CheQ, iShop brand exclusions and base earn", url: "https://cheq.one/blog/icici-credit-card-devaluation-2026" },
     { label: "ICICI Bank, iShop limits (PDF)", url: "https://d35fe9hjas7aql.cloudfront.net/ishop1.0/prod/generic/pdf/capping_v6.pdf", date: "2025-10-07" },
     { label: "Card Maven, Emeralde Private Metal", url: "https://cardmaven.in/icici-bank-emeralde-private-metal-credit-card-review/" },

@@ -8,7 +8,7 @@
 // in the month of the purchase it reverses, and rupees round down to whole
 // steps. A refund with no matching purchase frees nothing and is reported.
 
-import type { LimitPeriod, PurchaseKind, VoucherLimitSpec } from "./rules";
+import type { LimitPeriod, NoBonusBrands, PurchaseKind, VoucherLimitSpec } from "./rules";
 import { istDay } from "../rewards/dates";
 import { voucherKey } from "../voucher-repeats";
 
@@ -81,6 +81,11 @@ const bonusPerStep = (spec: VoucherLimitSpec, times: number) => spec.base * (tim
 /** The rules in force that month, or null before the first month we know. */
 export function periodFor(spec: VoucherLimitSpec, month: string): LimitPeriod | null {
   return [...spec.periods].filter(p => p.from <= month).sort((a, b) => b.from.localeCompare(a.from))[0] ?? null;
+}
+
+/** The brands earning no bonus on this day (YYYY-MM-DD): the newest list that had started. */
+export function noBonusBrands(spec: VoucherLimitSpec, day: string): NoBonusBrands | undefined {
+  return spec.noBonusBrands?.filter(list => list.from <= day).sort((a, b) => b.from.localeCompare(a.from))[0];
 }
 
 /** Whole-word start, so "MULTI SHOP" is not "I SHOP". */
@@ -208,8 +213,8 @@ export function buildLimitCharges(
 
   const charges = rows.map(({ txn, bought, rule, day, refunded }): LimitCharge => {
     const net = (paise(txn.amount_inr) - refunded) / 100;
-    const blocked = spec.noBonusBrands && day >= spec.noBonusBrands.from
-      ? bought.filter(v => spec.noBonusBrands!.match.test(v.brand)) : [];
+    const noBonus = noBonusBrands(spec, day);
+    const blocked = noBonus ? bought.filter(v => noBonus.match.test(v.brand)) : [];
     const face = bought.reduce((sum, v) => sum + v.face_value, 0);
     const blockedFace = blocked.reduce((sum, v) => sum + v.face_value, 0);
     const earning = blockedFace > 0 && face > 0 ? net * (1 - blockedFace / face) : net;
