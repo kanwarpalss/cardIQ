@@ -73,6 +73,7 @@ const KNOWN_MERCHANTS: { match: RegExp; name: string }[] = [
   { match: /^harvey\s+norm/i,          name: "Harvey Norman" },
   { match: /^ticketm/i,                name: "Ticketmaster" },
   { match: /^iherb/i,                  name: "iHerb" },
+  { match: /^(?:www\s+)?daily\s*ob/i,  name: "DailyObjects" },
   { match: /^lovevery/i,               name: "Lovevery" },
   { match: /^lotte\s+duty/i,           name: "Lotte Duty Free" },
   { match: /^michael\s+kor/i,          name: "Michael Kors" },

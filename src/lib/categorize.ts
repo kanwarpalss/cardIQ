@@ -223,7 +223,7 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
   {
     category: "Healthcare",
     subcategory: "Diagnostics",
-    keywords: ["thyrocare", "lal pathlabs", "metropolis"],
+    keywords: ["thyrocare", "lal pathlabs", "metropolis", "orange health"],
   },
   {
     category: "Healthcare",

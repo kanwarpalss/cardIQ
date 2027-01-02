@@ -30,6 +30,7 @@ describe("what a shop is called", () => {
     ["UBER *EATS", "Uber Eats"],
     ["UBER INDIA", "Uber"],
     ["BKG*Hotel a", "Booking.com"],
+    ["PAY*DAILYOB", "DailyObjects"],
     ["LIFE INSURANCE CORPORA", "LIC"],
     // The gateway's half of "X*Y" says more than a bare web ending.
     ["TARGET*COM", "Target"],
@@ -91,6 +92,7 @@ describe("where a shop is filed", () => {
     ["Cessna Lifeline", "Pets", "Vet & Grooming"],
     ["Indian Railways", "Transport", "Metro & Rail"],
     ["Booking.com", "Travel", "Hotels"],
+    ["Orange Health", "Healthcare", "Diagnostics"],
     ["Fittr", "Sports & Fitness", "Gym & Fitness"],
     ["MyGate", "Home & Bills", null],
     ["The Rameshwaram Cafe", "Dining", null],
