@@ -1,6 +1,6 @@
 import { gunzipSync } from "node:zlib";
 import { setTimeout as wait } from "node:timers/promises";
-import { STOREFRONTS, voucherSlug, type StoreCatalogue, type Storefront, type VoucherCatalogue, type VoucherListing } from "./catalog";
+import { STOREFRONTS, voucherMatches, voucherSlug, type StoreCatalogue, type Storefront, type VoucherCatalogue, type VoucherListing } from "./catalog";
 import { parseGyftrOffers, parseIshopFaq, parseIshopOffers, parseSitemap, parseSmartbuy, parseWoohoo, readVoucherDetail, URLS } from "./sources";
 
 const MAX_BYTES = 3 * 1024 * 1024;
@@ -19,7 +19,12 @@ const sources: Partial<Record<Storefront, SourcePage[]>> = {
   ],
   woohoo: [
     { url: URLS.woohooMap, parse: body => parseSitemap("woohoo", body), minimum: 100 },
+    { url: URLS.woohooExplore, parse: parseWoohoo, minimum: 10 },
     { url: URLS.woohoo, parse: parseWoohoo, minimum: 10 },
+  ],
+  smartbuyWoohoo: [
+    { url: URLS.smartbuyWoohooMap, parse: body => parseSitemap("smartbuyWoohoo", body), minimum: 50 },
+    { url: URLS.smartbuyWoohoo, parse: body => parseWoohoo(body, "smartbuyWoohoo"), minimum: 10 },
   ],
   ishop: [
     { url: URLS.ishop, parse: parseIshopOffers, minimum: 5 },
@@ -115,23 +120,30 @@ export function catalogueCrawler(state: RefreshState, fetchPage = fetch, delayMs
       const before = prior.get(id);
       const checked = before?.details?.checkedAt;
       merged.set(id, { ...row, name: checked && row.evidence === "index" && before ? before.name : row.name,
-        details: { ...before?.details, ...row.details } });
+        details: { ...before?.details, ...row.details,
+          ...(row.store === "smartbuy" && before?.details?.accelerated !== undefined ? { offers: before.details.offers } : {}) } });
     }
     return { rows: [...merged.values()], checkedAt: errors.length ? old?.checkedAt : new Date(now()).toISOString(),
       attemptedAt, error: errors.length ? [...new Set(errors)].join(" ") : undefined };
   }
 
-  async function refreshDetails(catalogue: VoucherCatalogue, budget: number, checkpoint: () => Promise<void>) {
+  async function refreshDetails(catalogue: VoucherCatalogue, budget: number, checkpoint: () => Promise<void>, target?: Storefront, brand?: string) {
     if (!Number.isInteger(budget) || budget <= 0) return;
-    for (const store of ["smartbuy", "gyftr", "woohoo"] as const) {
+    for (const store of ["smartbuy", "gyftr", "woohoo", "smartbuyWoohoo"] as const) {
+      if (target && store !== target) continue;
       const entry = catalogue.stores[store];
       if (!entry?.rows.length || (state.pauseUntil[new URL(STOREFRONTS[store].url).origin] ?? 0) > now()) continue;
-      const rows = entry.rows.filter(row => now() - (Date.parse(row.details?.checkedAt ?? "") || 0) > DAY * DETAIL_DAYS &&
-        now() - (state.attempted[`${store}/${row.id}`] ?? 0) > DAY && voucherSlug(store, row.url) === row.id);
+      const rows = entry.rows.filter(row => {
+        if (voucherSlug(store, row.url) !== row.id) return false;
+        if (brand) return voucherMatches(row, brand);
+        const due = now() - (Date.parse(row.details?.checkedAt ?? "") || 0) > DAY * DETAIL_DAYS ||
+          (store === "smartbuy" && row.details?.accelerated === undefined);
+        return due && now() - (state.attempted[`${store}/${row.id}`] ?? 0) > DAY;
+      });
       // Featured items from the bulk listing come first. Then put never-attempted URLs ahead of failed ones.
       rows.sort((a, b) => Number(b.evidence === "catalogue") - Number(a.evidence === "catalogue") ||
         (state.attempted[`${store}/${a.id}`] ?? 0) - (state.attempted[`${store}/${b.id}`] ?? 0));
-      let details = 0;
+      let details = 0, consecutiveFailures = 0;
       for (const row of rows.slice(0, budget)) {
         state.attempted[`${store}/${row.id}`] = now();
         try {
@@ -140,10 +152,16 @@ export function catalogueCrawler(state: RefreshState, fetchPage = fetch, delayMs
           row.name = result.name;
           row.details = { ...row.details, ...result.details, checkedAt: new Date(now()).toISOString() };
           details += 1;
+          consecutiveFailures = 0;
         } catch (error) {
+          consecutiveFailures += 1;
           console.warn(`${store} ${row.id}: ${error instanceof Error ? error.message : String(error)}`);
           if ((state.pauseUntil[new URL(row.url).origin] ?? 0) > now()) {
             entry.error = "Product details were rate-limited or blocked. Saved details are shown with their original dates.";
+            break;
+          }
+          if (consecutiveFailures === 3) {
+            entry.error = "Three product pages couldn’t be read. Kept the last good details and paused further checks for this run.";
             break;
           }
           continue;

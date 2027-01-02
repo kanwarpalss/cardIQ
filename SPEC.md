@@ -145,7 +145,7 @@ Earlier decisions and rejected approaches are in the archive.
 
 Home loads monthly spending before Gmail and badges. The Mini shares one mail connection for both searches.
 
-**Voucher finder — 2 Jan 2027:** Vouchers → Find vouchers (`?view=voucher-finder`) searches by brand across independently dated storefront snapshots, with source and sort beside search. The first pull saved 1,102 public listings across four storefronts in seven requests. Product pages add amounts and dated stock where stated; the screen carries original dates through failed reads. Purchased vouchers still use the wallet ledger.
+**Voucher finder — 2 Jan 2027:** Vouchers → Find vouchers (`?view=voucher-finder`) compares saved storefront listings by brand. Each result shows upfront offers, fees and card rewards separately. SmartBuy Gyftr distinguishes Infinia’s 5X checkout from Insta Deals with 1X on applicable amounts. iShop shows Emeralde Private’s usual 6X or the brand’s exception, and adds private, dated purchase history beside bank-published results. Woohoo terms come from bulk listings and retain payment conditions and campaign dates. The wallet remains the record of purchased vouchers.
 
 **Orders and named restaurants — 2 Jan 2027:** District, Swiggy Dineout, EazyDiner and Zomato dining show the restaurant and amount paid. Older platform-only rows and Apple account notices stay out of Orders and its totals. Repeated platform titles give way to the first usable item name. Refunds and sparse receipts with an order reference still show their amount and can expand for details.
 
@@ -201,7 +201,7 @@ Moved here from the retired `HANDOFF.md` (2026-12-06); it was the one part of it
 
 ## §7 Known Issues
 
-**Voucher finder coverage:** iShop's guest site returned HTTP 403 in a normal browser. Its 16 initial results came from ICICI's own offers and FAQ, so the list is partial and stock is unchecked. HDFC SmartBuy Woohoo's public catalogue access is unproven. Direct Woohoo product pages can rate-limit, so they back off and keep saved evidence. Search results from a sitemap represent listed URLs with pending product details.
+**Voucher finder coverage:** iShop’s guest site returned HTTP 403 in a normal browser. ICICI’s offers, FAQ and the owner’s receipts give partial iShop coverage. The separate HDFC SmartBuy Woohoo catalogue comes from the partner’s own all-brands page and sitemap. Retail Woohoo uses its sitemap, two bulk listings and a capped product check. Both Woohoo stores expose individual product data under `appReducer.product`, including dated campaigns and payment conditions. Index-only rows have unverified stock and offers.
 
 **Old Orders without saved mail headers:** A retired row only leaves Orders when its saved sender proves it was never a purchase. An older row with no saved sender stays visible unless another rule safely excludes it.
 
@@ -344,7 +344,7 @@ Resolved Sept–Oct 2026 login, speed and stylesheet notes are in the archive.
 
 Gmail status is shared across devices. First imports, history scans and resets use the worker's mailbox lock.
 
-**Latest — Voucher finder, 2 Jan 2027:** `node --import tsx scripts/refresh-voucher-catalogue.ts` reads saved counts without visiting a storefront. PM2 `cardiq-voucher-catalogue` on the Mini owns updates. The shared snapshot is private Storage bucket `cardiq-voucher-catalogue`, `catalogue.json`; HTTP validators and cooldowns stay under `~/.cardiq-voucher-catalogue/`. Partial or blocked reads keep the last good source rows and date. No schema migration or new environment variable. A new public source belongs in `src/lib/voucher-finder/sources.ts` with an evidence case and a bounded bulk pull.
+**Latest — Voucher finder, 2 Jan 2027:** `node --import tsx scripts/refresh-voucher-catalogue.ts` reads saved counts. Add `--write --list-only --store=smartbuyWoohoo` for that store’s bulk sources, or `--write --store=smartbuy --brand=Flipkart` for a capped product recheck. PM2 owns the nightly run. The shared private snapshot stays in `cardiq-voucher-catalogue/catalogue.json`; validators and cooldowns stay under `~/.cardiq-voucher-catalogue/`. iShop purchase history is added per signed-in owner at read time. No schema or environment change.
 
 **Latest — Orders and named restaurants, 2 Jan 2027:** `order-display.ts` applies the same rule to the Orders API and its browser cache. The saved mail checks were read-only. No migration or Gmail replay is needed.
 

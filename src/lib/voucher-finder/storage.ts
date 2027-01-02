@@ -17,7 +17,9 @@ export async function ensureCatalogueBucket(sb: SupabaseClient) {
 }
 
 export async function loadCatalogue(sb: SupabaseClient): Promise<VoucherCatalogue> {
-  const saved = await sb.storage.from(BUCKET).download(FILE);
+  // Successive collector checkpoints replace the same object. Bypass the
+  // storage edge cache so a later run cannot start from an older snapshot.
+  const saved = await sb.storage.from(BUCKET).download(FILE, { cacheNonce: String(Date.now()) }, { cache: "no-store" });
   if (saved.error) {
     if (missing(saved.error)) return emptyCatalogue();
     throw new Error(saved.error.message);

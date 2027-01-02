@@ -3,18 +3,31 @@ export const STOREFRONTS = {
   smartbuy: { name: "SmartBuy Gyftr", url: "https://www.gyftr.com/instantvouchers" },
   woohoo: { name: "Woohoo", url: "https://www.woohoo.in/gift-cards" },
   gyftr: { name: "Gyftr", url: "https://www.gyftr.com/" },
-  smartbuyWoohoo: { name: "SmartBuy Woohoo", url: "https://offers.smartbuy.hdfc.bank.in/" },
+  smartbuyWoohoo: { name: "SmartBuy Woohoo", url: "https://instantvouchers.woohoo.in/en-in/categories/all-brands" },
 } as const;
 
 export type Storefront = keyof typeof STOREFRONTS;
 export const storefronts = Object.keys(STOREFRONTS) as Storefront[];
+export type VoucherOffer = {
+  kind: "upfront" | "cashback" | "promotion";
+  label: string;
+  terms?: string;
+  startsAt?: string;
+  endsAt?: string;
+  amounts?: number[];
+  checkout?: "instadeal" | "accelerated";
+};
 export type VoucherDetails = {
   checkedAt?: string;
   amounts?: { value: number; stock?: "available" | "sold out" }[];
   range?: { min: number; max: number };
   offer?: string;
+  offers?: VoucherOffer[];
+  accelerated?: boolean;
+  acceleratedAmounts?: number[];
   fee?: string;
   rewards?: string;
+  netBanking?: string;
   validity?: string;
   redemption?: string;
   monthlyLimit?: number;
@@ -25,8 +38,9 @@ export type VoucherListing = {
   store: Storefront;
   name: string;
   url: string;
-  evidence: "catalogue" | "index" | "bank terms";
+  evidence: "catalogue" | "index" | "bank terms" | "purchase history";
   source?: string;
+  previouslyBoughtAt?: string;
   details?: VoucherDetails;
 };
 
@@ -35,6 +49,7 @@ export type StoreCatalogue = {
   checkedAt?: string;
   attemptedAt?: string;
   error?: string;
+  historyUnavailable?: true;
 };
 export type VoucherCatalogue = { version: 1; stores: Partial<Record<Storefront, StoreCatalogue>> };
 export const emptyCatalogue = (): VoucherCatalogue => ({ version: 1, stores: {} });
@@ -49,7 +64,7 @@ export function brandSearch(value: string): string {
 
 export function voucherMatches(row: VoucherListing, input: string): boolean {
   const name = brandSearch(`${row.name} ${row.id}`);
-  return brandSearch(input).split(" ").every(part => name.includes(part));
+  return brandSearch(input).split(" ").every(part => name.includes(part) || name.replaceAll(" ", "").includes(part));
 }
 
 export const sortChoices = { store: "Storefront", brand: "Voucher A–Z", recent: "Recently checked" } as const;
@@ -73,13 +88,15 @@ export function voucherSlug(store: Storefront, href: string): string | undefined
   const url = URL.parse(href);
   if (!url || url.origin !== new URL(STOREFRONTS[store].url).origin || url.username || url.password) return;
   const path = url.pathname.replace(/\/$/, "");
-  const match = (store === "smartbuy" ? /^\/instantvouchers\/([a-z\d-]+)$/ : /^\/([a-z\d-]+)$/).exec(path);
+  const pattern = store === "smartbuy" ? /^\/instantvouchers\/([a-z\d-]+)$/
+    : store === "smartbuyWoohoo" ? /^\/en-in\/([a-z\d-]+)$/ : /^\/([a-z\d-]+)$/;
+  const match = pattern.exec(path);
   return match?.[1];
 }
 
 export function voucherUrl(store: Storefront, slug: string): string {
   const root = new URL(STOREFRONTS[store].url).origin;
-  return `${root}/${store === "smartbuy" ? "instantvouchers/" : ""}${slug}`;
+  return `${root}/${store === "smartbuy" ? "instantvouchers/" : store === "smartbuyWoohoo" ? "en-in/" : ""}${slug}`;
 }
 
 export function voucherListing(store: Storefront, slug: string, name: string, evidence: VoucherListing["evidence"]): VoucherListing {

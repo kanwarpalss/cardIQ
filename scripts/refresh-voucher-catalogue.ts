@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkReport } from "../src/lib/check-report";
 import { istDay } from "../src/lib/rewards/dates";
-import { storefronts, STOREFRONTS } from "../src/lib/voucher-finder/catalog";
+import { brandSearch, storefrontOf, storefronts, STOREFRONTS } from "../src/lib/voucher-finder/catalog";
 import { catalogueCrawler, emptyRefresh, type RefreshState } from "../src/lib/voucher-finder/refresh";
 import { ensureCatalogueBucket, loadCatalogue, saveCatalogue } from "../src/lib/voucher-finder/storage";
 import { runCheck } from "./check-job";
@@ -16,6 +16,10 @@ const dir = join(homedir(), ".cardiq-voucher-catalogue");
 const file = join(dir, "refresh.json");
 const args = process.argv.slice(2);
 const write = args.includes("--write");
+const requestedStore = args.find(arg => arg.startsWith("--store="));
+const storeOnly = storefrontOf(requestedStore?.slice("--store=".length) ?? null);
+const requestedBrand = args.find(arg => arg.startsWith("--brand="));
+const brandOnly = brandSearch(requestedBrand?.slice("--brand=".length) ?? "");
 const lockEnv = "CARDIQ_VOUCHER_LOCK_HELD";
 
 async function loadState(): Promise<RefreshState> {
@@ -28,6 +32,12 @@ async function loadState(): Promise<RefreshState> {
 }
 
 async function run() {
+  if (requestedStore && (!storeOnly || !write)) {
+    throw new Error("Use --write --store=<storefront> to refresh one storefront. Add --list-only to skip product details.");
+  }
+  if (requestedBrand && (brandOnly.length < 2 || !storeOnly || args.includes("--list-only") || args.includes("--seed"))) {
+    throw new Error("Use --write --store=<storefront> --brand=<brand> to recheck a few matching product pages.");
+  }
   if (write && process.env[lockEnv] !== "1") {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const child = spawn("/usr/bin/lockf", ["-s", "-k", "-t", "0", join(dir, "runner.lock"), process.execPath,
@@ -46,20 +56,20 @@ async function run() {
     let hits = 0;
     if (write) {
       const state = await loadState();
-      const firstFill = !args.includes("--list-only") && (!state.seeded || args.includes("--seed"));
+      const firstFill = !brandOnly && !args.includes("--list-only") && (!state.seeded || args.includes("--seed"));
       const crawler = catalogueCrawler(state, fetch, firstFill ? 8_000 : 5_000);
       const checkpoint = async () => {
         await saveCatalogue(sb, catalogue);
         await writeFile(`${file}.tmp`, JSON.stringify(state), { mode: 0o600 });
         await rename(`${file}.tmp`, file);
       };
-      for (const store of storefronts) {
+      for (const store of storeOnly ? [storeOnly] : storefronts) {
         const prior = catalogue.stores[store];
         // ICICI's official terms change slowly. Product listing pages are checked daily.
         const previousAttempt = Date.parse(prior?.attemptedAt ?? "");
         const due = !Number.isFinite(previousAttempt) || (store === "ishop" ? Date.now() - previousAttempt >= 7 * 86_400_000
           : istDay(new Date(previousAttempt)) !== istDay(new Date()));
-        if (due) {
+        if (due || (storeOnly && !brandOnly)) {
           const result = await crawler.refreshStore(store, prior);
           catalogue.stores[store] = result;
           console.log(`${STOREFRONTS[store].name}: ${result.rows.length} listings${result.error ? ` · ${result.error}` : ""}`);
@@ -72,16 +82,17 @@ async function run() {
           await checkpoint();
           console.log("Initial detail collection: up to 160 product requests per storefront, spaced at least eight seconds apart on each host.");
         }
-        await crawler.refreshDetails(catalogue, firstFill ? 160 : 10, checkpoint);
+        await crawler.refreshDetails(catalogue, brandOnly ? 4 : firstFill ? 160 : 10, checkpoint, storeOnly, brandOnly);
       }
       hits = crawler.hits();
     }
     const counts = storefronts.map(store => {
       const found = catalogue.stores[store];
       const details = found?.rows.filter(row => row.details?.checkedAt).length ?? 0;
-      return `${STOREFRONTS[store].name}: ${found?.rows.length ?? 0} listings, ${details} product pages checked${found?.error ? ` (${found.error})` : ""}`;
+      const offers = found?.rows.filter(row => row.details?.offers?.length || row.details?.offer).length ?? 0;
+      return `${STOREFRONTS[store].name}: ${found?.rows.length ?? 0} listings, ${offers} with offers, ${details} product pages checked${found?.error ? ` (${found.error})` : ""}`;
     });
-    const failed = write ? storefronts.filter(store => store !== "smartbuyWoohoo" && catalogue.stores[store]?.error)
+    const failed = write ? (storeOnly ? [storeOnly] : storefronts).filter(store => catalogue.stores[store]?.error)
       .map(store => `${STOREFRONTS[store].name}: ${catalogue.stores[store]?.error}`) : [];
     const count = storefronts.reduce((n, store) => n + (catalogue.stores[store]?.rows.length ?? 0), 0);
     return checkReport(CHECK, failed, `${count} saved listings · ${hits} storefront requests`, counts.map((line, index) => ({ key: storefronts[index], text: line })), previousGood, new Date());

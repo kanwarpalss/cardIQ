@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { brandSearch, emptyCatalogue, findVouchers, voucherListing, voucherSlug } from "./catalog";
 import { catalogueCrawler, emptyRefresh } from "./refresh";
-import { parseIshopFaq, parseSitemap, readVoucherDetail, URLS } from "./sources";
+import { parseIshopFaq, parseSitemap, parseWoohoo, readVoucherDetail, URLS } from "./sources";
+import { activeVoucherOffers, voucherRewards } from "./comparison";
 
 const start = Date.UTC(2026, 11, 20, 10), day = 86_400_000;
 const page = (props: unknown) => `<html><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: props } })}</script></html>`;
@@ -103,5 +104,64 @@ describe("voucher identity and terms", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0].details).toEqual({ fee: "2.75% on credit or debit card payments" });
     expect(rows[1].details).toMatchObject({ monthlyLimit: 100000 });
+  });
+
+  it("matches Woohoo discounts to a product, preserves checkout conditions and ignores expired offers", () => {
+    const sku = { sku: "SYNTHETIC", name: "Sample Lamp", url: "sample-lamp", currency: { code: "INR" },
+      price: { cpg: { "": { type: "RANGE", min: "50", max: "5,000", denominations: [500, "1,2", 0] } } } };
+    const campaign = (type: string, description: string, endDate: string) => ({
+      title: type, description, startDate: "2026-12-18T00:00:00Z", endDate, isAllPayments: false,
+      actions: [{ type, valueType: "PERCENTAGE", value: "5", maxValue: "25" }],
+    });
+    const html = (state: unknown) => `<script>window.__INITIAL_STATE = ${JSON.stringify(state)};</script>`;
+    const product = { ...sku, campaigns: [
+      campaign("DISCOUNT_WITH_COUPON", "Use code DEMO when paying by UPI.", "2026-12-21T18:29:59Z"),
+      campaign("WALLET_CASHBACK", "5% cashback via a wallet.", "2026-12-21T18:29:59Z"),
+      campaign("DISCOUNT_WITH_COUPON", "Yesterday’s coupon.", "2026-12-19T18:29:59Z"),
+    ] };
+    const [row] = parseWoohoo(html({ appReducer: { blocks: [{ products: [product] }] } }));
+    expect(row.details).toMatchObject({ range: { min: 50, max: 5000 }, amounts: [{ value: 500 }] });
+    const offers = activeVoucherOffers(row, start);
+    expect(offers).toMatchObject([
+      { kind: "upfront", label: "5% off", terms: expect.stringContaining("DEMO when paying by UPI") },
+      { kind: "cashback", label: "5% cashback", terms: expect.stringContaining("via a wallet") },
+    ]);
+    const detail = { ...product, relativeUrl: "sample-lamp", price: { type: "RANGE", min: 50, max: 1000, currency: { code: "INR" } } };
+    const productPage = (product: unknown) => html({ appReducer: { product }, productDetailsData: { productDetails: {} } });
+    expect(readVoucherDetail(row, productPage(detail)).details.range).toEqual({ min: 50, max: 1000 });
+    for (const variant of [{ ...detail, relativeUrl: "sample-wallet" }, { ...detail, price: { ...detail.price, currency: { code: "USD" } } }]) {
+      expect(() => readVoucherDetail(row, productPage(variant))).toThrow(/requested voucher/);
+    }
+    expect(voucherRewards(row, "2027-01-02")).toEqual(["Regular card rewards if eligible"]);
+    const [partner] = parseWoohoo(html({ appReducer: { blocks: [{ products: [product, sku] }] } }), "smartbuyWoohoo");
+    expect(partner.details).toMatchObject({ range: { min: 50, max: 5000 } });
+    expect(partner.url).toBe("https://instantvouchers.woohoo.in/en-in/sample-lamp");
+    expect(voucherRewards(partner, "2027-01-02")[0]).toMatch(/^5X Infinia/);
+  });
+
+  it("keeps SmartBuy's 1X Insta Deal separate from 5X and tags eligible denominations", () => {
+    const row = voucherListing("smartbuy", "sample", "Sample", "catalogue");
+    const product = page({ reduxState: { vchBrandInfo: {
+      brandDetailStore: { slug: "sample", name: "Sample", active_spc: "SPC" },
+      productListStore: [{ price: 500, available_qty: 4 }, { price: 1000, available_qty: 3 }],
+      spcsproductStore: { SPC: [{ price: 500, available_qty: 0 }, { price: 1000, available_qty: 4 }], NOSPC: [{ price: 500, available_qty: 1, default_offer_type: "DIS", default_offer_display_text: "4% off",
+        default_offer_tnc: "Use UPI." }, { price: 1000, available_qty: 0, default_offer_type: "DIS", default_offer_display_text: "7% off" }] },
+    } } });
+    const listing = { ...row, ...readVoucherDetail(row, product) };
+    expect(listing.details.offers).toEqual([{ kind: "upfront", checkout: "instadeal", label: "4% off", terms: "Use UPI.", amounts: [500] }]);
+    expect(listing.details.acceleratedAmounts).toEqual([1000]);
+    expect(voucherRewards(listing, "2027-01-02")).toEqual([expect.stringMatching(/^5X/), expect.stringMatching(/^1X/)]);
+    const onlyDeal = { ...row, ...readVoucherDetail(row, product.replace('"active_spc":"SPC"', '"active_spc":"NOSPC"')) };
+    expect(voucherRewards(onlyDeal, "2027-01-02").join(" ")).not.toMatch(/5X/);
+  });
+
+  it("does not borrow Amazon Shopping’s rate for Amazon Pay or assume a variant from plain Amazon", () => {
+    const pay = voucherListing("ishop", "amazon-pay", "Amazon Pay", "bank terms");
+    const shopping = voucherListing("ishop", "amazon-shopping", "Amazon Shopping", "bank terms");
+    const ambiguous = voucherListing("ishop", "amazon", "Amazon", "bank terms");
+    expect(voucherRewards(pay, "2026-01-31")[0]).toMatch(/^6X/);
+    expect(voucherRewards(pay, "2026-02-01")[0]).toMatch(/^1X.*no iShop bonus/);
+    expect(voucherRewards(shopping, "2026-02-01")[0]).toMatch(/^6X/);
+    expect(voucherRewards(ambiguous, "2026-02-01")[0]).toContain("exact Amazon voucher type");
   });
 });

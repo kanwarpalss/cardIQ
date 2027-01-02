@@ -85,6 +85,8 @@ const INFINIA: VoucherLimitSpec = {
     "Gyftr InstaDeals earn no bonus. Neither does a Myntra order with gold or silver in it, which cardIQ can’t see from the charge.",
   ],
   sources: [
+    { label: "HDFC Bank, Infinia rewards terms", url: "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/infinia-credit-card/rewards-points-program-terms-and-conditions.pdf" },
+    { label: "Gyftr, Insta Deals and Accelerated Rewards", url: "https://www.gyftr.com/instantvouchers/insta-deals" },
     { label: "Card Advisor, SmartBuy guide", url: "https://cardadvisor.in/articles/hdfc-smartbuy-guide", date: "2026-12-26" },
     { label: "Book1A, SmartBuy rewards guide", url: "https://book1a.com/blog/hdfc-smartbuy-rewards-guide/", date: "2026-12-11" },
     { label: "Card Maven, Infinia review", url: "https://cardmaven.in/hdfc-bank-infinia-credit-card-review/", date: "2026-12-23" },
@@ -124,9 +126,11 @@ const EMERALDE: VoucherLimitSpec = {
     "Bonus stops at 18,000 points a month and 10,000 in one day, for everything on iShop together. There is no separate voucher limit.",
     "ICICI publishes both limits. That the month runs from the 1st, and that only bonus points count, comes from Card Maven rather than ICICI.",
     `No bonus since 1 February 2026 on ${ISHOP_NO_BONUS} vouchers.`,
-    "iShop reportedly sells at most ₹12,000 a month each of Amazon Shopping and Flipkart vouchers, and adds a 3.5% fee plus GST on some brands.",
+    "ICICI’s iShop FAQ lists a 2.5% card processing fee on select vouchers, including Amazon e-Pay, Flipkart and Swiggy Money. Net Banking has no processing fee on those vouchers. Check the final checkout quote.",
   ],
   sources: [
+    { label: "ICICI Bank, iShop FAQ and voucher fees", url: "https://www.icici.bank.in/ishop/faqs" },
+    { label: "CheQ, iShop brand exclusions and base earn", url: "https://cheq.one/blog/icici-credit-card-devaluation-2026" },
     { label: "ICICI Bank, iShop limits (PDF)", url: "https://d35fe9hjas7aql.cloudfront.net/ishop1.0/prod/generic/pdf/capping_v6.pdf", date: "2025-10-07" },
     { label: "Card Maven, Emeralde Private Metal", url: "https://cardmaven.in/icici-bank-emeralde-private-metal-credit-card-review/" },
     { label: "PointsFly, iShop guide", url: "https://pointsfly.ai/blog/icici-ishop" },

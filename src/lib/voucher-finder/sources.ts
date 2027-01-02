@@ -1,12 +1,15 @@
 import { DomUtils, parseDocument } from "htmlparser2";
-import { STOREFRONTS, voucherListing, voucherSlug, type Storefront, type VoucherDetails, type VoucherListing } from "./catalog";
+import { STOREFRONTS, voucherListing, voucherSlug, type VoucherDetails, type VoucherListing, type VoucherOffer } from "./catalog";
 
 export const URLS = {
   smartbuy: STOREFRONTS.smartbuy.url,
   gyftrMap: "https://www.gyftr.com/sitemap.xml",
   gyftrOffers: "https://www.gyftr.com/discount",
   woohooMap: "https://www.woohoo.in/sitemap.xml",
-  woohoo: STOREFRONTS.woohoo.url,
+  woohoo: "https://www.woohoo.in/gift-cards/",
+  woohooExplore: "https://www.woohoo.in/explore",
+  smartbuyWoohooMap: "https://instantvouchers.woohoo.in/en-in/sitemap.xml",
+  smartbuyWoohoo: STOREFRONTS.smartbuyWoohoo.url,
   ishop: "https://www.icici.bank.in/ishop",
   ishopFaq: "https://www.icici.bank.in/ishop/faqs",
 };
@@ -39,16 +42,26 @@ function woohooState(html: string) {
 const title = (id: string) => id.replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase());
 
 export function parseSmartbuy(html: string): VoucherListing[] {
-  const publicData = record(nextProps(html).reduxState);
+  const props = nextProps(html);
+  const publicData = record(props.reduxState);
+  const offers = new Map<string, VoucherOffer>();
+  for (const row of records(record(props.homesData).deals_data)) {
+    const slug = short(row.brand_slug), label = plain(short(row.display_text));
+    if (slug && label) offers.set(slug, { kind: row.discount === "DIS" && /%\s*off\b/i.test(label) ? "upfront" : "promotion",
+      label, checkout: "instadeal", terms: "Check voucher amounts and payment eligibility at checkout." });
+  }
   return records(record(publicData.vchGlbInfo).allBrandStore).flatMap(row => {
     const name = short(row.name), slug = short(row.slug);
-    return name && slugPattern.test(slug) ? [voucherListing("smartbuy", slug, name, "catalogue")] : [];
+    if (!name || !slugPattern.test(slug)) return [];
+    const productName = slug === "amazon-gift-vouchers" && name.toLowerCase() === "amazon" ? "Amazon Pay" : name;
+    const deal = offers.get(slug);
+    return [{ ...voucherListing("smartbuy", slug, productName, "catalogue"), ...(deal ? { details: { offers: [deal] } } : {}) }];
   });
 }
 
 const gyftrPages = new Set(["cart", "discount", "offers", "faqs", "about-us", "privacy-policy", "terms-and-conditions", "my-profile", "order-history", "wallet-transaction", "corporategifting"]);
 
-export function parseSitemap(store: "gyftr" | "woohoo", xml: string): VoucherListing[] {
+export function parseSitemap(store: "gyftr" | "woohoo" | "smartbuyWoohoo", xml: string): VoucherListing[] {
   if (!/<urlset[\s>]/.test(xml) || !/<\/urlset>\s*$/.test(xml)) throw new Error("The voucher index was incomplete.");
   const products = new Map<string, VoucherListing>();
   for (const [, href] of xml.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/g)) {
@@ -65,33 +78,62 @@ export function parseGyftrOffers(html: string): VoucherListing[] {
     const slug = short(row.slug), name = short(row.brand_name);
     if (!slugPattern.test(slug) || !name) return [];
     const discount = number(row.totalDis), coupon = short(row.coupon_code);
-    const offer = discount && discount <= 100 ? `Advertised up to ${discount}% off${coupon ? ` · Code ${coupon}` : ""}` : undefined;
-    return [{ ...voucherListing("gyftr", slug, name, "catalogue"), details: { offer } }];
+    const label = discount && discount <= 100 ? `Advertised up to ${discount}%${coupon ? ` · Code ${coupon}` : ""}` : "";
+    const kind = row.offer_type === "DISCOUNT" ? "upfront" : row.offer_type === "CASHBACK" ? "cashback" : "promotion";
+    const offers: VoucherOffer[] = label ? [{ kind, label, terms: "Rate and eligible payment methods may vary at checkout." }] : [];
+    return [{ ...voucherListing("gyftr", slug, name, "catalogue"), details: { offers, offer: undefined } }];
+  });
+}
+
+function woohooOffers(row: RecordValue): VoucherOffer[] {
+  return records(row.campaigns).flatMap(campaign => {
+    const startsAt = short(campaign.startDate), endsAt = short(campaign.endDate);
+    if (!Number.isFinite(Date.parse(startsAt)) || !Number.isFinite(Date.parse(endsAt))) return [];
+    const text = typeof campaign.description === "string" ? DomUtils.textContent(parseDocument(campaign.description)).replace(/\s+/g, " ").trim() : "";
+    const method = campaign.isAllPayments === false && !/\b(?:upi|credit|debit|net banking|wallet|card)\b/i.test(text)
+      ? "Selected payment methods. Check the voucher terms." : "";
+    const copy = text.length > 480 ? "See the voucher page for payment requirements and limits." : text;
+    return records(campaign.actions).flatMap(action => {
+      const percent = action.valueType === "PERCENTAGE" ? number(action.value) : undefined;
+      const kind = action.type === "DISCOUNT_WITH_COUPON" && !/\bcashback\b/i.test(text)
+        ? "upfront" : /\bcashback\b/i.test(short(action.type)) || /\bcashback\b/i.test(text) ? "cashback" : "promotion";
+      const label = percent && percent <= 100 && kind !== "promotion"
+        ? `${percent}%${kind === "upfront" ? " off" : " cashback"}` : short(campaign.title || campaign.overriddenShortDescription);
+      if (!label) return [];
+      const max = number(action.maxValue);
+      const cap = max && kind !== "promotion"
+        ? `Maximum ${kind === "cashback" ? "cashback" : "discount"} ${max.toLocaleString("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 })}.` : "";
+      return [{ kind, label, terms: [copy, method, cap].filter(Boolean).join(" ") || undefined, startsAt, endsAt }];
+    });
   });
 }
 
 function woohooTerms(row: RecordValue): VoucherDetails {
-  const price = record(record(record(row.price).cpg)[""]);
+  const rawPrice = record(row.price);
+  const price = rawPrice.type ? rawPrice : record(record(rawPrice.cpg)[""]);
   const min = number(price.min), max = number(price.max);
   const amounts = Array.isArray(price.denominations) ? price.denominations.flatMap(value => {
-    const amount = number(value);
+    const amount = number(value) ?? number(record(value).value);
     return amount === undefined ? [] : [{ value: amount }];
   }) : [];
-  const campaign = records(row.campaigns).find(c => short(c.description));
+  const offers = woohooOffers(row);
   return {
-    range: price.type === "RANGE" && min !== undefined && max !== undefined && max >= min ? { min, max } : undefined,
-    amounts: amounts.length ? amounts : undefined,
-    offer: campaign ? plain(short(campaign.description)) : short(row.offerShortDesc) ? `Advertised: ${plain(short(row.offerShortDesc))}` : undefined,
+    ...(price.type === "RANGE" && min !== undefined && max !== undefined && max >= min ? { range: { min, max } } : {}),
+    ...(amounts.length ? { amounts } : {}),
+    ...(offers.length ? { offers } : {}),
+    offer: !offers.length && short(row.offerShortDesc) ? `Advertised: ${plain(short(row.offerShortDesc))}` : undefined,
   };
 }
 
-export function parseWoohoo(html: string): VoucherListing[] {
+export function parseWoohoo(html: string, store: "woohoo" | "smartbuyWoohoo" = "woohoo"): VoucherListing[] {
   const rows = new Map<string, VoucherListing>();
   function collect(value: unknown, depth: number) {
     if (depth > 12 || !value || typeof value !== "object") return;
     const row = record(value), name = short(row.name), slug = short(row.url);
-    if (name && slugPattern.test(slug) && short(row.sku) && record(row.currency).code === "INR") {
-      rows.set(slug, { ...voucherListing("woohoo", slug, name, "catalogue"), details: woohooTerms(row) });
+    if (name && slugPattern.test(slug) && short(row.sku) && (record(row.currency).code === "INR" || record(record(row.price).currency).code === "INR")) {
+      const previous = rows.get(slug)?.details, listing = woohooTerms(row);
+      rows.set(slug, { ...voucherListing(store, slug, name, "catalogue"), details: { ...previous, ...listing,
+        offer: listing.offer ?? previous?.offer } });
       return;
     }
     for (const child of Object.values(value)) collect(child, depth + 1);
@@ -104,7 +146,7 @@ const iciciProduct = (id: string, name: string, source: string, details: Voucher
   id, name, store: "ishop", evidence: "bank terms", url: STOREFRONTS.ishop.url, source, details,
 });
 
-function iciciName(name: string): [string, string] {
+export function iciciName(name: string): [string, string] {
   const normalized = name.toLowerCase().replace(/[^a-z\d]+/g, "-").replace(/^-|-$/g, "");
   if (normalized === "amazon-e-pay") return ["amazon-pay", "Amazon Pay"];
   if (normalized === "swiggy-money-e-voucher") return ["swiggy-money", "Swiggy Money"];
@@ -146,8 +188,10 @@ export function parseIshopOffers(html: string): VoucherListing[] {
     const match = /^(.*?) Get (\d+X Reward Points)(?: \/ ([\d.]+% iCash))?/i.exec(alt);
     if (!match) return [];
     const [id, name] = iciciName(match[1]);
-    const rewards = `${match[2]} on eligible cards${match[3] ? ` or ${match[3]} via net banking` : ""}`;
-    return [iciciProduct(id, name[0].toUpperCase() + name.slice(1), URLS.ishop, { rewards })];
+    if (!id || !name) return [];
+    return [iciciProduct(id, name[0].toUpperCase() + name.slice(1), URLS.ishop, {
+      netBanking: match[3] ? `${match[3]} via ICICI Net Banking` : undefined,
+    })];
   });
 }
 
@@ -158,11 +202,14 @@ const amountStock = (value: unknown): "available" | "sold out" | undefined => {
 };
 
 export function readVoucherDetail(row: VoucherListing, html: string): { name: string; details: VoucherDetails } {
-  if (row.store === "woohoo") {
-    const product = record(record(woohooState(html).productDetailsData).productDetails);
+  if (row.store === "woohoo" || row.store === "smartbuyWoohoo") {
+    const state = woohooState(html);
+    const product = record(record(state.appReducer).product);
     const name = short(product.name);
-    if (!name || short(product.url) !== row.id) throw new Error("Woohoo did not return the requested voucher.");
-    return { name, details: { ...woohooTerms(product), validity: short(product.validity) || undefined,
+    if (!name || short(product.relativeUrl) !== row.id || record(record(product.price).currency).code !== "INR") {
+      throw new Error("Woohoo did not return the requested voucher in INR.");
+    }
+    return { name, details: { ...woohooTerms(product), validity: plain(short(product.expiry)) || undefined,
       redemption: short(product.redemptionType) || undefined } };
   }
   const data = record(nextProps(html).reduxState);
@@ -176,11 +223,31 @@ export function readVoucherDetail(row: VoucherListing, html: string): { name: st
     });
     const flexible = products.find(product => number(product.d_min_price) && number(product.d_max_price));
     const min = number(flexible?.d_min_price), max = number(flexible?.d_max_price);
-    const offers = records(record(info.spcsproductStore).NOSPC).filter(product => amountStock(product.available_qty) !== "sold out");
-    const offer = offers.map(product => short(product.default_offer_display_text)).find(Boolean);
-    return { name, details: { amounts, range: min && max && max >= min ? { min, max } : undefined,
-      offer: offer ? `Insta Deals: ${plain(offer)}. Eligible amounts and payment methods can vary.` : undefined,
-      rewards: "Eligible cards can earn accelerated rewards. Check the offer chosen at checkout.",
+    const modes = record(info.spcsproductStore);
+    // Both arrays can exist on the page even when its accelerated checkout tab is absent.
+    const acceleratedTab = brand.active_spc === "SPC" || /class="[^"]*\btiteltextTAb\b[^"]*">\s*Accelerated Rewards\s*</i.test(html);
+    const acceleratedAmounts = [...new Set(records(modes.SPC).flatMap(product => {
+      const value = number(product.price);
+      return value && amountStock(product.available_qty) === "available" ? [value] : [];
+    }))];
+    const accelerated = acceleratedTab && acceleratedAmounts.length > 0;
+    const offers = new Map<string, VoucherOffer>();
+    for (const [checkout, products] of [["instadeal", modes.NOSPC], ["accelerated", accelerated ? modes.SPC : []]] as const) for (const product of records(products)) {
+      const label = plain(short(product.default_offer_display_text));
+      const value = number(product.price);
+      if (!label || !value || amountStock(product.available_qty) === "sold out") continue;
+      const kind = product.default_offer_type === "DIS" && /%\s*off\b/i.test(label) && !/cashback/i.test(label) ? "upfront" : "promotion";
+      const terms = plain(short(product.default_offer_tnc));
+      const key = JSON.stringify([label, terms, kind, checkout]);
+      const amounts = [...new Set([...(offers.get(key)?.amounts ?? []), value])];
+      offers.set(key, { kind, checkout, label, amounts, terms: terms || undefined });
+    }
+    const fee = number(brand.service_charge);
+    const productName = row.id === "amazon-gift-vouchers" && name.toLowerCase() === "amazon" ? "Amazon Pay" : name;
+    return { name: productName, details: { amounts, range: min && max && max >= min ? { min, max } : undefined,
+      offers: [...offers.values()], offer: undefined, rewards: undefined, accelerated,
+      acceleratedAmounts: accelerated ? acceleratedAmounts : undefined,
+      fee: fee ? `${fee}% published by the storefront · Check payment and tax at checkout` : undefined,
       validity: plain(short(brand.voucher_validity)) || undefined, redemption: redemption(brand.redemption_type),
       monthlyLimit: number(brand.order_limit_amt) } };
   }

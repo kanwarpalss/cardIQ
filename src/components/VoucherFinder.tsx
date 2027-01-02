@@ -4,6 +4,7 @@ import { useEffect, useState, type ComponentProps } from "react";
 import { fmtDate, fmtRupees } from "@/lib/format";
 import { istDay } from "@/lib/rewards/dates";
 import { findVouchers, sortChoices, STOREFRONTS, storefrontOf, storefronts, type VoucherCatalogue, type VoucherListing, type VoucherSort } from "@/lib/voucher-finder/catalog";
+import { activeVoucherOffers, voucherRewards } from "@/lib/voucher-finder/comparison";
 import { Alert } from "./HideAlert";
 
 const PAGE = 24;
@@ -36,20 +37,26 @@ function FinderSelect({ label, id, children, ...props }: ComponentProps<"select"
   </div>;
 }
 
-function VoucherResult({ row, listedAt }: { row: VoucherListing; listedAt?: string }) {
+function VoucherResult({ row, listedAt, now }: { row: VoucherListing; listedAt?: string; now: number }) {
   const details = row.details;
   const range = details?.range;
   const amounts = details?.amounts ?? [];
   const checkedAt = details?.checkedAt;
   const stock = amounts.some(amount => amount.stock);
-  const detailLines = [details?.rewards,
+  const offers = activeVoucherOffers(row, now);
+  const rewards = voucherRewards(row, istDay(new Date(now)));
+  const olderOffer = details?.rewards?.match(/\b[\d.]+% iCash via net banking/i)?.[0];
+  const netBanking = details?.netBanking ?? olderOffer;
+  const detailLines = [
     details?.validity ? `Validity ${details.validity}` : undefined, details?.redemption, details?.restrictions].filter(Boolean);
   return <li className="grid gap-2 rounded-xl border border-rim bg-surface p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)_auto] sm:gap-4 sm:p-4">
     <div className="min-w-0">
       <h3 className="break-words font-semibold text-mist">{row.name}</h3>
       <p className="mt-1 text-sm font-medium text-teal">{STOREFRONTS[row.store].name}</p>
-      <p className="mt-1 text-xs text-mist">{row.evidence === "bank terms" ? "Bank-published offer · Stock unchecked" :
+      <p className="mt-1 text-xs text-mist">{row.evidence === "purchase history" ? "Seen in your receipts · Stock unchecked" :
+        row.evidence === "bank terms" ? "Bank-published listing · Stock unchecked" :
         checkedAt && stock ? `Stock checked ${checked(checkedAt)}` : row.evidence === "index" ? "Product link found · Stock unchecked" : "Listed · Stock unchecked"}</p>
+      {row.previouslyBoughtAt && <p className="mt-1 text-xs">Last bought {checked(row.previouslyBoughtAt)}</p>}
     </div>
     <div className="min-w-0 space-y-1 text-sm text-mist">
       {range && <p className="font-medium">{fmtRupees(range.min)}–{fmtRupees(range.max)} voucher value</p>}
@@ -58,16 +65,35 @@ function VoucherResult({ row, listedAt }: { row: VoucherListing; listedAt?: stri
           {fmtRupees(amount.value)}{amount.stock === "sold out" ? " · sold out when checked" : ""}
         </li>)}
       </ul>}
-      {details?.offer && <p className="break-words">{details.offer}</p>}
-      {details?.fee && <p className="font-medium">Processing fee · {details.fee}</p>}
+      <div className="rounded-lg bg-ink px-3 py-2">
+        <p className="font-semibold">Upfront offers and fees</p>
+        {offers.length > 0 ? <ul className="space-y-1.5">{offers.map((offer, index) => {
+          const type = offer.kind === "upfront" ? "Upfront discount" : offer.kind === "cashback" ? "Cashback later" : "Advertised offer";
+          return <li key={index} className="break-words">
+            <span className="font-medium">{type} · {offer.label}</span>
+            {offer.checkout === "instadeal" && <span> · Insta Deals</span>}
+            {offer.checkout === "accelerated" && <span> · Accelerated Rewards</span>}
+            {!!offer.amounts?.length && <span> · {offer.amounts.slice().sort((a, b) => a - b).map(fmtRupees).join(", ")} vouchers</span>}
+            {offer.terms && <span className="block">{offer.terms}</span>}
+          </li>;
+        })}</ul> : details?.offer ? <p className="break-words">{details.offer}</p> :
+          <p>{checkedAt ? "No upfront discount published on this product page" : "Upfront discount unchecked"}</p>}
+        {details?.fee && <p className="font-medium">Processing fee · {details.fee}</p>}
+      </div>
+      <div className="rounded-lg bg-sage px-3 py-2">
+        <p className="font-semibold">Card rewards</p>
+        <ul>{rewards.map(reward => <li key={reward}>{reward}</li>)}</ul>
+        {!!details?.acceleratedAmounts?.length && details.acceleratedAmounts.length !== amounts.filter(amount => amount.stock === "available").length &&
+          <p>Accelerated amounts checked · {details.acceleratedAmounts.slice().sort((a, b) => a - b).map(fmtRupees).join(", ")}</p>}
+        {netBanking && <p>{netBanking} · separate from card rewards</p>}
+      </div>
       {details?.monthlyLimit && <p>{fmtRupees(details.monthlyLimit)} monthly voucher limit</p>}
       {detailLines.length > 0 && <details>
-        <summary className="min-h-11 py-2 font-medium text-teal">Rewards and terms</summary>
+        <summary className="min-h-11 py-2 font-medium text-teal">Voucher terms</summary>
         <ul className="space-y-1">{detailLines.map(line => <li key={line} className="break-words">{line}</li>)}</ul>
       </details>}
-      {!details?.offer && !details?.fee && !details?.monthlyLimit && !range && !amounts.length && !detailLines.length && <p>Offer details pending</p>}
       {checkedAt && !stock && <p className="text-xs">Product page checked {checked(checkedAt)}</p>}
-      {!checkedAt && listedAt && <p className="text-xs">{row.evidence === "bank terms" ? "Bank source" : "Storefront"} checked {checked(listedAt)}</p>}
+      {!checkedAt && listedAt && row.evidence !== "purchase history" && <p className="text-xs">{row.evidence === "bank terms" ? "Bank source" : "Storefront"} checked {checked(listedAt)}</p>}
     </div>
     <div className="flex flex-wrap gap-x-3 sm:flex-col">
       <a className="inline-flex min-h-11 items-center font-medium text-teal underline underline-offset-2" href={row.url} target="_blank" rel="noopener noreferrer">
@@ -84,6 +110,12 @@ export default function VoucherFinder() {
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const [limit, setLimit] = useState(PAGE);
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => {
+    const clock = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(clock);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -154,17 +186,19 @@ export default function VoucherFinder() {
             const entry = catalogue.stores[source];
             return <li key={source}>
               <a className="font-medium text-teal underline underline-offset-2" href={STOREFRONTS[source].url} target="_blank" rel="noopener noreferrer">{STOREFRONTS[source].name}</a>
-              {entry?.checkedAt ? ` · ${entry.rows.length} ${source === "ishop" ? "bank-published offers" : "listings"} · ${checked(entry.checkedAt)}` : " · Catalogue unchecked"}
-              {source === "ishop" && entry?.checkedAt && " · Guest-store stock unchecked"}
+              {entry?.checkedAt ? ` · ${entry.rows.length} ${source === "ishop" ? "bank listings and purchase history" : "listings"} · ${checked(entry.checkedAt)}` : " · Catalogue unchecked"}
+              {source === "ishop" && " · Partial coverage, stock unchecked"}
+              {entry?.historyUnavailable && <p>iShop purchase history couldn’t be loaded.</p>}
               {entry?.error && <p>{entry.error}</p>}
             </li>;
           })}</ul>
         </details>
       </div>
+      {query && stores.includes("ishop") && <p className="text-sm">iShop coverage is partial. Results come from ICICI’s published offers and your purchase history.</p>}
       {trouble && <Alert id="voucher-finder-source" what="voucher storefront refresh" quiet={<p className="text-sm">Some storefront checks are pending.</p>} className="rounded-lg border border-rim p-3 text-sm">Some checks couldn’t finish. Saved offers retain their original dates.</Alert>}
       {query && !results.length && <p className="rounded-xl border border-rim bg-surface p-4 text-sm">No saved listings match. Open Storefront coverage to see which catalogues cardIQ could check.</p>}
       {results.length > 0 && <ul className="space-y-2" aria-label="Voucher results">{results.slice(0, limit).map(row =>
-        <VoucherResult key={`${row.store}/${row.id}`} row={row} listedAt={catalogue.stores[row.store]?.checkedAt} />)}</ul>}
+        <VoucherResult key={`${row.store}/${row.id}`} row={row} listedAt={catalogue.stores[row.store]?.checkedAt} now={now} />)}</ul>}
       {results.length > limit && <button type="button" className="min-h-11 rounded-lg border border-rim px-3 py-2 font-medium text-teal" onClick={() => setLimit(limit + PAGE)}>Show more vouchers</button>}
     </>}
   </section>;
