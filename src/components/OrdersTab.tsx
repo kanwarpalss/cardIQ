@@ -88,7 +88,7 @@ function isCardLinked(o: Order): o is Order & { txn: LedgerTxn } {
 function LinkBadge({ o }: { o: Order }) {
   const chip = "text-2xs px-1.5 py-0.5 rounded-md border whitespace-nowrap";
   if (isDuplicate(o)) {
-    return <span className={`${chip} text-mist/45 border-rim bg-raised`} title="Same purchase, reported by another entity (gateway/shipper)">⧉ duplicate</span>;
+    return <span className={`${chip} text-mist/80 border-rim bg-raised`} title="Same purchase, reported by another entity (gateway/shipper)">⧉ duplicate</span>;
   }
   // Human-verified split — the strongest badge; green like a confirmed card link.
   if (isManuallyVerified(o)) {
@@ -104,14 +104,14 @@ function LinkBadge({ o }: { o: Order }) {
     // A best-effort FIFO guess reads "likely" (hollow ◇, dimmed) so it never
     // masquerades as certainty; a receipt/split-backed draw reads confident (◈).
     if (isLikelyVoucher(o)) {
-      return <span className={`${chip} text-amber/60 border-amber/20 bg-amber/[0.03]`} title="Best-effort match — tap to verify">◇ likely voucher</span>;
+      return <span className={`${chip} text-amber border-amber/20 bg-amber/[0.03]`} title="Best-effort match — tap to verify">◇ likely voucher</span>;
     }
     return <span className={`${chip} text-amber border-amber/30 bg-amber/5`}>◈ voucher{o.voucher_txn ? ` ••${o.voucher_txn.card_last4}` : ""}</span>;
   }
   if (o.review_status === "pending" && o.txn) {
     return <span className={`${chip} text-gold border-gold/30 bg-gold/5`}>≈ review pending</span>;
   }
-  return <span className={`${chip} text-mist/50 border-rim bg-raised`}>unlinked</span>;
+  return <span className={`${chip} text-mist/80 border-rim bg-raised`}>unlinked</span>;
 }
 
 // "" → null (unset); a valid non-negative amount → the number; anything else →
@@ -369,7 +369,7 @@ export default function OrdersTab({ onReview }: { onReview?: (focus: import("./R
       if (link === "linked"   && !isCardLinked(o)) return false;
       if (link === "unlinked" &&  isCardLinked(o)) return false;
       if (!q) return true;
-      const hay = [o.merchant_name, o.order_ref, o.raw_subject, ...o.items.map((i) => i.name)]
+      const hay = [o.merchant_name, orderSourceLabel(o.source), o.order_ref, o.raw_subject, ...o.items.map((i) => i.name)]
         .filter(Boolean).join(" ").toLowerCase();
       return hay.includes(q);
     });
@@ -411,13 +411,8 @@ export default function OrdersTab({ onReview }: { onReview?: (focus: import("./R
   return (
     <div className="max-w-5xl mx-auto px-4 lg:px-8 py-6 space-y-5">
       <header className="flex items-start justify-between gap-4 flex-wrap">
-        <div className="space-y-1">
-          <h1 className="font-serif text-2xl text-gold tracking-tight">Orders</h1>
-          <p className="text-sm text-mist/60 leading-relaxed max-w-xl">
-            Purchases, baskets and payment links — including voucher-paid orders.
-          </p>
-        </div>
-        <details className="record-tools text-sm text-mist/60"><summary>Import &amp; data tools</summary>
+        <h1 className="font-serif text-2xl text-gold tracking-tight">Orders</h1>
+        <details className="record-tools text-sm text-mist/80"><summary className="min-h-7 py-1.5">Import &amp; data tools</summary>
         {stats.dups > 0 && (
           <button onClick={() => setShowDups((v) => !v)}
             title="Same-purchase duplicates (a merchant + its payment gateway report the one charge)"
@@ -463,7 +458,7 @@ export default function OrdersTab({ onReview }: { onReview?: (focus: import("./R
           { label: "With item detail", value: stats.withItems.toLocaleString("en-IN") },
         ].map((s) => (
           <div key={s.label} className="stat-tile">
-            <div className="text-2xs uppercase tracking-widest text-mist/45">{s.label}</div>
+            <div className="text-xs uppercase tracking-widest text-mist/80">{s.label}</div>
             <div className="text-xl font-semibold text-mist mt-1 tabular-nums">{s.value}</div>
           </div>
         ))}
@@ -477,10 +472,10 @@ export default function OrdersTab({ onReview }: { onReview?: (focus: import("./R
           placeholder="Search item, merchant, order #…"
           className="flex-1 min-w-[180px] bg-ink border border-rim rounded-lg px-3 py-1.5 text-sm text-mist placeholder:text-mist/30 focus:border-gold/40 outline-none" />
         <select aria-label="Order source" value={source} onChange={(e) => setSource(e.target.value)}
-          className="bg-ink border border-rim rounded-lg px-2 py-1.5 text-xs text-mist/75 focus:border-gold/40 outline-none">
+          className="record-select min-h-9">
           {sources.map((s) => <option key={s} value={s}>{s === "all" ? "All sources" : orderSourceLabel(s)}</option>)}
         </select>
-        <select aria-label="Order payment link" value={link} onChange={e => setLink(e.target.value as LinkFilter)} className="record-select">
+        <select aria-label="Order payment link" value={link} onChange={e => setLink(e.target.value as LinkFilter)} className="record-select min-h-9">
           <option value="all">All payments</option><option value="linked">Card-linked</option><option value="unlinked">Unlinked</option>
         </select>
 
@@ -504,21 +499,23 @@ export default function OrdersTab({ onReview }: { onReview?: (focus: import("./R
           <div className="rounded-2xl border border-rim bg-surface shadow-card divide-y divide-wire overflow-hidden">
             {pageRows.map((o) => {
               const open = expanded === o.id;
+              const items = o.items.filter(item => item.name.trim());
+              const name = o.merchant_name?.trim() || items[0]?.name.trim();
               return (
                 <div key={o.id}>
                   <button
                     onClick={() => setExpanded(open ? null : o.id)}
                     className="order-row w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-raised/40 transition-colors" aria-expanded={open}>
-                    <span className="order-source text-2xs uppercase tracking-widest text-gold/60 w-16 shrink-0">
+                    <span className="order-source text-2xs uppercase tracking-widest text-gold w-16 shrink-0">
                       {orderSourceLabel(o.source)}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <div className="text-sm text-mist/90 truncate">
-                        {o.merchant_name || o.raw_subject || orderSourceLabel(o.source)}
-                        {o.kind === "refund" && <span className="text-ruby/80 text-xs"> · refund</span>}
+                      <div className="text-sm text-mist line-clamp-2 break-words" title={name || undefined}>
+                        {name || (o.kind === "refund" ? "Refund" : "Purchase")}
+                        {name && o.kind === "refund" && <span className="text-ruby/80 text-xs"> · refund</span>}
                       </div>
-                      <div className="text-2xs text-mist/45">
-                        {day(o.order_at)}{o.items.length > 0 ? ` · ${o.items.length} item${o.items.length > 1 ? "s" : ""}` : ""}
+                      <div className="text-2xs text-mist/80">
+                        {day(o.order_at)}{items.length > 0 ? ` · ${items.length} item${items.length > 1 ? "s" : ""}` : ""}
                       </div>
                     </div>
                     <LinkBadge o={o} />
@@ -529,9 +526,9 @@ export default function OrdersTab({ onReview }: { onReview?: (focus: import("./R
                   </button>
                   {open && (
                     <div className="px-4 pb-4 pt-1 bg-raised/30 space-y-3">
-                      {o.items.length > 0 ? (
+                      {items.length > 0 ? (
                         <ul className="space-y-1">
-                          {o.items.map((it, i) => (
+                          {items.map((it, i) => (
                             <li key={i} className="text-xs text-mist/75 flex justify-between gap-3">
                               <span>{it.qty && it.qty > 1 ? `${it.qty}× ` : ""}{it.name}</span>
                               {it.price != null && <span className="tabular-nums text-mist/50 shrink-0">{fmt(it.price)}</span>}
@@ -561,14 +558,14 @@ export default function OrdersTab({ onReview }: { onReview?: (focus: import("./R
           </div>
 
           {/* Pagination */}
-          <div className="flex items-center justify-between text-xs text-mist/55">
+          <div className="flex items-center justify-between text-xs text-mist/80">
             <span>{filtered.length.toLocaleString("en-IN")} order{filtered.length === 1 ? "" : "s"}</span>
             <div className="flex items-center gap-1.5">
               <button aria-label="Previous orders page" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}
-                className="px-2 py-1 rounded border border-rim hover:border-gold/30 disabled:opacity-20 transition-all">‹</button>
+                className="min-h-9 min-w-9 rounded border border-rim hover:border-gold/30 disabled:opacity-20 transition-all">‹</button>
               <span className="tabular-nums">{page} / {pageCount}</span>
               <button aria-label="Next orders page" disabled={page >= pageCount} onClick={() => setPage((p) => p + 1)}
-                className="px-2 py-1 rounded border border-rim hover:border-gold/30 disabled:opacity-20 transition-all">›</button>
+                className="min-h-9 min-w-9 rounded border border-rim hover:border-gold/30 disabled:opacity-20 transition-all">›</button>
             </div>
           </div>
         </>

@@ -78,6 +78,21 @@ describe("parseSwiggyOrder", () => {
     expect(g).not.toBeNull();
     expect(g!.total_amount).toBe(1234.56);
   });
+
+  it("declines a Swiggy delivery update that repeats the reference and payment but has no bill", () => {
+    expect(parseOrderEmail("noreply@swiggy.in", "Your Swiggy Gourmet order was delivered before time",
+      "Order ID: 900000012345 Order Status: Delivered Paid Via Credit/Debit card ₹410.00", "")).toBeNull();
+  });
+
+  it("declines a refunded Swiggy update that quotes the bill", () => {
+    expect(parseOrderEmail("noreply@swiggy.in", "Your Swiggy order was delivered but refunded",
+      "Order ID: 900000012345 BILL DETAILS Porridge x1 ₹410 Paid Via UPI ₹410", "")).toBeNull();
+  });
+
+  it("declines a shop delivery update when the only item name comes from the subject", () => {
+    expect(parseOrderEmail("Oak Tray <orders@oaktray.example>", "Your order for Walnut Tray was delivered",
+      "Order ID: OAK900001. Amount Paid ₹410.00. Track your delivery.", "")).toBeNull();
+  });
 });
 
 // Format B — the COMMON "Your Order Summary" text-table template. Real email

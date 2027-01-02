@@ -97,6 +97,7 @@ A one-stop credit-card destination: syncs bank transaction emails from Gmail (Ax
 
 | Date | Decision | Rejected alternative | Why |
 |---|---|---|---|
+| 2027-01-02 | Orders uses the merchant or an item name for each row. Email headlines stay searchable. Delivery mail needs evidence from the receipt itself, and retired rows stay out of Orders when their saved sender proves the mail could never be a purchase. | Using delivery headlines as purchase labels or as proof of an item, or hiding every rejected match. | A Swiggy delivery headline can cover a genuine receipt. Rejecting a charge link also leaves the purchase intact. |
 | 2027-01-02 | A charge's name and category are decided in one place, `fileMerchant()` in `merchant-file.ts`, reached through `loadMerchantFiler()`. Keywords match whole words. Only shops whose business is certain get a rule; names that point to a person go in KP's own rules, never in this public code. | Each import path doing its own naming (six had drifted; most dropped the subcategory, one ignored his rules); matching inside words ("lic" filed Licious under insurance); guessing the rest | The same shop appeared under several names and half of spending was unfiled |
 | 2027-01-02 | A Razorpay refund is keyed by its refund number, not its payment. A repeat mail gives back a credit its main receipt doesn't need. | Keying by payment | Two part refunds looked like one, and the second mail about a refund took another refund's credit |
 | 2027-01-02 | After a full review: a statement is written only through `settle()`, every daily check runs through `check-job.ts`, the controls check alone says which statements wait, and the terminal command `npm run statements` is gone. A copy of a statement must share every line's date, direction and amount. | Keeping the command beside the screen; two checks each searching the mailbox for statements; telling copies apart by their totals (a fixed subscription repeats them every month). | KP: "no code bloat and extreme architectural optimisation! Always - make that a rule!" |
@@ -141,6 +142,8 @@ Earlier decisions and rejected approaches are in the archive.
 ## §6 Current State (as of 2027-01-02)
 
 Home loads monthly spending before Gmail and badges. The Mini shares one mail connection for both searches.
+
+**Orders cleanup — 2 Jan 2027:** Rows lead with the merchant, the first named item, or a plain Purchase or Refund label. Swiggy delivery updates need a bill or line items, and the generic reader requires item evidence in the email itself for a delivery notice. Older retired rows from known non-purchase senders stay out of the list and its totals. Their history remains available to the app.
 
 **Names, categories and receipt links — 2 Jan 2027:** the 6,090 charges whose bank email can still be read were read again. None had a wrong amount, direction or card. Names went from about 2,100 to 1,742, and unfiled spending from half to 19% (7% for charges since January 2026). Grocery orders on Swiggy are now Instamart, under Groceries, when a receipt proves it. Sixteen EazyDiner receipts found their charge. A hand-picked category was never changed, except three Flipkart buys filed as gold whose receipts show sports goods. Those hand choices are now marked, so "Re-categorize" keeps them.
 
@@ -330,6 +333,8 @@ Resolved Sept–Oct 2026 login, speed and stylesheet notes are in the archive.
 ### Start Here — Current, Verified State
 
 Gmail status is shared across devices. First imports, history scans and resets use the worker's mailbox lock.
+
+**Latest — Orders cleanup, 2 Jan 2027:** see §5–§6. The email reader and the old-row check share the existing sender rule in `parsers/orders/registry.ts`. No migration, Gmail backfill or database repair is needed.
 
 **Latest — Names, categories and receipt links, 2 Jan 2027:** see §5–§7 and §10. Data work is finished and must not be replayed; private backups are `names-categories-receipts-*` and `relink-orders-*` in `~/.cardiq-backups`. A second run finds nothing to change. To file a shop for good, rename or file it in Spend, or add a keyword in `categorize.ts` and its name in `merchant-clean.ts` with a case in `merchant-file.test.ts`. Open: KP says whether Flipkart should stop counting as gold.
 

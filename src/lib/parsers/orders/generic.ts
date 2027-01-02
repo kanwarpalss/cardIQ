@@ -172,6 +172,9 @@ export function parseGenericOrder(
   rawText: string,
   html: string
 ): ParsedOrder | null {
+  // In-transit notices can repeat the whole order. The confirmation carries
+  // the purchase date and is the one that should be linked to the charge.
+  if (isInTransitStatusEmail(subject)) return null;
   const text = joinSpacedThousands(rawText);
   const hay = `${subject}\n${text}`;
   if (!ORDER_INTENT_RE.test(hay) || FAILED_PAYMENT_RE.test(subject)) return null;
@@ -189,16 +192,10 @@ export function parseGenericOrder(
   if (items.length === 0) items.push(...itemsFromTable(text));
   if (items.length === 0) items.push(...extractItemsGeneral(text, brand));
   if (items.length === 0 && strippedHtml) items.push(...extractItemsGeneral(strippedHtml, brand));
-  if (items.length === 0) items.push(...itemsFromSubject(subject));
-
-  // A pure fulfilment ping (packed / shipped / dispatched) is NEVER the order —
-  // drop it even when it repeats the full item list, as BBW/apparelgroup does in
-  // every status email (else one purchase becomes four phantom rows).
-  if (isInTransitStatusEmail(subject)) return null;
-  // A "delivered"/other status with NO detail is just a status ping → skip. But a
-  // "delivered" email that carries a real item table IS the receipt (Supertails,
-  // Instamart) — keep it.
+  // A delivered email can be the receipt. Require items from the receipt
+  // itself before using the subject as a fallback for other purchase emails.
   if (isShippingStatusEmail(subject) && items.length === 0) return null;
+  if (items.length === 0) items.push(...itemsFromSubject(subject));
 
   return {
     source: "generic",

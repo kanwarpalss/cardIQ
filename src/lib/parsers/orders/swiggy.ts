@@ -42,6 +42,7 @@ const RESTAURANT_TEXT_RE = /\bRestaurant\s+(.+?)\s+(?:Your\s+)?Order\s+Summary/i
 // "Item Total:". Each row is "<name> <qty> ₹ <price>".
 const ITEM_TEXT_BLOCK_RE = /Item\s+Name\s+Quantity\s+Price\s+(.+?)\s+Item\s+Total/i;
 const ITEM_TEXT_ROW_RE   = /([^₹]+?)\s+(\d+)\s+₹\s*([\d,]+(?:\.\d{1,2})?)/g;
+const RECEIPT_SECTION_RE = /\b(?:bill\s+details|your\s+order\s+summary)\b/i;
 
 /** Format B: line items from the plain-text "Item Name Quantity Price" table. */
 function itemsFromText(text: string): OrderItem[] {
@@ -98,10 +99,9 @@ function deliveredTotal(text: string): PaidBreakdown | undefined {
 }
 
 export function parseSwiggyOrder(subject: string, text: string, html: string): ParsedOrder | null {
-  // "delivered" is required: cancellation/refund emails ("Your Swiggy order
-  // was cancelled and refunded") can still recap the paid amount and would
-  // otherwise be misfiled as a normal spend.
   if (!/swiggy.*order/i.test(subject) || !/delivered|summary|receipt/i.test(subject)) return null;
+  // A cancellation or refund can quote the original bill.
+  if (/\b(?:cancel(?:led|ed|lation)|refund(?:ed|s)?)\b/i.test(subject)) return null;
 
   const payment = paymentBreakdown(text) ?? deliveredTotal(text);
   if (!payment) return null; // no paid amount → not the delivered-order template
@@ -125,6 +125,9 @@ export function parseSwiggyOrder(subject: string, text: string, html: string): P
   }
   if (items.length === 0) items.push(...itemsFromText(text));
   if (items.length === 0) items.push(...extractItemsGeneral(text, "Swiggy"));
+  // A delivery update can repeat the reference and amount. A bill section is
+  // enough to retain real receipts whose item rows could not be read.
+  if (!items.length && billIdx < 0 && !RECEIPT_SECTION_RE.test(text)) return null;
 
   // ── Restaurant: HTML bold-<p> (Format A), else the text label (Format B). ──
   const journeyIdx = html.indexOf("ORDER JOURNEY");

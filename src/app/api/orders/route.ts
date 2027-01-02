@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isMissingTableError, isMissingColumnError } from "@/lib/supabase/errors";
 import { fetchAllPaginated, type PageResult } from "@/lib/paginate";
 import { importedOrderCoverage } from "@/lib/order-coverage";
+import { isNeverAnOrder } from "@/lib/parsers/orders/registry";
 import { ordersWithValidReviewCharge, type ReviewQueueOrder, type ReviewQueueTxn } from "@/lib/review-queue";
 
 // GET /api/orders — the standalone Orders ledger (V2 feature C).
@@ -75,7 +76,33 @@ export async function GET() {
   // Existing Amazon Delivered email rows are hidden immediately. A later
   // Amazon CSV upload also removes them from the database, but this keeps
   // the ledger truthful for users who imported their export previously.
-  const all = result.rows.filter((order) => !isObsoleteAmazonDeliveryOrder(order));
+  const orders = result.rows.filter((order) => !isObsoleteAmazonDeliveryOrder(order));
+
+  // A rejected payment match can still be a real purchase. Hide retired rows
+  // only when the saved email header also fails the sync's sender rule.
+  const retired = orders.filter(order => order.review_status === "rejected" && !order.txn_id &&
+    order.payment_evidence !== "manual" && !(Array.isArray(order.voucher_draws) && order.voucher_draws.length));
+  const retiredIds = retired.map(order => order.gmail_message_id as string);
+  const subjects = new Map(retired.map(order => [order.gmail_message_id, order.raw_subject as string | null]));
+  const excluded = new Set<string>();
+  for (let i = 0; i < retiredIds.length; i += PAGE) {
+    const ids = retiredIds.slice(i, i + PAGE);
+    // Keep URLs short even when a long account history has many rejected links.
+    const headers = await Promise.all(Array.from({ length: Math.ceil(ids.length / PAYMENT_BATCH_SIZE) }, (_, index) =>
+      supabase.from("gmail_seen_messages").select("gmail_message_id, raw_from")
+        .eq("user_id", user.id).in("gmail_message_id", ids.slice(index * PAYMENT_BATCH_SIZE, (index + 1) * PAYMENT_BATCH_SIZE))));
+    for (const { data, error } of headers) {
+      if (error && !isMissingTableError(error) && !isMissingColumnError(error, "raw_from")) {
+        return NextResponse.json({ error: "Couldn't check old order emails. Please retry." }, { status: 500 });
+      }
+      for (const header of data ?? []) {
+        if (header.raw_from && isNeverAnOrder(header.raw_from, subjects.get(header.gmail_message_id) ?? "")) {
+          excluded.add(header.gmail_message_id);
+        }
+      }
+    }
+  }
+  const all = orders.filter(order => !excluded.has(order.gmail_message_id as string));
 
   // Attach the paying transaction for linked orders (two-query, not a PostgREST
   // embed — boringly reliable, and matched-order counts are modest). Voucher-
