@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { anniversaryWindowStart } from "./format";
+import { anniversaryWindowStart, fmtRupees, fmtShortDay } from "./format";
 
 describe("anniversaryWindowStart", () => {
   it("null anniversary_date falls back to calendar-year start", () => {
@@ -37,5 +37,12 @@ describe("anniversaryWindowStart", () => {
   it("leap-day anniversary (Feb 29) on a non-leap current year doesn't throw", () => {
     const now = new Date(2027, 5, 15); // 2027 is not a leap year
     expect(() => anniversaryWindowStart("2020-02-29", now)).not.toThrow();
+  });
+});
+
+describe("fmtRupees and fmtShortDay", () => {
+  it.each([[0, "₹0"], [1200, "₹1,200"], [426.5, "₹426.50"], [123456.78, "₹1,23,456.78"]])("%s reads as %s", (n, text) => expect(fmtRupees(n)).toBe(text));
+  it("reads a day with or without a time after it", () => {
+    expect([fmtShortDay("2027-01-07"), fmtShortDay("2027-01-07T20:00:00Z")]).toEqual(["7 Jan", "7 Jan"]);
   });
 });

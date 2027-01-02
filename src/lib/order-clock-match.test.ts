@@ -127,7 +127,7 @@ it("hides only the Amazon delivery mails that state no amount", () => {
 });
 
 it("the live order sync saves iShop vouchers and never keeps their PINs", () => {
-  const route = readFileSync(new URL("../app/api/gmail/orders/sync/route.ts", import.meta.url), "utf8");
+  const route = readFileSync(new URL("./gmail/sync-orders.ts", import.meta.url), "utf8");
   const saves = route.slice(route.indexOf("parseIshopVouchers("), route.indexOf('.from("vouchers")\n                    .upsert'));
   expect(saves).toContain("redactVoucherPins(ishopBody)");
 });

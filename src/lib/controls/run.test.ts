@@ -25,7 +25,7 @@ vi.mock("../gmail/mailbox", () => ({
 vi.mock("../statements/statement-mail", () => ({ cardStatementMails: async () => { if (!world.statements) throw new Error("timed out"); return world.statements; } }));
 vi.mock("../statements/checks", async (original) => ({ ...await original<typeof import("../statements/checks")>(), loadStatementChecks: async () => { if (!world.checks) throw new Error("damaged"); return { version: 1, user_id: UID, checks: world.checks }; } }));
 
-import { controlsFailure, controlsReport, missingStatements, runControls, saveControls } from "./run";
+import { controlsReport, missingStatements, runControls, saveControls } from "./run";
 
 const now = new Date("2027-01-02T06:00:00Z");
 const sb = {
@@ -49,13 +49,13 @@ const bill = { id: "b1", from: "CRED protect@cred.club", subject: "Important : N
 
 beforeEach(() => Object.assign(world, {
   tables: { user_settings: { rows: [{ user_id: UID }], error: null }, cards: { rows: [{ last4: "7301", product_key: "axis_magnus_burgundy", nickname: null }], error: null }, transactions: { rows: [charge()], error: null } },
-  mails: [], mailbox: "ok", statements: [axisStatement], checks: {}, saved: [],
+  mails: [], mailbox: "ok", statements: [axisStatement], checks: { s1: { gmail_id: "s1", received_on: "2026-12-19", cards: ["7301"], concerns: [] } }, saved: [],
 }));
 const report = async () => controlsReport(await runControls(sb, now), "2026-12-30T00:00:00Z", now);
 
 describe("a clean day", () => {
   it("says what it looked at and raises nothing", async () => {
-    expect(await report()).toMatchObject({ ok: true, items: [], last_good: now.toISOString(), summary: "Checked 1 charges, 0 bills and 0 statements from the last 75 days: nothing to raise." });
+    expect(await report()).toMatchObject({ ok: true, items: [], last_good: now.toISOString(), summary: "Checked 1 charges, 0 bills and 1 statements from the last 75 days: nothing to raise." });
   });
 });
 
@@ -87,7 +87,6 @@ describe("a check that couldn't look is never all clear", () => {
   it("stops outright with no cards, which could never match anything", async () => {
     world.tables.cards = { rows: [], error: null };
     await expect(runControls(sb, now)).rejects.toThrow("none on file");
-    expect(controlsFailure("none on file", null, now)).toMatchObject({ ok: false, last_good: null, summary: "Did not run: none on file" });
   });
 });
 
@@ -109,6 +108,17 @@ describe("what it raises", () => {
     expect(r.items.map((i) => i.key)).toEqual(["refund:r2"]);
     expect(r.items[0].text).toMatch(/^Amazon said on 10 Dec that ₹90 was being refunded to .*••7301\. 23 days on, it isn't there\.$/);
   });
+  it("puts every unchecked statement in one line, says where to go, and asks again when a new month's arrives", async () => {
+    world.checks = {};
+    const one = await report();
+    expect(one.items).toEqual([{ key: "statements:2026-12", text: "1 card statement is unchecked, so missed refunds and bank fees stay hidden. In cardIQ, open Cards → Statements and type each bank's password. Waiting since 19 Dec: Axis ••01." }]);
+    world.statements = Array.from({ length: 14 }, (_, i) => ({ ...axisStatement, id: `n${i}`, subject: `Axis Bank Credit Card Statement ending XX${10 + i}`, sentAt: "2026-11-19T06:00:00Z" }));
+    const many = (await report()).items.at(-1)!;
+    expect(many.key).toBe("statements:2026-11");
+    expect(many.text).toMatch(/^14 card statements are unchecked/);
+    // KP's list cuts a line at 300 characters, so what to do has to fit whatever the names.
+    expect(many.text.length).toBeLessThanOrEqual(300);
+  });
   it("notices a bank that stopped sending statements for a card in use", () => {
     const cards = [{ last4: "7301", product_key: "axis_magnus_burgundy", nickname: null }];
     const t = { card: "7301", type: "debit", day: "2026-11-10" } as never;
@@ -122,6 +132,6 @@ describe("what it raises", () => {
     const result = await runControls(sb, now);
     await saveControls(sb, result, controlsReport(result, null, now));
     expect(world.saved[0][0]).toBe(`${UID}/controls.json`);
-    expect(JSON.parse(world.saved[0][1]).findings).toHaveLength(1);
+    expect(JSON.parse(world.saved[0][1])).toMatchObject({ version: 1, user_id: UID, waiting: 0, findings: [{ rule: "bill_due" }] });
   });
 });

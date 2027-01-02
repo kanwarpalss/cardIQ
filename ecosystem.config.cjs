@@ -1,5 +1,22 @@
 module.exports = {
   apps: [
+    // Regular Gmail refresh uses the saved cursors and one shared connection.
+    // Restart the worker on failure without restarting the web process.
+    {
+      name: "cardiq-gmail",
+      cwd: __dirname,
+      script: "scripts/gmail-refresh-worker.ts",
+      args: "--run",
+      interpreter: "/opt/homebrew/bin/node",
+      interpreter_args: "--import tsx",
+      exec_mode: "fork",
+      instances: 1,
+      autorestart: true,
+      min_uptime: "10s",
+      max_restarts: 10,
+      kill_timeout: 120_000,
+      env: { NODE_ENV: "production", TZ: "Asia/Kolkata" },
+    },
     // Supervisor waits for each scan to finish, then wakes on the next IST hour.
     // Public programme rules refresh every six days, with hourly retry on error.
     {

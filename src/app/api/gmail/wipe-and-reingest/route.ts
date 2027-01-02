@@ -6,6 +6,9 @@ import { loadExcludedMessageIds } from "@/lib/excluded-messages";
 import { loadMerchantFiler } from "@/lib/merchant-filer";
 import { enrichAmount } from "@/lib/txn-enrich";
 import { CARD_REGISTRY } from "@/lib/cards/registry";
+import { rewardsAdminClient } from "@/lib/rewards/runtime";
+import { forgetStatementChecks } from "@/lib/statements/checks";
+import { interactiveSyncLease } from "@/lib/gmail/manual-sync";
 
 /**
  * The big red button. Wipes all transactions + sync state for the current
@@ -124,6 +127,8 @@ export async function POST(req: Request) {
   const afterSeconds = Math.floor((Date.now() - years * 365 * 86400 * 1000) / 1000);
   const query = `(${fromClause}) after:${afterSeconds}`;
 
+  const finish = await interactiveSyncLease(supabase, user.id);
+  if (finish instanceof Response) return finish;
   const stream = new ReadableStream({
     async start(controller) {
       const result = {
@@ -142,6 +147,8 @@ export async function POST(req: Request) {
         // ── PHASE 1: WIPE ───────────────────────────────────────────────────
         send(controller, { status: "wiping", message: "Deleting transactions, seen-messages, and sync state…" });
 
+        // First, because rows that statements added can't be read back from bank alerts.
+        await forgetStatementChecks(rewardsAdminClient(), user.id);
         const [delTxn, delSeen] = await Promise.all([
           supabase.from("transactions").delete({ count: "exact" }).eq("user_id", user.id),
           supabase.from("gmail_seen_messages").delete({ count: "exact" }).eq("user_id", user.id),
@@ -180,7 +187,6 @@ export async function POST(req: Request) {
 
         if (allIds.length === 0) {
           send(controller, { status: "done", ...result, message: "No matching emails found." });
-          controller.close();
           return;
         }
 
@@ -316,6 +322,7 @@ export async function POST(req: Request) {
       } catch (e) {
         send(controller, { status: "error", message: (e as Error).message, ...result });
       } finally {
+        await finish();
         controller.close();
       }
     },

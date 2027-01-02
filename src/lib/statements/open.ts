@@ -13,7 +13,7 @@ export function passwordTries(typed: string): string[] {
 }
 
 /** Banks attach their terms, unlocked, beside the statement. */
-const TERMS = /most important terms|mitc|terms/i;
+const TERMS = /mitc|terms/i;
 
 export type StatementFile = { filename: string; getBytes: () => Promise<Uint8Array> };
 

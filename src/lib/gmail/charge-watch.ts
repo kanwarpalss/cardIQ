@@ -12,6 +12,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { BANK_EMAIL_SENDERS } from "../cards/registry";
+import { checkReport, type CheckReport } from "../check-report";
 import { decrypt } from "../crypto";
 import {
   findQuietCards,
@@ -22,8 +23,6 @@ import {
 } from "../parsers/format-watch";
 import { archivedWatchSource, MAILBOX_WINDOW_DAYS, runMailboxWatch } from "./mailbox-watch";
 import { pickMailSource } from "./mail-source";
-import { loadStatementChecks, statementRowIds, waitingStatements } from "../statements/checks";
-import { cardStatementMails } from "../statements/statement-mail";
 
 const PAGE = 1000;
 const DAY_MS = 86400 * 1000;
@@ -33,10 +32,9 @@ const DAY_MS = 86400 * 1000;
  *   unlisted_sender mentions a card, from a sender the sync never searches
  *   quiet_card      a regularly used card has stopped showing charges
  *   no_card         a stored transaction has no card number, so no tab shows it
- *   statement_ready a card statement nobody has checked yet
  *   check_failed    part of this check couldn't run, so silence proves nothing
  */
-export type WatchKind = "unparsed" | "unlisted_sender" | "quiet_card" | "no_card" | "statement_ready" | "check_failed";
+export type WatchKind = "unparsed" | "unlisted_sender" | "quiet_card" | "no_card" | "check_failed";
 
 export type WatchCandidate = {
   /** Stable across runs, so an answered finding never comes back. */
@@ -159,22 +157,6 @@ export async function runChargeWatch(sb: SupabaseClient, windowDays = MAILBOX_WI
     checkFailed("mailbox", (e as Error).message);
   }
 
-  // ── Statements nobody has checked ─────────────────────────────────────────
-  // No bank emails about its fees, and few about refunds: only the locked PDF has them.
-  try {
-    if (settings.gmail_user && settings.gmail_app_password_encrypted) {
-      const [rowIds, checks, mails] = await Promise.all([
-        statementRowIds(sb, uid), loadStatementChecks(sb, uid),
-        cardStatementMails(settings.gmail_user, decrypt(settings.gmail_app_password_encrypted).replace(/\s+/g, "")),
-      ]);
-      for (const m of waitingStatements(mails, checks, rowIds)) {
-        candidates.push({ key: `statement:${m.id}`, kind: "statement_ready", date: m.received_on, sender: "statements", subject: m.label, matched_last4: "", snippet: "" });
-      }
-    }
-  } catch (e) {
-    checkFailed("card statements", (e as Error).message);
-  }
-
   // ── Cards that went quiet ─────────────────────────────────────────────────
   const quietTxns: QuietCardTxn[] = [];
   const since = new Date(Date.now() - QUIET_LOOKBACK_DAYS * DAY_MS).toISOString();
@@ -222,32 +204,10 @@ export async function runChargeWatch(sb: SupabaseClient, windowDays = MAILBOX_WI
 
 // ─── The report the AI HQ "needs your yes" list reads ────────────────────────
 
-export type CheckReport = {
-  check: string;
-  ran_at: string;
-  ok: boolean;
-  summary: string;
-  items: { key: string; text: string }[];
-  /** Newest run where every part worked; carried forward through failures. */
-  last_good: string | null;
-};
-
 /** Older unparsed mail was reviewed by hand on 31 Oct and 25 Dec 2026 (marketing and declines). */
 export const REPORT_UNPARSED_DAYS = 35;
 
-/** All the waiting statements as one item, because one sitting clears them all. A new month asks again. */
-function statementsItem(waiting: WatchCandidate[]): { key: string; text: string }[] {
-  if (!waiting.length) return [];
-  const newest = waiting.map((c) => c.date ?? "").sort().at(-1)!.slice(0, 7);
-  const names = [...new Set(waiting.map((c) => c.subject))].join(", ");
-  return [{
-    key: `statements:${newest}`,
-    // What to do comes before the names: the list this goes to cuts a line at 300 characters.
-    text: `${waiting.length === 1 ? "1 card statement is" : `${waiting.length} card statements are`} unchecked, so missed refunds and bank fees stay hidden. Run “npm run statements” in the cardIQ folder and type what it asks for. Waiting: ${names}.`,
-  }];
-}
-
-const PLAIN: Record<Exclude<WatchKind, "check_failed" | "statement_ready">, (c: WatchCandidate) => string> = {
+const PLAIN: Record<Exclude<WatchKind, "check_failed">, (c: WatchCandidate) => string> = {
   unparsed: (c) => `Bank email on ${c.date ?? "an unknown date"} about card ${c.matched_last4} never became a charge: “${c.subject.trim()}”`,
   unlisted_sender: (c) => `Card email from an address cardIQ doesn't read (${c.sender}), ${c.date ?? "undated"}: “${c.subject.trim()}”`,
   quiet_card: (c) => `${c.subject}. ${c.snippet} Is that right, or did its emails stop?`,
@@ -258,23 +218,8 @@ export function buildReport(result: WatchResult, prevLastGood: string | null, no
   const cutoff = new Date(now.getTime() - Math.max(REPORT_UNPARSED_DAYS, result.windowDays) * DAY_MS).toISOString().slice(0, 10);
   const failed = result.candidates.filter((c) => c.kind === "check_failed");
   const items = result.candidates.flatMap((c) =>
-    c.kind === "check_failed" || c.kind === "statement_ready" || (c.kind === "unparsed" && c.date !== null && c.date < cutoff)
+    c.kind === "check_failed" || (c.kind === "unparsed" && c.date !== null && c.date < cutoff)
       ? [] : [{ key: c.key, text: PLAIN[c.kind](c) }]);
-  items.push(...statementsItem(result.candidates.filter((c) => c.kind === "statement_ready")));
-  const ok = failed.length === 0;
-  const ran_at = now.toISOString();
-  return {
-    check: "cardiq-charge-watch",
-    ran_at,
-    ok,
-    summary: ok
-      ? `Checked ${result.scanned} stored emails and ${result.mailboxChecked} mailbox matches over ${result.windowDays} days: ${items.length} to look at.`
-      : `Only partly ran. ${failed.map((c) => `${c.subject}: ${c.snippet}`).join("; ")}`,
-    items,
-    last_good: ok ? ran_at : prevLastGood,
-  };
-}
-
-export function failureReport(message: string, prevLastGood: string | null, now: Date): CheckReport {
-  return { check: "cardiq-charge-watch", ran_at: now.toISOString(), ok: false, summary: `Did not run: ${message}`, items: [], last_good: prevLastGood };
+  return checkReport("cardiq-charge-watch", failed.map((c) => `${c.subject}: ${c.snippet}`),
+    `Checked ${result.scanned} stored emails and ${result.mailboxChecked} mailbox matches over ${result.windowDays} days: ${items.length} to look at.`, items, prevLastGood, now);
 }

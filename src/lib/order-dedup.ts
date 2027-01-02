@@ -222,7 +222,9 @@ export function planDedup(rows: DedupRow[]): DedupAction[] {
     for (const d of dupIds) {
       const dr = byId.get(d);
       if (!dr || dr.review_status === "rejected") continue;
-      const releaseTxn = transferFrom?.id === dr.id;
+      // One purchase has one charge: once the primary has its own, a repeat mail
+      // holding another is keeping it from the purchase it belongs to.
+      const releaseTxn = transferFrom?.id === dr.id || !!(dr.txn_id && primary.txn_id && dr.txn_id !== primary.txn_id);
       // Protect a human/auto confirm — except a gateway charge handed to a richer
       // merchant primary (the cross-run inversion we must correct).
       const isGatewayDemotion = dr.source === "razorpay" && primaryItems > 0;

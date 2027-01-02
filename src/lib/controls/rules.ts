@@ -4,6 +4,8 @@
 // quiet as carefully as why it speaks.
 
 import { createHash } from "crypto";
+import { fmtNum, fmtRupees, fmtShortDay } from "../format";
+import { istDay } from "../rewards/dates";
 import type { Bill, Conversion, Payment, Redemption } from "./mail";
 
 export type ControlTxn = {
@@ -32,15 +34,12 @@ export type Finding = { key: string; rule: string; /** 1 needs action now, 2 wor
 export const LINE = 300;
 
 const DAY = 86400000;
-export const inr = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-export const num = (n: number) => n.toLocaleString("en-IN");
-export const shortDay = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const gap = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY);
 const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const sum = (ns: number[]) => Math.round(ns.reduce((a, b) => a + b, 0) * 100) / 100;
 type Name = (card: string) => string;
 /** As many parts as fit on one line, then how many didn't. */
-function listed(before: string, parts: string[], between: string, after: string): string {
+export function listed(before: string, parts: string[], between: string, after: string): string {
   for (let n = parts.length; n > 0; n--) {
     const line = `${before}${parts.slice(0, n).join(between)}${n < parts.length ? `${between}and ${parts.length - n} more` : ""}${after}`;
     if (line.length <= LINE) return line;
@@ -86,8 +85,8 @@ export function doubleCharges(txns: ControlTxn[], name: Name): Finding[] {
     last.set(key, t);
     if (!before || (noTime(before.at) && noTime(t.at)) || Date.parse(t.at) - Date.parse(before.at) > 10 * 60000) continue;
     if ((before.orders > 0 && t.orders > 0) || refunded(t)) continue;
-    out.push({ short: `${t.merchant} ${inr(t.amount)} twice on ${shortDay(t.day)}`, key: `double:${t.id}`, rule: "double_charge", rank: t.amount >= 1000 ? 1 : 3, amount: t.amount,
-      text: `${t.merchant} charged ${name(t.card)} ${inr(t.amount)} twice within ten minutes on ${shortDay(t.day)}, and neither has been refunded. Did you buy two?` });
+    out.push({ short: `${t.merchant} ${fmtRupees(t.amount)} twice on ${fmtShortDay(t.day)}`, key: `double:${t.id}`, rule: "double_charge", rank: t.amount >= 1000 ? 1 : 3, amount: t.amount,
+      text: `${t.merchant} charged ${name(t.card)} ${fmtRupees(t.amount)} twice within ten minutes on ${fmtShortDay(t.day)}, and neither has been refunded. Did you buy two?` });
   }
   return out;
 }
@@ -105,7 +104,7 @@ export function tinyRepeats(txns: ControlTxn[], name: Name): Finding[] {
     const days = g.map((t) => t.day).sort();
     const same = g.every((t) => t.originalAmount === g[0].originalAmount);
     return { key: `tiny:${g[0].card}:${words(g[0].merchant).replace(/ /g, "-")}:${days[0].slice(0, 7)}`, rule: "tiny_repeats", rank: 1 as const, amount: sum(g.map((t) => t.amount)),
-      text: `${g[0].merchant} took ${g.length} tiny charges${same ? ` of ${g[0].currency} ${g[0].originalAmount}` : ""} from ${name(g[0].card)} between ${shortDay(days[0])} and ${shortDay(days.at(-1)!)}, none refunded. Thieves test stolen cards this way. If this isn't your own ${g[0].merchant} account, block the card.` };
+      text: `${g[0].merchant} took ${g.length} tiny charges${same ? ` of ${g[0].currency} ${g[0].originalAmount}` : ""} from ${name(g[0].card)} between ${fmtShortDay(days[0])} and ${fmtShortDay(days.at(-1)!)}, none refunded. Thieves test stolen cards this way. If this isn't your own ${g[0].merchant} account, block the card.` };
   });
 }
 
@@ -120,8 +119,8 @@ export function missingRefunds(refunds: ControlRefund[], txns: ControlTxn[], tod
     if (arrived) used.add(arrived.id);
     const age = gap(r.on, today);
     if (arrived || r.amount < 50 || age < 10 || age > 75) return [];
-    return [{ short: `${r.merchant} refund of ${inr(r.amount)}, promised ${shortDay(r.on)}, not seen`, key: `refund:${r.id}`, rule: "refund_missing", rank: r.amount >= 500 ? 2 as const : 3 as const, amount: r.amount,
-      text: `${r.merchant} said on ${shortDay(r.on)} that ${inr(r.amount)} was being refunded${r.card ? ` to ${name(r.card)}` : ""}. ${age} days on, ${r.card ? "it isn't there" : "no card shows it"}.` }];
+    return [{ short: `${r.merchant} refund of ${fmtRupees(r.amount)}, promised ${fmtShortDay(r.on)}, not seen`, key: `refund:${r.id}`, rule: "refund_missing", rank: r.amount >= 500 ? 2 as const : 3 as const, amount: r.amount,
+      text: `${r.merchant} said on ${fmtShortDay(r.on)} that ${fmtRupees(r.amount)} was being refunded${r.card ? ` to ${name(r.card)}` : ""}. ${age} days on, ${r.card ? "it isn't there" : "no card shows it"}.` }];
   });
 }
 
@@ -130,8 +129,8 @@ export function billedHigher(txns: ControlTxn[], name: Name): Finding[] {
   return txns.flatMap((t) => {
     const extra = Math.round((t.amount - t.alertAmount) * 100) / 100;
     if (!t.billed || t.type !== "debit" || t.alertAmount <= 0 || extra < 200 || extra / t.alertAmount < 0.05) return [];
-    return [{ short: `${t.merchant} on ${shortDay(t.day)} billed ${inr(extra)} above its alert`, key: `billed:${t.id}`, rule: "billed_higher", rank: 3 as const, amount: extra,
-      text: `${t.merchant} billed ${name(t.card)} ${inr(t.amount)} for ${shortDay(t.day)}, ${inr(extra)} more than the alert said. Usually a tip or a changed fare.` }];
+    return [{ short: `${t.merchant} on ${fmtShortDay(t.day)} billed ${fmtRupees(extra)} above its alert`, key: `billed:${t.id}`, rule: "billed_higher", rank: 3 as const, amount: extra,
+      text: `${t.merchant} billed ${name(t.card)} ${fmtRupees(t.amount)} for ${fmtShortDay(t.day)}, ${fmtRupees(extra)} more than the alert said. Usually a tip or a changed fare.` }];
   });
 }
 
@@ -173,15 +172,15 @@ export function billFindings(bills: Bill[], payments: Payment[], today: string, 
     // Anything unpaid is carried into the next bill. One smaller than that proves this was paid some other way.
     const all = byAccount.get(account)!, next = all[all.indexOf(b) + 1];
     if (next && next.total < owed - 1) return [];
-    const sofar = paid > 0 ? `emails show ${inr(paid)} of its ${inr(b.total)} paid, so ${inr(owed)} is left` : `no payment email has arrived for its ${inr(b.total)}`;
+    const sofar = paid > 0 ? `emails show ${fmtRupees(paid)} of its ${fmtRupees(b.total)} paid, so ${fmtRupees(owed)} is left` : `no payment email has arrived for its ${fmtRupees(b.total)}`;
     return left >= 0
-      ? [{ key, rule: "bill_due", rank: 1, amount: owed, text: `${label} is due ${left === 0 ? "today" : left === 1 ? "tomorrow" : `on ${shortDay(b.dueOn)}`}: ${sofar}.` }]
-      : [{ key: `${key}:missed`, rule: "bill_missed", rank: 1, amount: owed, text: `${label} was due ${shortDay(b.dueOn)}: ${paid > 0 ? sofar : `no payment email ever arrived for its ${inr(b.total)}`}.${next ? ` Its next bill, ${inr(next.total)}, may include it.` : ""} If you paid another way, ignore this; if not, pay today.` }];
+      ? [{ key, rule: "bill_due", rank: 1, amount: owed, text: `${label} is due ${left === 0 ? "today" : left === 1 ? "tomorrow" : `on ${fmtShortDay(b.dueOn)}`}: ${sofar}.` }]
+      : [{ key: `${key}:missed`, rule: "bill_missed", rank: 1, amount: owed, text: `${label} was due ${fmtShortDay(b.dueOn)}: ${paid > 0 ? sofar : `no payment email ever arrived for its ${fmtRupees(b.total)}`}.${next ? ` Its next bill, ${fmtRupees(next.total)}, may include it.` : ""} If you paid another way, ignore this; if not, pay today.` }];
   });
   if (!late.length) return open;
   late.sort((a, b) => a.bill.dueOn.localeCompare(b.bill.dueOn));
   const newest = late.at(-1)!;
-  const list = late.map((l) => { const d = gap(l.bill.dueOn, l.clearedOn); return `${name(l.account)} ${inr(l.bill.total)} on ${shortDay(l.clearedOn)}, ${d} day${d === 1 ? "" : "s"} late`; });
+  const list = late.map((l) => { const d = gap(l.bill.dueOn, l.clearedOn); return `${name(l.account)} ${fmtRupees(l.bill.total)} on ${fmtShortDay(l.clearedOn)}, ${d} day${d === 1 ? "" : "s"} late`; });
   return [...open, { key: `late:${newest.account}:${newest.bill.dueOn}`, rule: "bill_late", rank: 2, amount: sum(late.map((l) => l.bill.total)),
     text: listed(`${late.length === 1 ? "A bill was" : `${late.length} bills were`} finished late: `, list, "; ", ". Banks can charge interest for this. Automatic full payment would stop it.") }];
 }
@@ -191,32 +190,31 @@ export function untrackedCards(bills: Bill[], known: (last4: string) => boolean)
   const newest = new Map<string, Bill>();
   for (const b of bills) if (!known(b.last4) && b.dueOn > (newest.get(b.last4)?.dueOn ?? "")) newest.set(b.last4, b);
   return [...newest.values()].map((b) => ({ key: `untracked:${b.last4}`, rule: "untracked_card", rank: 2 as const, amount: b.total,
-    text: `${b.bank} card ••${b.last4} gets bills (latest ${inr(b.total)}, due ${shortDay(b.dueOn)}), but cardIQ has none of its charges, so nothing on it is being checked. Should cardIQ track it?` }));
+    text: `${b.bank} card ••${b.last4} gets bills (latest ${fmtRupees(b.total)}, due ${fmtShortDay(b.dueOn)}), but cardIQ has none of its charges, so nothing on it is being checked. Should cardIQ track it?` }));
 }
 
 /** Points that left without a reason: redeemed but never converted, converted but never confirmed, or just gone. */
 export function pointsFindings(redemptions: Redemption[], conversions: Conversion[], readings: PointsReading[], now: Date, name: Name): Finding[] {
   const out: Finding[] = [];
   const old = (at: string, days: number) => now.getTime() - Date.parse(at) >= days * DAY;
-  const istDay = (at: string) => new Date(Date.parse(at) + 330 * 60000).toISOString().slice(0, 10);
   // "TECP" references are transfers to a partner, and Axis emails each one's progress.
   // Other references are bookings; the few hundred points on those aren't worth a question.
   const quiet = redemptions.filter((r) => old(r.at, 1) && !conversions.some((c) => c.ref === r.ref) && (/^TECP/.test(r.ref) || r.points >= 1000))
     .sort((a, b) => a.at.localeCompare(b.at));
   if (quiet.length) {
-    const list = quiet.map((r) => `${num(r.points)} on ${shortDay(istDay(r.at))}`);
+    const list = quiet.map((r) => `${fmtNum(r.points)} on ${fmtShortDay(istDay(r.at))}`);
     const total = sum(quiet.map((r) => r.points));
     out.push({ key: `redeemed:${quiet.at(-1)!.ref}`, rule: "points_unexplained", rank: 1, amount: total,
       text: quiet.length === 1
-        ? `${num(total)} Axis points were spent on Travel EDGE on ${shortDay(istDay(quiet[0].at))} (reference ${quiet[0].ref}), and no transfer email followed. Did you do it, and where did they go? If you didn't, call Axis.`
-        : listed(`${quiet.length} times, Axis points left Travel EDGE with no transfer email: `, list, ", ", `. That's ${num(total)} in all. Did you do all of them? If you didn't, call Axis.`) });
+        ? `${fmtNum(total)} Axis points were spent on Travel EDGE on ${fmtShortDay(istDay(quiet[0].at))} (reference ${quiet[0].ref}), and no transfer email followed. Did you do it, and where did they go? If you didn't, call Axis.`
+        : listed(`${quiet.length} times, Axis points left Travel EDGE with no transfer email: `, list, ", ", `. That's ${fmtNum(total)} in all. Did you do all of them? If you didn't, call Axis.`) });
   }
   for (const ref of new Set(conversions.map((c) => c.ref))) {
     const steps = conversions.filter((c) => c.ref === ref);
     const failed = steps.find((c) => c.status === "failed"), c = failed ?? steps[0];
     if (steps.some((d) => d.status === "done") || (!failed && !old(c.at, 5))) continue;
     const points = redemptions.find((r) => r.ref === ref)?.points ?? 0;
-    const transfer = `The transfer of ${points ? `${num(points)} Axis points` : "Axis points"} to ${c.program}`, on = shortDay(istDay(c.at));
+    const transfer = `The transfer of ${points ? `${fmtNum(points)} Axis points` : "Axis points"} to ${c.program}`, on = fmtShortDay(istDay(c.at));
     out.push({ key: `conversion:${ref}${failed ? ":failed" : ""}`, rule: "points_stuck", rank: 1, amount: points, text: failed
       ? `${transfer} failed on ${on} (reference ${ref}). Check that Axis gave the points back.`
       : `${transfer} started on ${on} and still hasn't been confirmed (reference ${ref}). Axis usually confirms within two days.` });
@@ -229,7 +227,7 @@ export function pointsFindings(redemptions: Redemption[], conversions: Conversio
     for (let i = 1; i < sorted.length; i++) {
       const gone = sorted[i - 1].left - (sorted[i].left + sorted[i].points);
       if (gone >= 500) out.push({ key: `points-gap:${sorted[i].ref}`, rule: "points_vanished", rank: 1, amount: gone,
-        text: `${num(gone)} Axis points disappeared between ${shortDay(istDay(sorted[i - 1].at))} and ${shortDay(istDay(sorted[i].at))} with no redemption email. Refunds take some back; anything more needs an answer from Axis.` });
+        text: `${fmtNum(gone)} Axis points disappeared between ${fmtShortDay(istDay(sorted[i - 1].at))} and ${fmtShortDay(istDay(sorted[i].at))} with no redemption email. Refunds take some back; anything more needs an answer from Axis.` });
     }
   }
   // Saved balances: a fall bigger than the redemptions in between.
@@ -251,17 +249,22 @@ export function pointsFindings(redemptions: Redemption[], conversions: Conversio
       gone -= r.points;
       spent += r.points;
     }
-    if (gone >= 500 && gap(after.on, istDay(now.toISOString())) <= 45) out.push({ key: `points-drop:${card}:${after.on}`, rule: "points_vanished", rank: 2, amount: gone,
-      text: `${name(card)} had ${num(before.balance)} points on ${shortDay(before.on)} and ${num(after.balance)} on ${shortDay(after.on)}. ${spent ? `Redemptions explain ${num(spent)}; ${num(gone)} are` : `That's ${num(gone)}`} unexplained. Did you redeem them?` });
+    if (gone >= 500 && gap(after.on, istDay(now)) <= 45) out.push({ key: `points-drop:${card}:${after.on}`, rule: "points_vanished", rank: 2, amount: gone,
+      text: `${name(card)} had ${fmtNum(before.balance)} points on ${fmtShortDay(before.on)} and ${fmtNum(after.balance)} on ${fmtShortDay(after.on)}. ${spent ? `Redemptions explain ${fmtNum(spent)}; ${fmtNum(gone)} are` : `That's ${fmtNum(gone)}`} unexplained. Did you redeem them?` });
   }
   return out;
 }
 
-/** Most urgent first, biggest first. Small things to know share one line, because KP's list must stay
+/** Most urgent first, then biggest, each thing once. */
+export function ranked(findings: Finding[]): Finding[] {
+  const seen = new Set<string>();
+  return findings.filter((f) => !seen.has(f.key) && seen.add(f.key)).sort((a, b) => a.rank - b.rank || b.amount - a.amount);
+}
+
+/** What reaches KP's list. Small things to know share one line, because KP's list must stay
  *  short. Past the limit, one line says how many more there are: never drop any silently. */
 export function shortlist(findings: Finding[], limit = 12): { key: string; text: string }[] {
-  const seen = new Set<string>();
-  const sorted = findings.filter((f) => !seen.has(f.key) && seen.add(f.key)).sort((a, b) => a.rank - b.rank || b.amount - a.amount);
+  const sorted = ranked(findings);
   const keyFor = (prefix: string, group: Finding[]) => `${prefix}:${createHash("sha256").update(group.map((f) => f.key).sort().join("|")).digest("hex").slice(0, 10)}`;
   const main = sorted.filter((f) => f.rank < 3), small = sorted.filter((f) => f.rank === 3);
   const cutMark = "… (ask Claude for the rest)";

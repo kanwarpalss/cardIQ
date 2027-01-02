@@ -9,6 +9,16 @@ function errPage<T>(message: string, code?: string): PageResult<T> {
 }
 
 describe("fetchAllPaginated", () => {
+  it("reads on when a row is added while it is reading", async () => {
+    const rows = Array.from({ length: 20 }, (_, i) => i);
+    const fetchPage = async (from: number, size: number) => {
+      const got = page(rows.slice(from, from + size), from === 0 ? rows.length : null);
+      if (from === 0) rows.unshift(-1);
+      return got;
+    };
+    expect((await fetchAllPaginated(fetchPage, 10)).rows).toContain(19);
+  });
+
   it("returns an empty result when there are no rows", async () => {
     const fetchPage = vi.fn(async () => page<number>([], 0));
     const result = await fetchAllPaginated(fetchPage, 10);
@@ -104,7 +114,7 @@ describe("fetchAllPaginated", () => {
     const fetchPage = vi.fn(async (from: number) => {
       if (from === 0) return page([1, 2, 3, 4, 5], 10);
       if (from === 5) return page([6, 7, 8, 9, 10], null);
-      throw new Error("unexpected extra page for an exact boundary count");
+      return page<number>([], null); // a full last page is checked for more
     });
     const result = await fetchAllPaginated(fetchPage, 5);
     expect(result.rows).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);

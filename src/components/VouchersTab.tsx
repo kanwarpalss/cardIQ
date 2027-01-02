@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
-import { fmtDate } from "@/lib/format";
+import { fmtDate, fmtRupees } from "@/lib/format";
 import { VOUCHER_TYPE_LABELS } from "@/lib/redemptions";
 import { istDay } from "@/lib/rewards/dates";
 import { patchVouchersAll, refreshVouchersAfterChange, refreshVouchersAll, useVouchersAll, voucherChangeEvent } from "@/lib/vouchers-cache";
@@ -20,7 +20,6 @@ const reviewKey = "cardiq:voucher-wallet:review";
 const control = "min-h-11 w-full min-w-0 rounded-lg border border-rim bg-ink px-3 py-2 text-sm text-mist";
 const button = "min-h-11 rounded-lg border border-rim px-3 py-2 text-sm font-medium text-teal hover:bg-raised disabled:opacity-50";
 const primary = "min-h-11 rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
-const inr = (value: number) => "₹" + value.toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const views = ["Current", "Starred", "Review", "History", "All"] as const;
 type View = typeof views[number];
 const sortModes = ["Priority", "Expiry first", "Recently added", "Brand A–Z", "Highest value"] as const;
@@ -142,7 +141,7 @@ function WalletDetails({ item, enabled, busy, onPatch, onEdit, onRemove }: {
           <span>Bought {date(source.row.purchased_at)}</span>
           {source.row.code && <span>Code ends in {source.row.code.slice(-4)}</span>}
           {source.row.funding_source === "amazon_pay" ? <span>Funded via Amazon Pay</span> :
-            source.row.funding_txn && <span>Funding charge {inr(source.row.funding_txn.amount_inr)} · card ••{source.row.funding_txn.card_last4}</span>}
+            source.row.funding_txn && <span>Funding charge {fmtRupees(source.row.funding_txn.amount_inr)} · card ••{source.row.funding_txn.card_last4}</span>}
           {source.row.source_url && <a className="text-teal underline" href={source.row.source_url} target="_blank" rel="noreferrer">Original voucher email</a>}
         </> : <>
           <span>{VOUCHER_TYPE_LABELS[source.row.voucher_type]} · {source.row.quantity} saved</span>
@@ -159,7 +158,7 @@ function WalletDetails({ item, enabled, busy, onPatch, onEdit, onRemove }: {
               <span className="min-w-0 break-words">{spend.merchant} · {date(spend.orderAt)} · {spend.evidence === "manual" ? "Manually matched" :
                 spend.evidence === "email" ? "Receipt evidence" : spend.evidence === "inferred_split" ? "Inferred split" :
                   spend.evidence === "inferred_fifo" ? "Likely match" : "Evidence unknown"}</span>
-              <span className="shrink-0 tabular-nums">{spend.amount < 0 ? "+" : "−"}{inr(Math.abs(spend.amount))}</span>
+              <span className="shrink-0 tabular-nums">{spend.amount < 0 ? "+" : "−"}{fmtRupees(Math.abs(spend.amount))}</span>
             </li>)}
           </ul>
         </div>
@@ -453,7 +452,7 @@ function VoucherWallet({ onChanged, onViewChange }: {
             </span>
           </span>
           <span className="shrink-0 text-right text-sm font-semibold tabular-nums">
-            {item.value !== null && inr(item.value)} <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
+            {item.value !== null && fmtRupees(item.value)} <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
             {item.value !== null && <span className="block text-xs font-normal text-mist/85">{item.source.kind === "purchased" ? "Face value" : "Saved value"}</span>}
           </span>
         </button>
@@ -543,7 +542,7 @@ function VoucherWallet({ onChanged, onViewChange }: {
                         <span className="block text-sm text-mist/85">{breakdown}</span>
                       </span>
                       <span className="shrink-0 text-right text-sm font-semibold tabular-nums">
-                        {inr(members.reduce((total, item) => total + (item.value ?? 0), 0))} <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
+                        {fmtRupees(members.reduce((total, item) => total + (item.value ?? 0), 0))} <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
                         <span className="block text-xs font-normal text-mist/85">Face value</span>
                       </span>
                     </button>

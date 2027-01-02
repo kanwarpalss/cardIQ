@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isMissingTableError } from "@/lib/supabase/errors";
-import { decideAutoSync, type SyncStatus } from "@/lib/gmail/auto-sync";
+import { decideAutoSync, GMAIL_CURSOR_KEYS, hasIncrementalCursors, type SyncStatusResponse } from "@/lib/gmail/auto-sync";
+import { describeRefreshJob, readRefreshJob } from "@/lib/gmail/refresh-jobs";
 
 /**
  * Cheap read-only "should the app sync right now?" probe.
@@ -17,15 +18,12 @@ import { decideAutoSync, type SyncStatus } from "@/lib/gmail/auto-sync";
  * persistent reconnect banner.
  */
 
-/** Cursor row written by /api/gmail/sync for the combined bank-sender query. */
-const CURSOR_KEY = "_all";
-
 export async function GET() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const [settingsRes, cursorRes] = await Promise.all([
+  const [settingsRes, cursorRes, job] = await Promise.all([
     supabase
       .from("user_settings")
       .select("google_refresh_token_encrypted, gmail_user, gmail_app_password_encrypted, last_gmail_sync_at")
@@ -33,11 +31,12 @@ export async function GET() {
       .maybeSingle(),
     supabase
       .from("gmail_sync_state")
-      .select("last_internal_date, last_synced_at")
+      .select("sender, last_internal_date, last_synced_at, message_count")
       .eq("user_id", user.id)
-      .eq("sender", CURSOR_KEY)
-      .maybeSingle(),
+      .in("sender", GMAIL_CURSOR_KEYS),
+    readRefreshJob(supabase, user.id).catch(() => undefined),
   ]);
+  if (job === undefined) return NextResponse.json({ error: "Could not read Gmail refresh status. Please retry." }, { status: 503 });
 
   // A missing gmail_sync_state table (migration 004 not run) must not 500 the
   // page — it just means "no cursor", which the decision treats as first sync.
@@ -46,18 +45,20 @@ export async function GET() {
   }
 
   // Prefer the per-cursor timestamp; fall back to the legacy user_settings one.
-  const lastSyncedAt =
-    cursorRes.data?.last_synced_at ??
+  const bank = cursorRes.data?.find(row => row.sender === "_all");
+  const lastSyncedAt = job?.last_success_at ?? bank?.last_synced_at ??
     settingsRes.data?.last_gmail_sync_at ??
     null;
 
-  const status: SyncStatus = {
+  const status: SyncStatusResponse = {
     hasRefreshToken: !!(
       settingsRes.data?.google_refresh_token_encrypted ||
       (settingsRes.data?.gmail_user && settingsRes.data?.gmail_app_password_encrypted)
     ),
-    hasCursor: cursorRes.data?.last_internal_date != null,
+    hasCursor: hasIncrementalCursors(cursorRes.data),
     lastSyncedAt,
+    messageCount: bank?.message_count ?? 0,
+    background: job ? describeRefreshJob(job) : null,
   };
 
   return NextResponse.json({

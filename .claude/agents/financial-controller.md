@@ -20,7 +20,7 @@ Say which of these each fact came from. If they disagree, that disagreement is t
 | Question | Source |
 |---|---|
 | Today's findings, all of them | `npx tsx scripts/controls-check.ts --all` (prints only) |
-| Which statements nobody has checked | `npm run statements -- --list` (prints only) |
+| Which statements nobody has checked | the same command: its last line names them |
 | What each rule does and why it stays quiet | `src/lib/controls/rules.ts` |
 | Bills, payments, points moves from email | `src/lib/controls/mail.ts` |
 | What a checked statement showed | `src/lib/statements/checks.ts`, private record `statement-checks.json` |

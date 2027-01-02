@@ -5,9 +5,12 @@ import dynamic from "next/dynamic";
 import { createClient } from "@/lib/supabase/client";
 import { invalidateTransactionsAll } from "@/lib/transactions-cache";
 import { invalidateHomeSpend } from "@/lib/home-spend-cache";
-import { refreshVoucherLimits } from "@/lib/voucher-limits-cache";
+import { invalidateOrdersAll } from "@/lib/orders-cache";
+import { invalidateVoucherLimits } from "@/lib/voucher-limits-cache";
+import { invalidateVouchersAll } from "@/lib/vouchers-cache";
 import { loadRedemptions } from "@/lib/redemptions-data";
 import { countExpiringSoon } from "@/lib/redemptions";
+import type { SyncStatusResponse } from "@/lib/gmail/auto-sync";
 import { readRoute, START, viewForLink, writeRoute, type PointsRoute } from "@/lib/points/trip";
 import type { CardsSection } from "@/components/CardsTab";
 import type { SpendView } from "@/components/SpendTab";
@@ -41,6 +44,10 @@ const cardsUrl = (section?: string) => section === "year-spend" ? "card-year" : 
 
 export default function Home() {
   const [tab, setTab] = useState<Tab>("Overview");
+  const [homeSettled, setHomeSettled] = useState(false);
+  const onHomeSettled = useCallback(() => setHomeSettled(true), []);
+  const canRefresh = homeSettled || tab !== "Overview";
+  const [gmailStatus, setGmailStatus] = useState<SyncStatusResponse | null>(null);
   const [pointsRoute, setPointsRoute] = useState<PointsRoute>(START);
   const [cardsSection, setCardsSection] = useState<CardsSection>("wallet");
   const [spendView, setSpendView] = useState<SpendView>("transactions");
@@ -105,7 +112,7 @@ export default function Home() {
       setReviewCount((json.orders ?? []).length);
     } catch { /* silent — badge is a nicety, never blocks the app */ }
   }, []);
-  useEffect(() => { refreshReviewCount(); }, [refreshReviewCount]);
+  useEffect(() => { if (canRefresh) void refreshReviewCount(); }, [canRefresh, refreshReviewCount]);
 
   const refreshExpiringCount = useCallback(async () => {
     try {
@@ -113,7 +120,7 @@ export default function Home() {
       setExpiringCount(countExpiringSoon(expiring));
     } catch { /* silent — badge is a nicety, never blocks the app */ }
   }, []);
-  useEffect(() => { refreshExpiringCount(); }, [refreshExpiringCount]);
+  useEffect(() => { if (canRefresh) void refreshExpiringCount(); }, [canRefresh, refreshExpiringCount]);
 
   async function signOut() {
     await supabase.auth.signOut();
@@ -151,29 +158,31 @@ export default function Home() {
 
   // Background Gmail sync — runs on open, on refocus, and periodically while
   // the tab is open, so the app stays current without anyone pressing Sync.
-  // A successful sync refreshes the nav badges so they reflect the new data.
+  // Refresh visible data and mark unopened views stale for their next visit.
   const afterAutoSync = useCallback(() => {
     refreshReviewCount();
     refreshExpiringCount();
     invalidateHomeSpend();
     void invalidateTransactionsAll();
-    refreshVoucherLimits();
+    void invalidateOrdersAll();
+    void invalidateVouchersAll();
+    void invalidateVoucherLimits();
   }, [refreshReviewCount, refreshExpiringCount]);
 
   return (
     <div className="min-h-screen bg-ink">
-      <AutoSync onSynced={afterAutoSync} />
+      <AutoSync enabled={canRefresh} onSynced={afterAutoSync} onStatus={setGmailStatus} />
 
       <AppNavigation tab={tab} onNavigate={navigate} onSignOut={signOut}
         reviewCount={reviewCount} expiringCount={expiringCount} />
       <main id="main-content" tabIndex={-1} className="workspace lg:ml-64 min-h-screen" data-section={tab}>
         {/* Points opens on a trip, so there the alerts wait under My points. */}
         <div className="rewards-watch-slot">
-          <RewardsWatch expanded={tab === "Redemptions"} quiet={tab === "Redemptions" && pointsRoute.view !== "accounts"}
-            onOpen={() => navigate("Redemptions", "accounts")} onVouchers={() => navigate("Vouchers")} />
+          {canRefresh && <RewardsWatch expanded={tab === "Redemptions"} quiet={tab === "Redemptions" && pointsRoute.view !== "accounts"}
+            onOpen={() => navigate("Redemptions", "accounts")} onVouchers={() => navigate("Vouchers")} />}
         </div>
-        {tab === "Overview" && <OverviewTab onOpenSpend={openSpendForCard} onNavigate={navigate} />}
-        {tab === "Spend"    && <SpendTab focusCard={spendFocus} view={spendView} onVoucherLimits={() => navigate("Vouchers", "limits")} onViewChange={view => {
+        {tab === "Overview" && <OverviewTab onOpenSpend={openSpendForCard} onNavigate={navigate} onSettled={onHomeSettled} lastCheckedAt={gmailStatus?.lastSyncedAt} />}
+        {tab === "Spend"    && <SpendTab focusCard={spendFocus} view={spendView} gmailStatus={gmailStatus} onVoucherLimits={() => navigate("Vouchers", "limits")} onViewChange={view => {
           setSpendView(view); setViewUrl(view === "cards" ? "spend-by-card" : "spend");
         }} />}
         {tab === "Orders"   && <OrdersTab onReview={focus => { navigate("Review"); setReviewFocus(focus); }} />}

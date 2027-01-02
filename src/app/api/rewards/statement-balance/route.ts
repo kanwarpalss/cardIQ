@@ -4,6 +4,7 @@ import { isStatementFile, POINTS_PROGRAM, readStatementPoints, statementGives, s
 import { mailboxOf, withMailbox } from "@/lib/gmail/mailbox";
 import type { StatementCard } from "@/lib/statements/email-dates";
 import { STATEMENT_MAIL_QUERY } from "@/lib/statements/email-dates";
+import { bankOf } from "@/lib/statements/families";
 import { asRows, extractLines, openPdf } from "@/lib/statements/pdf-rows";
 import { statementMails } from "@/lib/statements/statement-mail";
 import { createClient } from "@/lib/supabase/server";
@@ -109,7 +110,7 @@ export async function POST(req: Request) {
         if (saved && saved.as_of > points.as_of) return respond({ ...saved, already: true });
         if (saved?.as_of !== points.as_of || saved.balance !== points.balance) {
           const { error } = await sb.from("reward_balances").insert({
-            user_id: user.id, card_id: card.id, program: POINTS_PROGRAM[card.product_key.split("_")[0]],
+            user_id: user.id, card_id: card.id, program: POINTS_PROGRAM[bankOf(card.product_key)],
             balance: points.balance, as_of: points.as_of, source: "parsed", notes: "From the statement you unlocked",
           });
           if (error) throw error;

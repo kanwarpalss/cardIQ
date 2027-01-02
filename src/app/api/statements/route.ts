@@ -7,13 +7,13 @@
 import { NextResponse } from "next/server";
 import { FROM_STATEMENT, loadControls, statementFindings } from "@/lib/controls/run";
 import { mailboxOf, withMailbox } from "@/lib/gmail/mailbox";
-import { fetchAllPaginated } from "@/lib/paginate";
+import { allRows } from "@/lib/paginate";
 import { reissuedCards } from "@/lib/private-details";
 import { rewardsAdminClient } from "@/lib/rewards/runtime";
-import { CHECKED_SINCE, loadStatementChecks, saveStatementChecks, statementRowIds, waitingStatements } from "@/lib/statements/checks";
+import { CHECKED_SINCE, loadStatementChecks, statementRowIds, waitingStatements } from "@/lib/statements/checks";
 import { banksToCheck, checkedStatements, worthALook, type DeskCard } from "@/lib/statements/desk";
 import { bankName, familyOf, statementQuery } from "@/lib/statements/families";
-import { addMissing, billedUpdates, compareStatements, noteBilled, type ReadStatement } from "@/lib/statements/ledger";
+import { compareStatements, settle, type ReadStatement } from "@/lib/statements/ledger";
 import { passwordTries, readStatementMail } from "@/lib/statements/open";
 import { recentCardStatementMails } from "@/lib/statements/statement-mail";
 import { createClient } from "@/lib/supabase/server";
@@ -60,13 +60,11 @@ async function savedPart(sb: Db, uid: string) {
     const admin = rewardsAdminClient();
     const [controls, checks, cards, rows] = await Promise.all([
       loadControls(admin, uid), loadStatementChecks(admin, uid), cardsOf(sb, uid),
-      fetchAllPaginated<Row>(async (from, size) => sb.from("transactions")
-        .select("id, gmail_message_id, txn_at, merchant, amount_inr, txn_type", from === 0 ? { count: "exact" } : undefined)
+      allRows<Row>((count) => sb.from("transactions").select("id, gmail_message_id, txn_at, merchant, amount_inr, txn_type", count)
         // A statement lists charges from the month or two before it was sent.
         .eq("user_id", uid).like("gmail_message_id", "stmt:%").gte("txn_at", new Date(Date.parse(CHECKED_SINCE) - 75 * 86400000).toISOString())
-        .order("id").range(from, from + size - 1) as never),
+        .order("id")),
     ]);
-    if (rows.error) throw rows.error;
     const ranAt = controls?.ran_at ?? null;
     const since = Object.values(checks.checks).filter((c) => ranAt && c.checked_at > ranAt).length;
     return respond({
@@ -74,7 +72,7 @@ async function savedPart(sb: Db, uid: string) {
       look: worthALook([...(controls?.findings ?? []).filter((f) => !f.key.startsWith(FROM_STATEMENT)), ...statementFindings(checks, new Date()).findings]),
       ran_at: ranAt, ran_ok: controls?.ok ?? false,
       to_check: controls?.waiting == null ? null : Math.max(0, controls.waiting - since),
-      checked: checkedStatements(checks, rows.rows, cards, reissuedCards()),
+      checked: checkedStatements(checks, rows, cards, reissuedCards()),
     });
   } catch (e) {
     console.error("[statements] saved:", why(e));
@@ -131,19 +129,9 @@ export async function POST(req: Request) {
 
     const opened = new Set(read.map((r) => r.gmail_id)).size;
     const match = await compareStatements(sb, user.id, read, Object.values(checks.checks).map((c) => c.cards), new Date());
-    // This order matters: once a statement's rows are in, it no longer counts as waiting.
-    const billed = await noteBilled(sb, user.id, billedUpdates(match));
-    const added = await addMissing(sb, user.id, match);
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await saveStatementChecks(admin, user.id, match.checks);
-        break;
-      } catch (e) {
-        if (attempt === 3) throw e;
-      }
-    }
+    const done = await settle(sb, admin, user.id, match);
     const unread = match.checks.filter((c) => c.result === "didnt_balance").length;
-    return respond({ opened, unread, locked, damaged, left, added, billed });
+    return respond({ opened, unread, locked, damaged, left, ...done });
   } catch (e) {
     console.error("[statements] check:", why(e));
     return respond({ error: `Couldn’t finish checking ${bank}. Nothing is added twice, so it’s safe to try again.` }, 503);

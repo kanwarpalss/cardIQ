@@ -1,7 +1,7 @@
 // Layouts and wording are real. Names, endings, amounts and dates are made up.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
-import { checkRecord, decodeChecks, loadStatementChecks, saveStatementChecks, statementConcerns, waitingStatements, type CheckedStatement, type StatementCheck, type StatementChecks } from "./checks";
+import { checkRecord, loadStatementChecks, saveStatementChecks, statementConcerns, waitingStatements, type CheckedStatement, type StatementCheck, type StatementChecks } from "./checks";
 import { familyOf, feeMerchant, statementLabel, statementQuery } from "./families";
 import type { StatementLine, TieOut } from "./parse";
 
@@ -14,7 +14,7 @@ const fee = (description: string, amount = 100, o: Partial<StatementLine> = {}) 
 const tie = (o: Partial<TieOut> = {}): TieOut => ({ ok: true, debits: 500, credits: 0, previous: 0, totalDue: 500, how: "exact", ...o });
 const statement = (o: Partial<CheckedStatement> = {}): CheckedStatement => ({
   gmail_id: "m1", family: "hdfc", received_on: "2026-12-16", cards: ["7402"], lines: [line()], tie: tie(),
-  unknownCards: [], withoutAlert: [], refundsMissing: [], knownCharges: 1, added: 0, ...o,
+  noCard: 0, unknownCards: [], withoutAlert: [], refundsMissing: [], knownCharges: 1, added: 0, ...o,
 });
 const kinds = (lines: StatementLine[]) => statementConcerns("m1", lines, "HDFC ••7402").map((c) => c.kind);
 
@@ -84,7 +84,7 @@ describe("a statement's record", () => {
     const withoutAlert = [{ key: "stmt:m1:ab", merchant: "MYSTERY SHOP", amount: 1234.5, date: "2026-12-04" }];
     const [c] = checkRecord(statement({ withoutAlert }), now).concerns;
     expect(c).toMatchObject({ key: "stmt:m1:ab:no_alert", kind: "no_alert" });
-    expect(c.text).toContain("₹1,234.5 at MYSTERY SHOP on 4 Dec");
+    expect(c.text).toContain("₹1,234.50 at MYSTERY SHOP on 4 Dec");
     expect(checkRecord(statement({ family: "au", withoutAlert }), now).concerns).toEqual([]);
   });
   it("names a promised refund the statement leaves out, and a card it doesn't know", () => {
@@ -144,5 +144,5 @@ describe("the saved record", () => {
   });
   it.each([["not json", "{"], ["someone else's", JSON.stringify({ version: 1, user_id: "other", checks: {} })], ["a list", JSON.stringify({ version: 1, user_id: UID, checks: [] })],
     ["a mislabelled entry", JSON.stringify({ version: 1, user_id: UID, checks: { a: { gmail_id: "b", cards: [], concerns: [], received_on: "2026-12-01" } } })]])(
-    "refuses a damaged file: %s", (_n, raw) => expect(() => decodeChecks(raw, UID)).toThrow());
+    "refuses a damaged file: %s", (_n, raw) => expect(loadStatementChecks(store(raw).sb, UID)).rejects.toThrow());
 });

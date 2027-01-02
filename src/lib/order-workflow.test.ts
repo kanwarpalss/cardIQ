@@ -225,6 +225,18 @@ describe("shared order association workflow", () => {
       expect(run([order({ total_amount: 1000 })], [txn({ amount_inr: 100 })], [v]).orders[0].txn_id).toBeNull();
     }
   });
+  it("the second mail about a refund gives back the credit of another refund", () => {
+    const refund = (p: Partial<WorkflowOrder>) => order({ kind: "refund", source: "razorpay", merchant_name: "Juniper Club", total_amount: 350, ...p });
+    const credit = (p: Partial<TxnLite>) => txn({ merchant: "Juniper Club", amount_inr: 350, txn_type: "credit", ...p });
+    const result = run([
+      refund({ id: "a", gmail_message_id: "mail:a", order_ref: "rfnd_one", txn_id: "first", review_status: "confirmed", match_confidence: "high" }),
+      refund({ id: "b", gmail_message_id: "mail:b", order_ref: "rfnd_one", txn_id: "second", review_status: "confirmed", match_confidence: "high", order_at: "2026-11-11T12:00:00Z" }),
+      refund({ id: "c", gmail_message_id: "mail:c", order_ref: "rfnd_two", order_at: "2026-11-11T13:00:00Z" }),
+    ], [credit({ id: "first" }), credit({ id: "second", txn_at: "2026-11-11T12:30:00Z" })]);
+    expect(result.orders.find(o => o.id === "a")).toMatchObject({ txn_id: "first", duplicate_of: null });
+    expect(result.orders.find(o => o.id === "b")).toMatchObject({ txn_id: null, duplicate_of: "a" });
+    expect(result.orders.find(o => o.id === "c")).toMatchObject({ txn_id: "second", duplicate_of: null });
+  });
   it("a cashback the bank takes back never pays for an order, and an old link to one is undone", () => {
     const line = txn({ merchant: "1% Swiggy CashBack_Reversal", amount_inr: 2 });
     expect(run([order()], [line], [voucher()]).orders[0]).toMatchObject({ txn_id: null, card_paid_amount: null });

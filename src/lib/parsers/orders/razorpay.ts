@@ -33,6 +33,9 @@ const SUBJECT_MERCHANT_RE =
 const AMOUNT_PAID_RE = /₹\s*([\d,]+(?:\.\d{1,2})?)\s*(?:paid\s+successfully|has\s+been\s+made)/i;
 const AMOUNT_ANY_RE  = /₹\s*([\d,]+(?:\.\d{1,2})?)/;
 const PAYMENT_ID_RE  = /Payment\s+Id\s+(pay_\w+)/i;
+// One payment can be refunded in parts, and each refund is mailed twice
+// ("initiated", then its bank reference): only its own id tells them apart.
+const REFUND_ID_RE   = /\b(rfnd_\w+)/;
 const SUBSCRIPTION_ID_RE = /Subscription\s+ID:?\s+(sub_\w+)/i;
 
 /** The body leads with the shop, then its logo's text (the name again, sometimes
@@ -64,7 +67,7 @@ export function parseRazorpayOrder(subject: string, text: string, _html: string)
   return {
     source: "razorpay",
     kind: isRefund ? "refund" : "order",
-    order_ref: PAYMENT_ID_RE.exec(text)?.[1] ?? SUBSCRIPTION_ID_RE.exec(text)?.[1],
+    order_ref: (isRefund ? REFUND_ID_RE.exec(text)?.[1] : undefined) ?? PAYMENT_ID_RE.exec(text)?.[1] ?? SUBSCRIPTION_ID_RE.exec(text)?.[1],
     merchant_name: merchant,
     total_amount: parseInrAmount(amount[1]),
     items: [],

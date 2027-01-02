@@ -19,6 +19,8 @@ const FAMILIES: [string, RegExp][] = [
 
 const BANK: Record<string, string> = { citi: "Citi", hdfc: "HDFC", axis: "Axis", icici: "ICICI", indusind: "IndusInd", idfc: "IDFC", hsbc: "HSBC", au: "AU", kotak: "Kotak", bob: "BOB" };
 export const bankName = (family: string) => BANK[family] ?? "Card";
+/** The bank a saved card belongs to: "hdfc" from "hdfc_infinia". */
+export const bankOf = (productKey: string) => productKey.split("_")[0];
 /** One name per bank, so a month's fees always land on the same merchant ("Bank Fees" files itself). */
 export const feeMerchant = (family: string) => `${bankName(family)} Bank Fees`;
 
