@@ -83,9 +83,9 @@ describe("iShop's rate for each amount", () => {
     expect(ishopCash(checked)).toEqual(["5% iCash on ₹1,500", "0.25% iCash on ₹500"]);
   });
 
-  it("says where a voucher works, including both", () => {
+  it.each(["Online <!----> In-Store", "In-Store <!----> Online"])("says a voucher works both ways whichever iShop lists first: %s", (label) => {
     const both = view("Sample Shop", "₹500", "6X Points");
-    both.html = both.html.replace("<span> Online <!----></span>", "<span> Online <!----> In-Store </span>");
+    both.html = both.html.replace("<span> Online <!----></span>", `<span> ${label} </span>`);
     expect(readVoucherDetail(row, product([both])).details.redemption).toBe("Online and in store");
   });
 

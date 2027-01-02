@@ -254,7 +254,7 @@ function readIshopProduct(row: VoucherListing, body: string): VoucherDetails {
     offers: unread.size ? [...unread].map(([label, values]) => ({ kind: "promotion", label, amounts: values })) : undefined,
     validity: /validity period[^.\n]*?\bis\s+(?:for\s+)?(\d+\s+(?:day|month|year)s?)\b/i.exec(terms)?.[1],
     restrictions: short(/^.*\b(?:only one|multiple|maximum)\b.*\b(?:order|bill|transaction|purchase)\b.*$/im.exec(terms)?.[0]) || undefined,
-    redemption: { "Online": "Online", "In-Store": "In store", "Online In-Store": "Online and in store" }[redeem] ?? (redeem || undefined) };
+    redemption: { "Online": "Online", "In-Store": "In store", "Online In-Store": "Online and in store", "In-Store Online": "Online and in store" }[redeem] ?? (redeem || undefined) };
 }
 
 const redemption = (value: unknown) => ({ ON: "Online", OFF: "In store", B: "Online and in store" }[short(value)] ?? (short(value) || undefined));
