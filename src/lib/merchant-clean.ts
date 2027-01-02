@@ -32,7 +32,8 @@ const KNOWN_MERCHANTS: { match: RegExp; name: string }[] = [
   { match: /^decathlon/i,              name: "Decathlon" },
   { match: /^gyftr|gyfter/i,           name: "Gyftr" },
   { match: /^smartbuy|gyftr\s+smartbuy/i, name: "SmartBuy" },
-  { match: /^eternal\s+limited/i,      name: "Zepto" },
+  // The company behind Zomato, not Zepto.
+  { match: /^eternal\s+limited/i,      name: "Zomato" },
   { match: /^gorally|raz\*gorally/i,   name: "GoRally" },
   { match: /^reward\s+360/i,           name: "ICICI Reward Points" },
   { match: /^malabar\s+gold/i,         name: "Malabar Gold" },
