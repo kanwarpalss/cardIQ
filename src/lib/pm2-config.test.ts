@@ -12,7 +12,14 @@ const app = (name: string) => ecosystem.apps.find((a) => a.name === name);
 
 describe("Mac mini PM2 configuration", () => {
   it("has the web app, deal finder, charge watch, money controls, points prices and independently retryable rewards updater", () => {
-    expect(ecosystem.apps.map((a) => a.name).sort()).toEqual(["cardiq", "cardiq-controls", "cardiq-deals", "cardiq-prices", "cardiq-rewards", "cardiq-watch"]);
+    expect(ecosystem.apps.map((a) => a.name).sort()).toEqual(["cardiq", "cardiq-controls", "cardiq-deals", "cardiq-gmail", "cardiq-prices", "cardiq-rewards", "cardiq-watch"]);
+  });
+
+  it("runs a single Gmail worker without a cron restart in the middle of a refresh", () => {
+    const gmail = app("cardiq-gmail")!;
+    expect(gmail).toMatchObject({ script: "scripts/gmail-refresh-worker.ts", args: "--run", autorestart: true, instances: 1 });
+    expect(gmail).not.toHaveProperty("cron_restart");
+    expect(existsSync(join(String(gmail.cwd), String(gmail.script)))).toBe(true);
   });
 
   it("supervises hourly rewards without a cron restart that could interrupt a running scan", () => {

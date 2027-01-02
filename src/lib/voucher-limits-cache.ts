@@ -9,3 +9,4 @@ const voucherLimits = createCachedResource<VoucherLimitsPayload>("/api/vouchers/
 
 export const useVoucherLimits = voucherLimits.useResource;
 export const refreshVoucherLimits = voucherLimits.refresh;
+export const invalidateVoucherLimits = voucherLimits.invalidate;

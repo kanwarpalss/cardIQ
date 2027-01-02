@@ -35,7 +35,10 @@ export async function streamNdjson(
     body: lookbackDays ? JSON.stringify({ lookback_days: lookbackDays }) : undefined,
     signal,
   });
+  return consumeSyncResponse(res, onMsg);
+}
 
+export async function consumeSyncResponse(res: Response, onMsg: (msg: SyncMessage) => void = () => {}): Promise<SyncMessage> {
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({ message: `HTTP ${res.status}` }));
     throw new Error(errBody.message || errBody.error || `HTTP ${res.status}`);
@@ -86,7 +89,7 @@ export async function runFullSync(
   lookbackDays: number | undefined,
   onProgress: (text: string) => void,
   signal?: AbortSignal
-): Promise<{ newTxns: number; newOrders: number; matched: number; ordersError: string | null }> {
+): Promise<{ newTxns: number; newOrders: number; newVouchers: number; matched: number; bankError: string | null; ordersError: string | null }> {
   const bank = await streamNdjson("/api/gmail/sync", lookbackDays, (msg) => {
     if (msg.status === "listing") {
       onProgress(msg.message || "Scanning Gmail…");
@@ -100,17 +103,22 @@ export async function runFullSync(
   }, signal);
 
   let newOrders = 0;
+  let newVouchers = 0;
   let matched = 0;
+  const bankError = Array.isArray(bank.errors) && bank.errors.length ? "Some bank emails could not be synced. Please retry." : null;
   let ordersError: string | null = null;
   try {
     const orders = await streamNdjson("/api/gmail/orders/sync", lookbackDays, (msg) => {
       if (msg.message) onProgress(String(msg.message));
     }, signal);
     newOrders = Number(orders.new_orders ?? 0);
+    newVouchers = Number(orders.new_vouchers ?? 0);
     matched = Number(orders.matched ?? 0);
+    if (Array.isArray(orders.errors) && orders.errors.length) ordersError = "Some order emails could not be synced. Please retry.";
   } catch (e) {
-    ordersError = (e as Error).message;
+    if ((e as Error).name === "AbortError") throw e;
+    ordersError = (e as Error).message || "Order sync failed. Please retry.";
   }
 
-  return { newTxns: Number(bank.new_txns ?? 0), newOrders, matched, ordersError };
+  return { newTxns: Number(bank.new_txns ?? 0), newOrders, newVouchers, matched, bankError, ordersError };
 }

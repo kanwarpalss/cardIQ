@@ -26,6 +26,7 @@ const vouchersAll = createCachedResource<VouchersAllPayload>("/api/vouchers", "v
 export const useVouchersAll = vouchersAll.useResource;
 
 export const refreshVouchersAll = vouchersAll.refresh;
+export const invalidateVouchersAll = vouchersAll.invalidate;
 export const refreshVouchersAfterChange = vouchersAll.refreshAfterMutation;
 export const patchVouchersAll = vouchersAll.patch;
 export const voucherChangeEvent = "cardiq:vouchers-changed";

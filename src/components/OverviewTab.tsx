@@ -32,13 +32,14 @@ function greeting(): string {
 }
 
 export default function OverviewTab({
-  onOpenSpend, onNavigate,
+  onOpenSpend, onNavigate, onSettled, lastCheckedAt,
 }: {
   onOpenSpend: (last4: string) => void;
+  onSettled?: () => void;
+  lastCheckedAt?: string | null;
   /** `sub` deep-links into a tab's inner section (Redemptions only, today). */
   onNavigate: (tab: string, sub?: string) => void;
 }) {
-  const supabase = createClient();
   const { data, loading, retry } = useHomeSpend();
   const [rewards, setRewards] = useState<RewardBalanceRow[]>([]);
   const [loyalty, setLoyalty] = useState<LoyaltyRow[]>([]);
@@ -47,6 +48,13 @@ export default function OverviewTab({
   const [deals, setDeals] = useState<{ list: StoredDeal[]; now: number } | null>(null);
 
   useEffect(() => {
+    if (loading) return;
+    onSettled?.();
+  }, [loading, onSettled]);
+
+  useEffect(() => {
+    if (loading) return;
+    const supabase = createClient();
     (async () => {
       const [rewardRes, loyaltyRes] = await Promise.all([
         supabase.from("reward_balances").select("*"),
@@ -61,8 +69,7 @@ export default function OverviewTab({
       setLoyalty((loyaltyRes.data as LoyaltyRow[]) ?? []);
     })();
     loadDeals().then((d) => setDeals({ list: d.deals, now: Date.now() }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loading]);
 
   const latestBalances = useMemo(() => latestBalanceByCard(rewards), [rewards]);
   const sortedLoyalty = useMemo(() => {
@@ -85,7 +92,8 @@ export default function OverviewTab({
       Couldn’t load this month’s spending. <button type="button" className="min-h-11 px-2 underline" onClick={() => void retry()}>Retry</button>
     </div>;
   }
-  const { cards, month, lastSync } = data;
+  const { cards, month } = data;
+  const lastSync = lastCheckedAt ?? data.lastSync;
   const monthName = new Date(data.monthStart).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
 
   return (

@@ -1,33 +1,12 @@
 "use client";
 
-// SyncPanel — drastically simplified.
-//
-// One button, one timestamp. That's it. Behavior:
-//
-//   • First-ever sync: server pulls 8 years of bank emails (uses
-//     FIRST_SYNC_LOOKBACK_DAYS in /api/gmail/sync). Takes a few minutes.
-//   • Every click after that: incremental. Server uses the stored cursor
-//     and only fetches emails newer than the last sync.
-//
-// What was removed (vs. the old version) and why:
-//   • Backfill-from-month picker  → redundant. Once you've synced once, all
-//     history is already in the DB. The first click does the backfill.
-//   • "Reprocess failed" button   → triggered automatically when a card is
-//     added (see /api/cards/backfill). No reason to expose manually.
-//   • "Wipe & Reingest" button    → endpoint kept for emergencies, but the
-//     button was a footgun. If parsers ever break this badly again we can
-//     re-add it as a hidden admin tool.
-
-import { useCallback, useEffect, useRef, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
-import { streamNdjson } from "@/lib/gmail/stream-sync";
-
-interface SyncState {
-  lastSyncedAt: string | null;
-  messageCount: number;
-}
+import { useEffect, useRef, useState } from "react";
+import { gmailRefreshRequested, type SyncStatusResponse } from "@/lib/gmail/auto-sync";
+import { queueBrowserRefresh } from "@/lib/gmail/refresh-client";
+import { runFullSync } from "@/lib/gmail/stream-sync";
 
 interface Props {
+  status?: SyncStatusResponse | null;
   onSyncComplete: () => void;
 }
 
@@ -40,16 +19,16 @@ const BACKFILL_OPTIONS: Array<{ label: string; days: number }> = [
   { label: "Everything (8 yrs)", days: 365 * 8 },
 ];
 
-export default function SyncPanel({ onSyncComplete }: Props) {
-  const supabase = createClient();
-
-  const [syncState, setSyncState] = useState<SyncState>({ lastSyncedAt: null, messageCount: 0 });
+export default function SyncPanel({ status, onSyncComplete }: Props) {
+  const lastSyncedAt = status?.lastSyncedAt ?? null;
   const [syncing,   setSyncing]   = useState(false);
   const [progress,  setProgress]  = useState<string | null>(null);
   const [result,    setResult]    = useState<string | null>(null);
   const [resultOk,  setResultOk]  = useState(true);
   const [menuOpen,  setMenuOpen]  = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const backgroundPhase = status?.background?.phase;
+  const busy = syncing || backgroundPhase === "queued" || backgroundPhase === "running";
 
   // Close the dropdown on an outside click or Escape.
   useEffect(() => {
@@ -68,98 +47,36 @@ export default function SyncPanel({ onSyncComplete }: Props) {
     };
   }, [menuOpen]);
 
-  // ── Load last-sync state ────────────────────────────────────────────────
-  const loadSyncState = useCallback(async () => {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
-    const { data } = await supabase
-      .from("gmail_sync_state")
-      .select("last_synced_at, message_count")
-      .eq("user_id", user.id)
-      .eq("sender", "_all")
-      .maybeSingle();
-    if (data) {
-      setSyncState({
-        lastSyncedAt: data.last_synced_at ?? null,
-        messageCount: data.message_count ?? 0,
-      });
-    }
-  }, [supabase]);
-
-  useEffect(() => { loadSyncState(); }, [loadSyncState]);
-
-  // ── Run sync ────────────────────────────────────────────────────────────
-  // No arg → incremental (only emails newer than the saved cursor).
-  // lookbackDays → backfill: re-scan that many days so newly-recognised
-  // senders (or anything the cursor skipped) get picked up. Dedup via
-  // gmail_seen_messages guarantees no duplicates either way.
-  //
-  // Two passes per click: bank transaction emails first, THEN order emails
-  // (Swiggy/Zomato/BigBasket/Amazon) — orders match against transactions,
-  // so the transactions must land first.
   async function runSync(lookbackDays?: number) {
     setMenuOpen(false);
     setSyncing(true);
     setResult(null);
-    setProgress(
-      lookbackDays ? `Starting backfill of the last ${lookbackDays} days…` : "Connecting to Gmail…"
-    );
+    setProgress(lookbackDays ? `Starting the last ${lookbackDays} days…` : "Requesting Gmail refresh…");
 
     try {
-      // ── Pass 1: bank transaction emails ──
-      const bank = await streamNdjson("/api/gmail/sync", lookbackDays, (msg) => {
-        if (msg.status === "listing") {
-          setProgress(msg.message || "Scanning Gmail for bank emails…");
-        } else if (msg.status === "syncing") {
-          if (typeof msg.fetched === "number" && typeof msg.total === "number" && msg.total) {
-            const pct = Math.round((msg.fetched / msg.total) * 100);
-            setProgress(`${pct}% · ${msg.fetched}/${msg.total} emails · ${Number(msg.new_txns ?? 0)} new transactions`);
-          } else if (msg.message) {
-            setProgress(msg.message);
-          }
-        }
-      });
-
-      // ── Pass 2: order emails. A failure here (e.g. migration 011 not run
-      // yet) must not bury the successful bank sync — report it alongside. ──
-      let orderNote = "";
-      let ordersOk = true;
-      try {
-        const orders = await streamNdjson("/api/gmail/orders/sync", lookbackDays, (msg) => {
-          if (msg.status === "syncing" && typeof msg.fetched === "number" && typeof msg.total === "number" && msg.total) {
-            setProgress(`Order emails: ${msg.fetched}/${msg.total} · ${Number(msg.new_orders ?? 0)} parsed`);
-          } else if (msg.message) {
-            setProgress(msg.message);
-          }
-        });
-        const parts: string[] = [];
-        const newOrders = Number(orders.new_orders ?? 0);
-        const matched   = Number(orders.matched ?? 0);
-        if (newOrders) parts.push(`${newOrders} order${newOrders > 1 ? "s" : ""} parsed`);
-        if (matched)   parts.push(`${matched} linked to transactions`);
-        if (parts.length) orderNote = ` · ${parts.join(", ")}`;
-      } catch (oe) {
-        ordersOk = false;
-        orderNote = ` · Orders: ${(oe as Error).message}`;
+      if (lookbackDays === undefined && await queueBrowserRefresh()) {
+        setResultOk(true);
+        setResult("Refresh requested. You can keep using cardIQ.");
+        return;
       }
-
-      const n    = Number(bank.new_txns ?? 0);
-      const errs = (bank.errors as string[] | undefined)?.length ?? 0;
-      const errNote = errs > 0 ? ` · ⚠ ${errs} error${errs > 1 ? "s" : ""}` : "";
-      setResult(
-        (n > 0
-          ? `✓ ${n} new transaction${n > 1 ? "s" : ""} added${errNote}`
-          : `✓ Already up to date — ${Number(bank.fetched ?? 0)} emails checked${errNote}`) + orderNote
-      );
-      setResultOk(errs === 0 && ordersOk);
-      setProgress(null);
-      await loadSyncState();
+      // An explicit history import keeps the detailed progress stream.
+      const report = await runFullSync(lookbackDays, setProgress);
+      const failure = report.bankError ?? report.ordersError;
+      const changes = [
+        report.newTxns && `${report.newTxns} new transaction${report.newTxns === 1 ? "" : "s"}`,
+        report.newOrders && `${report.newOrders} new order${report.newOrders === 1 ? "" : "s"}`,
+        report.newVouchers && `${report.newVouchers} new voucher${report.newVouchers === 1 ? "" : "s"}`,
+        report.matched && `${report.matched} linked to transactions`,
+      ].filter(Boolean).join(" · ");
+      setResultOk(!failure);
+      setResult(failure ? [changes, failure].filter(Boolean).join(" · ") : `✓ ${changes || "Already up to date"}`);
+      window.dispatchEvent(new Event(gmailRefreshRequested));
       onSyncComplete();
-    } catch (e) {
-      setResult(`Error: ${(e as Error).message}`);
+    } catch (error) {
+      setResult(error instanceof Error ? error.message : "Gmail sync failed. Please retry.");
       setResultOk(false);
-      setProgress(null);
     } finally {
+      setProgress(null);
       setSyncing(false);
     }
   }
@@ -185,8 +102,8 @@ export default function SyncPanel({ onSyncComplete }: Props) {
       <div className="flex flex-wrap items-center gap-3">
         {/* Last-sync indicator */}
         <div className="flex items-center gap-2 text-xs text-mist/50">
-          <span className={`w-1.5 h-1.5 rounded-full ${syncState.lastSyncedAt ? "bg-emerald" : "bg-mist/20"}`} />
-          <span>Last sync: <span className="text-mist/70">{formatSyncTime(syncState.lastSyncedAt)}</span></span>
+          <span className={`w-1.5 h-1.5 rounded-full ${lastSyncedAt ? "bg-emerald" : "bg-mist/20"}`} />
+          <span>Last sync: <span className="text-mist/70">{formatSyncTime(lastSyncedAt)}</span></span>
         </div>
 
         <div className="flex-1" />
@@ -194,13 +111,13 @@ export default function SyncPanel({ onSyncComplete }: Props) {
         {/* Sync dropdown: incremental "Sync now" + backfill windows. */}
         <div className="relative" ref={menuRef}>
           <button
-            onClick={() => (syncing ? undefined : setMenuOpen((o) => !o))}
-            disabled={syncing}
+            onClick={() => setMenuOpen(open => !open)}
+            disabled={busy}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             className="flex items-center gap-2 px-4 py-1.5 rounded-lg bg-gold-shimmer text-ink text-xs font-semibold shadow-glow-gold hover:opacity-90 disabled:opacity-60 transition-all"
           >
-            {syncing ? (
+            {busy ? (
               <>
                 <svg className="w-3 h-3 animate-spin-slow" fill="none" viewBox="0 0 16 16">
                   <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="2" strokeDasharray="20 12" />
@@ -220,7 +137,7 @@ export default function SyncPanel({ onSyncComplete }: Props) {
             )}
           </button>
 
-          {menuOpen && !syncing && (
+          {menuOpen && !busy && (
             <div
               role="menu"
               className="absolute right-0 mt-2 w-56 z-50 rounded-xl border border-rim bg-raised shadow-dropdown overflow-hidden"

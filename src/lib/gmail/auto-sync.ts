@@ -20,6 +20,20 @@ export const STALE_AFTER_MINUTES = 30;
  */
 export const FAILURE_BACKOFF_MINUTES = 15;
 
+export type GmailRefreshStatus = {
+  phase: "queued" | "running" | "idle" | "failed";
+  lastSuccessAt: string | null;
+  lastChangeAt: string | null;
+  error: string | null;
+};
+
+export const GMAIL_CURSOR_KEYS = ["_all", "_orders"];
+export const gmailRefreshRequested = "cardiq:gmail-refresh-requested";
+
+export function hasIncrementalCursors(rows: { sender: string; last_internal_date: number | null }[] | null): boolean {
+  return GMAIL_CURSOR_KEYS.every(key => rows?.some(row => row.sender === key && Number(row.last_internal_date) > 0));
+}
+
 export type SyncStatus = {
   /**
    * Some Gmail credential is on file — an IMAP app password OR an encrypted
@@ -30,12 +44,17 @@ export type SyncStatus = {
    */
   hasRefreshToken: boolean;
   /**
-   * A forward cursor exists in gmail_sync_state. FALSE means the next sync is
-   * the 8-year first sync — the thing we must never start without a click.
+   * Both forward cursors exist in gmail_sync_state. If either is missing,
+   * that pass needs a history import, which requires a click.
    */
   hasCursor: boolean;
   /** Wall-clock time of the last SUCCESSFUL sync (ISO), or null if never. */
   lastSyncedAt: string | null;
+};
+
+export type SyncStatusResponse = SyncStatus & {
+  messageCount: number;
+  background: GmailRefreshStatus | null;
 };
 
 export type AutoSyncDecision =
@@ -117,5 +136,5 @@ export function mayAttemptAfterFailure(
  * instead of a transient toast (EDGE-03 — never fail silently).
  */
 export function isReauthRequired(message: string): boolean {
-  return /invalid_grant|invalid_token|unauthorized|no refresh token|expired/i.test(message);
+  return /invalid_grant|invalid_token|unauthorized|no refresh token|expired|needs reconnecting/i.test(message);
 }

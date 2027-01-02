@@ -74,14 +74,14 @@ beforeEach(() => {
     internalDate: Date.parse("2026-11-10T00:00:00Z"), dateHeader: null, attachments: [],
   }));
   fixture.reconcile.mockResolvedValue({
-    stats: { matched: 0, pending: 0, duplicates: 0, voucherFunding: 0 }, orders: [],
+    stats: { matched: 0, pending: 0, duplicates: 0, voucherFunding: 0 }, orders: [], orderWrites: [], voucherWrites: [],
   });
 });
 
 it("doesn't load bank parsing data when Gmail lists no new messages", async () => {
   fixture.search.mockResolvedValue([]);
   expect(await runSync("transactions")).toMatchObject({ status: "done", fetched: 0 });
-  expect(fixture.tables.sort()).toEqual(["gmail_sync_state", "user_settings"]);
+  expect(fixture.tables.sort()).toEqual(["gmail_refresh_jobs", "gmail_sync_state", "user_settings"]);
   expect(fixture.fetchMessage).not.toHaveBeenCalled();
   expect(fixture.writes).toEqual([]);
 });

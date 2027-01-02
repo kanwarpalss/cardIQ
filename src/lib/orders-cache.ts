@@ -22,3 +22,4 @@ export const useOrdersAll = ordersAll.useResource;
 /** Force a fresh fetch after a mutation (payment link saved, backfill/import
  *  finished) so the tab reflects the change right away. */
 export const refreshOrdersAll = ordersAll.refresh;
+export const invalidateOrdersAll = ordersAll.invalidate;

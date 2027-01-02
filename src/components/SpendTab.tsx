@@ -33,6 +33,7 @@ import CardYearSpend     from "./CardYearSpend";
 import SpendBreakdowns   from "./SpendBreakdowns";
 import SpendFilterPanel  from "./SpendFilterPanel";
 import SyncPanel         from "./SyncPanel";
+import type { SyncStatusResponse } from "@/lib/gmail/auto-sync";
 import TransactionsTable, { type OrderRow, type CategoryPatch } from "./TransactionsTable";
 import { confirmedPurchasesByTxn } from "@/lib/spend-details";
 import ForeignCurrencyPanel from "./ForeignCurrencyPanel";
@@ -79,8 +80,9 @@ function defaultRange() {
 // (identity change re-fires the effect even for the same card).
 export type SpendView = "transactions" | "cards" | "trends";
 
-export default function SpendTab({ focusCard, view, onViewChange, onVoucherLimits }: {
+export default function SpendTab({ focusCard, view, onViewChange, onVoucherLimits, gmailStatus }: {
   focusCard?: { last4: string } | null; view: SpendView; onViewChange: (view: SpendView) => void; onVoucherLimits: () => void;
+  gmailStatus?: SyncStatusResponse | null;
 }) {
   const [trendsOpened, setTrendsOpened] = useState(view === "trends");
   const [initialRange] = useState(defaultRange);
@@ -655,7 +657,7 @@ export default function SpendTab({ focusCard, view, onViewChange, onVoucherLimit
               </button>
             </div>
             <div className="mt-4">
-              <SyncPanel onSyncComplete={() => { invalidateHomeSpend(); void refreshTransactionsAll(); void refreshVoucherLimits(); }} />
+              <SyncPanel status={gmailStatus} onSyncComplete={() => { invalidateHomeSpend(); void refreshTransactionsAll(); void refreshVoucherLimits(); }} />
             </div>
             {recat && (
               <div className={`mt-3 text-xs px-3 py-2 rounded-lg border ${
