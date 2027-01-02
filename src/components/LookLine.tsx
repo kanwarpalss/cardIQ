@@ -8,11 +8,13 @@ import type { CheckedStatement, LookItem } from "@/lib/statements/desk";
 export type Desk = { look: LookItem[]; ran_at: string | null; ran_ok: boolean; to_check: number | null; checked: CheckedStatement[] };
 
 /** Asks the Statements desk, turning any failure into one plain sentence. */
-export async function askDesk<T>(part = ""): Promise<T> {
+export async function askDesk<T>(part = "", init?: RequestInit): Promise<T> {
   let res: Response;
-  try { res = await fetch(`/api/statements${part}`, { cache: "no-store" }); } catch { throw new Error("Couldn’t reach cardIQ. Check your connection."); }
+  try { res = await fetch(`/api/statements${part}`, { cache: "no-store", ...init }); } catch { throw new Error("Couldn’t reach cardIQ. Check your connection."); }
+  // A lapsed sign-in is sent to the login page rather than refused.
+  if (res.redirected || res.status === 401) throw new Error("You’ve been signed out. Reload the page to sign in.");
   const body = await res.json().catch(() => null) as (T & { error?: string }) | null;
-  if (!res.ok || !body) throw new Error(body?.error ?? "That took too long. Please try again.");
+  if (!res.ok || !body) throw new Error(body?.error ?? "That took too long. It’s safe to try again.");
   return body;
 }
 

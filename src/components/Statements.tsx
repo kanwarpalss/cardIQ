@@ -68,17 +68,15 @@ export default function Statements() {
     inLine(async () => {
       set({ state: "checking" });
       try {
-        const res = await fetch("/api/statements", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bank: family, password }) });
-        const body = await res.json().catch(() => null) as (Outcome & { error?: string }) | null;
-        if (!res.ok || !body) { set({ state: "failed", text: body?.error ?? "That took too long. It’s safe to try again." }); return; }
-        set({ state: "done", bank, text: outcomeText(body) });
+        const did = await askDesk<Outcome>("", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bank: family, password }) });
+        set({ state: "done", bank, text: outcomeText(did) });
         setAgain((list) => list.filter((b) => b.family !== family));
         invalidateHomeSpend();
         void invalidateTransactionsAll();
         refreshVoucherLimits();
         await Promise.all([loadDesk(), loadBanks()]);
-      } catch {
-        set({ state: "failed", text: "Couldn’t reach cardIQ. Check your connection and try again." });
+      } catch (e) {
+        set({ state: "failed", text: (e as Error).message });
       }
     });
   };

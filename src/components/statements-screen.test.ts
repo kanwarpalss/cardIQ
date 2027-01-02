@@ -8,7 +8,7 @@ vi.mock("@/lib/hidden-alerts", () => ({ useHiddenAlerts: () => store.hidden, hid
 
 import type { CheckedStatement, LookItem } from "@/lib/statements/desk";
 import { Alert } from "./HideAlert";
-import { LookLineView } from "./LookLine";
+import { askDesk, LookLineView } from "./LookLine";
 import { Warn } from "./points/ui";
 import { BankRow, Checked, checkProblem, outcomeText, WorthALook } from "./Statements";
 
@@ -119,6 +119,22 @@ describe("Home's line", () => {
   it("leaves out what was hidden on Statements", () => {
     store.hidden = new Set(["a"]);
     expect(line([item("a"), item("b")], 0)).toBe("Worth a look About b. Open Statements → Hide");
+  });
+});
+
+describe("when the desk can't answer", () => {
+  const reply = (o: object) => vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, redirected: false, json: async () => ({}), ...o })));
+  const said = () => askDesk().then(() => "fine", (e: Error) => e.message);
+  it("says which trouble it is", async () => {
+    reply({ redirected: true, json: async () => { throw new Error("a web page, not data"); } });
+    expect(await said()).toBe("You’ve been signed out. Reload the page to sign in.");
+    reply({ ok: false, status: 422, json: async () => ({ error: "That password didn’t open the Axis statement." }) });
+    expect(await said()).toBe("That password didn’t open the Axis statement.");
+    reply({ ok: false, status: 504, json: async () => { throw new Error("no body"); } });
+    expect(await said()).toBe("That took too long. It’s safe to try again.");
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
+    expect(await said()).toBe("Couldn’t reach cardIQ. Check your connection.");
+    vi.unstubAllGlobals();
   });
 });
 
