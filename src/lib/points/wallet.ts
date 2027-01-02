@@ -66,7 +66,10 @@ export function pointsCards(data: Pick<RedemptionsData, "cards" | "rewards">, no
 /** Cards that pay their reward as money off the bill, for the note that says
  *  why they aren't listed. */
 export const cashbackCards = (data: Pick<RedemptionsData, "cards">) =>
-  [...new Set(data.cards.filter((c) => transferSpecFor(c.product_key)?.none_reason).map((c) => c.product_key))].map(cardShort);
+  [...new Set(data.cards.filter((c) => {
+    const spec = transferSpecFor(c.product_key);
+    return spec?.none_reason && !spec.charges_only;
+  }).map((c) => c.product_key))].map(cardShort);
 
 /** "Magnus", "Asha’s HSBC Premier". */
 export const cardFullName = (c: Pick<PointsCard, "name" | "owner">) => (c.owner ? `${c.owner}’s ${c.name}` : c.name);

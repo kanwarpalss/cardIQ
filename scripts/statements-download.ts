@@ -6,9 +6,9 @@
  * The mailbox is opened read-only; nothing is marked as read. Files already on
  * disk are skipped, so re-running is harmless. Writes manifest.json beside them.
  *
- * --family axis and --subject XX01,XX02 narrow it to one bank and the cards named.
+ * --family axis narrows it to one bank; --ids a1b2,c3d4 to those emails only.
  *
- * Run:  npx tsx scripts/statements-download.ts --dir ~/.cardiq-statements [--family axis] [--subject XX01]
+ * Run:  npx tsx scripts/statements-download.ts --dir ~/.cardiq-statements [--family axis] [--ids <gmail ids>]
  */
 import { createHash } from "crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
@@ -21,33 +21,9 @@ import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import { decrypt } from "../src/lib/crypto";
 import { privateDetails } from "../src/lib/private-details";
+import { familyOf } from "../src/lib/statements/families";
 
 type Row = { uid: number; gmail_id: string | null; from: string | null; subject: string | null; date: string | null; attachments: string[] };
-
-const CARD_SUBJECT = /credit card|card statement|statement online/i;
-const FAMILIES: [string, RegExp][] = [
-  ["citi", /@citicorp\.com$/],
-  ["hdfc", /^emailstatements\.(cards|cc)@hdfcbank/],
-  ["axis", /^cc\.statements@axis/],
-  ["icici", /^credit_cards@icici/],
-  ["indusind", /^creditcard\.?estatements@indusind/],
-  ["idfc", /^statement@idfcfirst/],
-  ["hsbc", /^creditcardstatement@mail\.hsbc/],
-  ["au", /^estatements@aubank/],
-  ["kotak", /^cardstatement@kotak/],
-  ["bob", /^ebill@bobfinancial/],
-];
-
-export function familyOf(r: Row): string | null {
-  const from = (r.from ?? "").toLowerCase();
-  const subject = r.subject ?? "";
-  if (!r.attachments.some((a) => a.toLowerCase().endsWith(".pdf"))) return null;
-  if (!CARD_SUBJECT.test(subject)) return null;
-  if (/(^|\b)re:/i.test(subject)) return null;
-  // Hand-forwarded copies: only the two known mailboxes, and only card subjects.
-  if (privateDetails().forwarders.includes(from)) return "forwarded";
-  return FAMILIES.find(([, re]) => re.test(from))?.[0] ?? null;
-}
 
 async function main() {
   const dirIdx = process.argv.indexOf("--dir");
@@ -55,11 +31,12 @@ async function main() {
   const dir = process.argv[dirIdx + 1];
   const option = (name: string) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null);
   const only = option("--family");
-  const names = option("--subject")?.split(",") ?? [];
+  const ids = option("--ids")?.split(",") ?? null;
   const inventory: Row[] = JSON.parse(readFileSync(join(dir, "inventory.json"), "utf8"));
   const wanted = inventory.flatMap((r) => {
-    const family = familyOf(r);
-    if (!family || (only && family !== only) || (names.length && !names.some((n) => (r.subject ?? "").includes(n)))) return [];
+    // Hand-forwarded copies: only the known mailboxes, and only card subjects.
+    const family = familyOf(r, privateDetails().forwarders);
+    if (!family || (only && family !== only) || (ids && !ids.includes(r.gmail_id ?? ""))) return [];
     return [{ ...r, family }];
   });
   const counts: Record<string, number> = {};

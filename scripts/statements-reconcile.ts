@@ -3,10 +3,13 @@
  *
  * Uses <dir>/parsed.json from statements-parse.ts. Only statements that balance
  * against their own printed totals are used. Purchases and refunds the statement
- * shows but cardIQ lacks are added. For the banks in FEES_SINCE their fees are added
- * too, as one row a month (KP, 27 Dec 2026). Interest, bill payments and cashback
- * are reported but never added. Every added row's gmail_message_id starts with "stmt:", so they
- * can be found or removed as a group.
+ * shows but cardIQ lacks are added. From CHECKED_SINCE every bank's fees are added
+ * too, as one row a month (KP, 27 Dec 2026 for Axis, 1 Jan 2027 for the rest). Bill payments
+ * and cashback are reported but never added. Every added row's gmail_message_id starts
+ * with "stmt:", so they can be found or removed as a group.
+ *
+ * Each statement since CHECKED_SINCE is also recorded as checked, with anything on it KP
+ * should see (src/lib/statements/checks.ts), which the daily controls check reads.
  *
  * With --remove-unbilled it also removes cardIQ rows a balanced statement proves
  * were never charged (planRemovals: second copies, released holds, declined or
@@ -14,7 +17,7 @@
  * their emails recorded in excluded_messages (migration 023) first, so no
  * reprocess, backfill or wipe re-creates them.
  *
- * --family axis reads only that bank's statements.
+ * --family axis reads only that bank's statements; --since 2026-11-01 only those emailed from that day.
  *
  * READ-ONLY by default; writes <dir>/reconcile-report.json.
  * Use --spend-evidence-only [--apply] to attach billed amounts and days to
@@ -36,6 +39,8 @@ import { cleanMerchant } from "../src/lib/merchant-clean";
 import type { ParsedStatement, StatementLine } from "../src/lib/statements/parse";
 import { BANK_EMAIL_SENDERS } from "../src/lib/cards/registry";
 import { privateDetails, reissuedCards } from "../src/lib/private-details";
+import { checkRecord, CHECKED_SINCE, saveStatementChecks } from "../src/lib/statements/checks";
+import { feeMerchant } from "../src/lib/statements/families";
 import { alertSpans, bankFeeRows, emiNamesPurchase, familiarMerchant, isBankFeeRow, followCovered, matchLines, merchantsAgree, numberInUse, planRemovals, secondPass, statementLineKey, statementMerchant, type DbTxn, type RemovalCandidate, type StmtLineRef } from "../src/lib/statements/reconcile";
 
 type Parsed = ParsedStatement & { uid: number; gmail_id: string; family: string; subject: string; date: string; file: string };
@@ -51,17 +56,18 @@ const dir = process.argv[dirIdx + 1];
 // Citi statements never print the card number, and IDFC's 2023 ones omit it.
 const FAMILY_DEFAULT_CARD: Record<string, string> = privateDetails().statementDefaults;
 const ADDABLE = new Set(["purchase", "refund"]);
-// Banks whose fees count as spend, from the first statement that does. Earlier
-// statements stay as they were, so past years don't change.
-const FEES_SINCE: Record<string, { since: string; merchant: string }> = { axis: { since: "2026-11-01", merchant: "Axis Bank Fees" } };
 const familyIdx = process.argv.indexOf("--family");
 const FAMILY = familyIdx < 0 ? null : process.argv[familyIdx + 1];
+const sinceIdx = process.argv.indexOf("--since");
+const SINCE = sinceIdx < 0 ? "" : process.argv[sinceIdx + 1];
+if (sinceIdx >= 0 && !/^\d{4}-\d{2}-\d{2}$/.test(SINCE ?? "")) throw new Error("--since needs a day such as 2026-11-01");
 
 const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const istDay = (iso: string) => new Date(Date.parse(iso) + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 
 async function main() {
-  const statements = (JSON.parse(readFileSync(join(dir, "parsed.json"), "utf8")) as Parsed[]).filter((s) => !FAMILY || s.family === FAMILY);
+  const everything = JSON.parse(readFileSync(join(dir, "parsed.json"), "utf8")) as Parsed[];
+  const statements = everything.filter((s) => (!FAMILY || s.family === FAMILY) && istDay(s.date) >= SINCE);
   if (!statements.length) throw new Error(`No ${FAMILY ?? "card"} statements in ${dir}`);
   const unreconciled = statements.filter((s) => !s.tie.ok);
 
@@ -86,16 +92,19 @@ async function main() {
   const uid = settings.user_id as string;
 
   const rows: Record<string, unknown>[] = [];
+  const heldFees = new Set<string>();
   for (let from = 0; ; from += 1000) {
     const { data, error } = await sb
       .from("transactions")
-      .select("id, card_last4, amount_inr, txn_type, txn_at, original_currency, original_amount, merchant, category, subcategory, gmail_message_id" +
-        (SPEND_EVIDENCE_ONLY ? ", statement_amount_inr, statement_txn_on" : ""))
+      .select("id, card_last4, amount_inr, txn_type, txn_at, original_currency, original_amount, merchant, category, subcategory, gmail_message_id, statement_amount_inr, statement_txn_on")
       .eq("user_id", uid)
       .order("id")
       .range(from, from + 999);
     if (error) throw new Error(error.message);
-    rows.push(...((data as unknown as Record<string, unknown>[] | null) ?? []).filter((r) => !isBankFeeRow(String(r.gmail_message_id))));
+    for (const r of (data as unknown as Record<string, unknown>[] | null) ?? []) {
+      if (isBankFeeRow(String(r.gmail_message_id))) heldFees.add(String(r.gmail_message_id));
+      else rows.push(r);
+    }
     if (!data || data.length < 1000) break;
   }
   // Who sent each alert: when a bank alert and a merchant receipt both fit one
@@ -130,7 +139,7 @@ async function main() {
     for (const n of [a, b]) if (!parent.has(n)) parent.set(n, n);
     if (find(a) !== find(b)) parent.set(find(a), find(b));
   };
-  for (const s of used) for (const c of s.cardLast4s.slice(1)) union(s.cardLast4s[0], c);
+  for (const s of everything.filter((x) => x.tie.ok)) for (const c of s.cardLast4s.slice(1)) union(s.cardLast4s[0], c);
   for (const chain of reissuedCards()) for (const n of chain.slice(1)) union(chain[0], n);
   const accountOf = (last4: string) => find(last4);
   const members = (last4: string) => [...new Set([last4, ...[...parent.keys()].filter((k) => find(k) === find(last4))])];
@@ -172,20 +181,29 @@ async function main() {
     }
   }
   const fees = used.flatMap((s) => {
-    const rule = FEES_SINCE[s.family];
-    if (!rule || s.date.slice(0, 10) < rule.since) return [];
+    // Earlier statements stay as they were, so past years don't change.
+    if (istDay(s.date) < CHECKED_SINCE || s.family === "forwarded") return [];
     const billed = (s.lines as StatementLine[]).flatMap((l) => {
       const printed = l.cardLast4 ?? FAMILY_DEFAULT_CARD[s.family];
       return printed && known(printed) ? [{ ...l, cardLast4: numberInUse(members(printed), l.date, spans, printed) }] : [];
     });
-    return bankFeeRows(s.gmail_id, billed).map((f) => ({ ...f, merchant: rule.merchant, statement: s }));
+    return bankFeeRows(s.gmail_id, billed).map((f) => ({ ...f, merchant: feeMerchant(s.family), statement: s }));
   });
   const accounts = new Map<string, Set<string>>();
   for (const k of new Set([...parent.keys(), ...[...parent.keys()].map(find)])) accounts.set(find(k), new Set([...(accounts.get(find(k)) ?? []), k]));
   console.log(`Reissued-card accounts: ${[...accounts.values()].filter((a) => a.size > 1).map((a) => [...a].join("/")).join(", ")}`);
   const rowById = new Map(rows.map((r) => [r.id as string, r]));
 
-  const strict = matchLines(lines, txns, accountOf);
+  // A charge an earlier statement already settled can't also be on one of these:
+  // without this, --since would let last month's coffee hide this month's identical one.
+  const firstDay = new Map<string, string>();
+  for (const l of lines) if (l.date < (firstDay.get(accountOf(l.cardLast4)) ?? "9999")) firstDay.set(accountOf(l.cardLast4), l.date);
+  const open = txns.filter((t) => {
+    const settledOn = rowById.get(t.id)!.statement_txn_on as string | null;
+    return !settledOn || settledOn >= (firstDay.get(accountOf(t.card_last4)) ?? "");
+  });
+
+  const strict = matchLines(lines, open, accountOf);
   const second = secondPass(strict.unmatchedLines, strict.unmatchedTxns, (id) => (rowById.get(id)?.merchant as string | null) ?? null, accountOf);
   const matches = [...strict.matches, ...second.latePosted];
   const unmatchedTxns = second.unmatchedTxns;
@@ -235,6 +253,27 @@ async function main() {
   const confirmed = new Set(matches.map((m) => `${m.txn.card_last4}|${m.txn.day}|${m.txn.txn_type}|${m.txn.amount_inr}`));
   const likelyDuplicates = notOnStatement.filter((t) => confirmed.has(`${t.card_last4}|${t.day}|${t.txn_type}|${t.amount_inr}`));
   const neverCharged = notOnStatement.filter((t) => !likelyDuplicates.includes(t));
+  // One record per recent statement: that it was read, and what on it KP should see.
+  const now = new Date();
+  const checks = statements.filter((s) => istDay(s.date) >= CHECKED_SINCE && s.family !== "forwarded" && s.gmail_id).map((s) => {
+    const printed = s.cardLast4s.length ? s.cardLast4s : [FAMILY_DEFAULT_CARD[s.family]].filter(Boolean);
+    const mine = new Set(printed.map(accountOf));
+    const win = windows[used.indexOf(s)];
+    const received = istDay(s.date);
+    const monthBefore = istDay(new Date(Date.parse(s.date) - 30 * 86400000).toISOString());
+    // A row this statement itself added on an earlier run is still a charge no email mentioned.
+    const ownRows = matches.filter((m) => String(rowById.get(m.txn.id)?.gmail_message_id).startsWith(`stmt:${s.gmail_id}:`)).map((m) => m.line);
+    const addedNow = missing.filter((l) => l.statement === s);
+    return checkRecord({
+      gmail_id: s.gmail_id, family: s.family, received_on: received, cards: s.cardLast4s, lines: s.lines, tie: s.tie,
+      unknownCards: [...new Set(s.lines.flatMap((l) => (l.cardLast4 && !known(l.cardLast4) ? [l.cardLast4] : [])))],
+      withoutAlert: [...addedNow, ...ownRows].filter((l) => l.direction === "debit").map((l) => ({ key: l.key, merchant: statementMerchant(l.merchant), amount: l.amount, date: l.date })),
+      refundsMissing: !win?.from ? [] : neverCharged.filter((t) => t.txn_type === "credit" && win.cards.has(t.card_last4) && t.day >= win.from && t.day <= win.to)
+        .map((t) => ({ id: t.id, merchant: rowById.get(t.id)?.merchant as string | null, amount: t.amount_inr, day: t.day })),
+      knownCharges: txns.filter((t) => t.txn_type === "debit" && mine.has(accountOf(t.card_last4)) && t.day > monthBefore && t.day < received).length,
+      added: addedNow.length + fees.filter((f) => f.statement === s && !heldFees.has(f.key)).length,
+    }, now);
+  });
 
   // ── Report ─────────────────────────────────────────────────────────────
   console.log(`Statements: ${statements.length} read, ${unreconciled.length} didn't balance (not used), ${duplicates.length} duplicate copies skipped, ${used.length} used.`);
@@ -271,6 +310,10 @@ async function main() {
   console.log("\nOther lines, by kind (fees are only added as the monthly rows above):");
   for (const [kind, k] of otherKinds) console.log(`  ${kind.padEnd(13)} ${String(k.n).padStart(5)} lines  ${inr(k.total)}`);
   if (noCard.length) console.log(`  no card number on statement: ${noCard.length} lines`);
+  const noted = checks.flatMap((c) => c.concerns);
+  console.log(`\nWorth a look on ${checks.length} statements since ${CHECKED_SINCE}:`);
+  for (const c of noted) console.log(`  ${c.text}`);
+  if (!noted.length) console.log("  nothing");
   const sum = (ts: DbTxn[]) => inr(ts.reduce((s, t) => s + t.amount_inr, 0));
   console.log(`\ncardIQ rows inside a statement's dates but not on it (listed for review, not changed):`);
   console.log(`  likely stored twice: ${likelyDuplicates.length} (${sum(likelyDuplicates)})`);
@@ -437,6 +480,9 @@ async function main() {
   const { count, error: cErr } = await heldRows();
   if (cErr) throw new Error(cErr.message);
   console.log(`\nAdded ${(count ?? 0) - (before.count ?? 0)} new rows. cardIQ now holds ${count} statement-sourced rows.`);
+  // Last, so a statement is only ever marked checked once its rows are in.
+  await saveStatementChecks(sb, uid, checks);
+  console.log(`Recorded ${checks.length} statements as checked.`);
 
   if (!removalPlan || removalPlan.remove.length === 0) return;
   // The exclusion list must exist first, or reprocess would re-create every removed row.

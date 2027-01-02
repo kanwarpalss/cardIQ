@@ -65,6 +65,11 @@ it("returns only the requested local month summary with exact cutoff and same-us
   }
 });
 
+it("counts what the statement billed, not what the alert said, once there is one", async () => {
+  world.rows = [{ ...row(900), statement_amount_inr: 850.5, statement_txn_on: "2026-11-01" } as never, row(100)];
+  expect((await (await read()).json()).month).toMatchObject({ spend: 950.5, perCard: { "0123": 950.5 } });
+});
+
 it("reads beyond the page cap with a stable tie-breaker and refuses partial results", async () => {
   world.rows = Array.from({ length: 1001 }, () => row(1));
   expect((await (await read()).json()).month).toMatchObject({ spend: 1001, count: 1001 });

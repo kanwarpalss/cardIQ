@@ -11,8 +11,8 @@ const ecosystem = require("../../ecosystem.config.cjs") as {
 const app = (name: string) => ecosystem.apps.find((a) => a.name === name);
 
 describe("Mac mini PM2 configuration", () => {
-  it("has the web app, deal finder, charge watch, points prices and independently retryable rewards updater", () => {
-    expect(ecosystem.apps.map((a) => a.name).sort()).toEqual(["cardiq", "cardiq-deals", "cardiq-prices", "cardiq-rewards", "cardiq-watch"]);
+  it("has the web app, deal finder, charge watch, money controls, points prices and independently retryable rewards updater", () => {
+    expect(ecosystem.apps.map((a) => a.name).sort()).toEqual(["cardiq", "cardiq-controls", "cardiq-deals", "cardiq-prices", "cardiq-rewards", "cardiq-watch"]);
   });
 
   it("supervises hourly rewards without a cron restart that could interrupt a running scan", () => {
@@ -44,6 +44,13 @@ describe("Mac mini PM2 configuration", () => {
     // Without --write nobody would ever see a finding, or a failure.
     expect(String(watch.args).split(/\s+/)).toContain("--write");
     expect(existsSync(join(String(watch.cwd), String(watch.script)))).toBe(true);
+  });
+
+  it("runs the money controls daily, after the charge watch, and saves the report", () => {
+    const controls = app("cardiq-controls")!;
+    expect(controls).toMatchObject({ script: "scripts/controls-check.ts", interpreter_args: "--import tsx", autorestart: false, cron_restart: "45 7 * * *" });
+    expect(String(controls.args).split(/\s+/)).toContain("--write");
+    expect(existsSync(join(String(controls.cwd), String(controls.script)))).toBe(true);
   });
 
   it("checks points prices daily for real, so a failed month is retried the next day", () => {

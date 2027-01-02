@@ -299,18 +299,6 @@ const FEE_MARK = ":fees:";
 /** Rows holding a month's bank fees, not a purchase, so they never pair with a statement line. */
 export const isBankFeeRow = (gmailMessageId: string) => gmailMessageId.startsWith("stmt:") && gmailMessageId.includes(FEE_MARK);
 
-/** Ids of new Axis statements whose lines aren't in cardIQ yet, for cards whose fees are already tracked. */
-export function statementsWaiting<T extends { id: string; ending: string; receivedAt: string | null }>(
-  mails: T[], statementRows: { card_last4: string; gmail_message_id: string }[], now: Date, withinDays = 60,
-): T[] {
-  const tracked = new Set(statementRows.filter((r) => isBankFeeRow(r.gmail_message_id)).map((r) => r.card_last4.slice(-2)));
-  const added = new Set(statementRows.map((r) => r.gmail_message_id.split(":")[1]));
-  return mails.filter((m) => {
-    const age = m.receivedAt ? now.getTime() - Date.parse(m.receivedAt) : NaN;
-    return tracked.has(m.ending) && !added.has(m.id) && age >= 0 && age <= withinDays * 86400000;
-  });
-}
-
 export type BankFeeRow = { key: string; cardLast4: string; day: string; amount: number; direction: "debit" | "credit"; items: StatementLine[] };
 
 /**

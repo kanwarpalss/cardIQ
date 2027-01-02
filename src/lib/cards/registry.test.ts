@@ -6,6 +6,12 @@ const tiers = (key: string) => CARD_REGISTRY[key].milestones_anniversary.map((m)
 describe("card specs match the bank terms read on 2026-10-31", () => {
   it("every card states its utility and rent rules and the check date", () => {
     for (const spec of Object.values(CARD_REGISTRY)) {
+      // Tracked for its charges and bills only. Its benefits were never looked up, so it must claim none.
+      if (!spec.benefits_verified_at) {
+        expect({ rewards: spec.rewards, bills: spec.bill_rules, lounge: spec.lounge, sources: spec.sources }, spec.product_key)
+          .toEqual({ rewards: undefined, bills: undefined, lounge: {}, sources: {} });
+        continue;
+      }
       expect(spec.bill_rules?.utilities.earns, spec.product_key).toBeTruthy();
       expect(spec.bill_rules?.rent.earns, spec.product_key).toBeTruthy();
       expect(spec.benefits_verified_at, spec.product_key).toBe("2026-10-31");
@@ -65,7 +71,7 @@ describe("card specs match the bank terms read on 2026-10-31", () => {
     expect(tiers("amex_platinum_travel")).toEqual([400000, 700000]);
   });
 
-  it("adding Amex leaves the mail sync's sender list unchanged", () => {
+  it("lists exactly the senders the mail sync searches", () => {
     const senders = new Set(Object.values(CARD_REGISTRY).flatMap((s) => s.gmail.senders));
     expect(CARD_REGISTRY.amex_platinum_travel.gmail.senders).toEqual([]);
     expect([...senders].sort()).toEqual([
@@ -74,6 +80,7 @@ describe("card specs match the bank terms read on 2026-10-31", () => {
       "hsbc.bank.in", "hsbc.co.in",
       "icici.bank.in", "icicibank.com",
       "mail.hsbc.co.in",
+      "transactionalert@indusind.com",
     ]);
   });
 });

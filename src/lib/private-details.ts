@@ -10,7 +10,7 @@ import { decrypt } from "./crypto";
 
 export type PrivateDetails = {
   /** Last-four digits of one account across replacement cards, oldest first. */
-  reissued: { citi: string[]; hdfcInfinia: string[] };
+  reissued: { citi: string[]; hdfcInfinia: string[]; hdfcSwiggy: string[] };
   /** Card to assume when a bank's statement doesn't print one. */
   statementDefaults: { citi: string; idfc: string };
   /** Mailboxes statements may be hand-forwarded from. */
@@ -19,7 +19,7 @@ export type PrivateDetails = {
   hsbc: { premier: string; travelOne: string; dumpSender: string };
 };
 
-const LOCKED = "adbed36d2e7d019c72951291e97382fc62f67ca973c4098b957f011d1079bb40cb1ada8faf47f98749ab210e8da740c41dc4aae6ab84c5988c032d91ae0ac74e5854eddd5432579801e436727b1239af2d5a6338ac955461657dd92cd3e65a03a12add8fc121e25ed8b2bfb9832d6b663f58671190fa9991895ebb1494bc4009bff669fbcf63cf7a4c4c0ea58d6f0eb7d8f5a6b8cfd9a24a960fff6545f0b4be33994d9d6ead0ee75facc80f95fa56b5a0b5af22cf5e19a58ed45f6d7c498fe207edde0ee62f3825e38d16bb18d4c52e123cdae634db89c36ed45936f9ebe8223fe45906fb335760b64cbca12c21187e5dd1cd2538ef7a1fc67dfc76da73b6dc5b476a61edc0eecf7c9689d3af66a95dd129faaa2678541ae3d5a935660e71e2d07123809d83b9e2ce42cb213c54";
+const LOCKED = "9dff5af874bd1b56c5950827c3204cbeb08b09438cc5131c990e694d8aea25ed491b319ed5fbe17499420e5523b48748f02f3ab08d39a4d4718969352e2d2312d6e0f6a8f2d60aa7689d6c5e3f2424909db084f09e19cd565a0e1e5c9e59e12b228e9146cb9b753fc7904041c3235f45a4ce4c886b98856d61e4dc6ea3ad2a19eae26b93bb07d474bf90e32a2e5b23198887c6e85b71b1e3ff8ed14a791fe47a3a64c97ce97f3b7b64046bb8e92bc4a02224eaa63a4f35c266138f5d7a1f6cdc565bdfabd7a519c99e92ea9c5598234eb85d8fa3eafaddea1bb9ee812326a68058335fac434b9b37871cb5818ba5e417749f39065827655617acb8ee173dd3a426304add81d7aa10cc39af42d95f2af1df70c5915f505c628af57cafbd50cf1d45a1710b3d54a1b75856cfa2faf9ec152d024a1d1f33d115eea8b770ae0b207fc32d5d0fd74ae0942cd706";
 
 let opened: PrivateDetails | null = null;
 
@@ -34,8 +34,8 @@ export function privateDetails(): PrivateDetails {
   return opened;
 }
 
-/** Citi's chain first, HDFC Infinia's second. */
+/** Citi's chain first, HDFC Infinia's second, HDFC Swiggy's third (its statements print a newer number than its alerts). */
 export function reissuedCards(): readonly (readonly string[])[] {
-  const { citi, hdfcInfinia } = privateDetails().reissued;
-  return [citi, hdfcInfinia];
+  const { citi, hdfcInfinia, hdfcSwiggy } = privateDetails().reissued;
+  return [citi, hdfcInfinia, hdfcSwiggy];
 }

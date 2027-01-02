@@ -3,6 +3,7 @@ import { parseHdfcTxn } from "./hdfc";
 import { parseIciciTxn } from "./icici";
 import { isHsbcPurchaseAlert, parseHsbcTxn } from "./hsbc";
 import { parseCitiTxn } from "./citi";
+import { parseIndusindTxn } from "./indusind";
 import { genericSniff, type GenericParsed } from "./generic-sniffer";
 
 export type { ParsedTxn, GenericParsed };
@@ -32,6 +33,7 @@ const SENDER_PARSERS: Array<{
     parse: parseHsbcTxn,
   },
   { match: (s) => s.includes("citicorp.com"), parse: parseCitiTxn },
+  { match: (s) => s.includes("transactionalert@indusind.com"), parse: parseIndusindTxn },
 ];
 
 // Try all parsers in order — used when sender is unknown (e.g. recategorize from stored raw_body)
@@ -88,6 +90,9 @@ export function parseTxnEmailWithFallback(
   // Citi's balance-adjustment and refund-invitation notices look like charges
   // to the generic sniffer. Only explicit, evidenced Citi formats are safe.
   if (sender.toLowerCase().includes("citicorp.com")) return strict;
+  // IndusInd sends "Payment Confirmation" from its alert address; the sniffer would
+  // book the person's own bill payment as a refund.
+  if (sender.toLowerCase().includes("indusind.com")) return strict;
   if (strict) return strict;
   return genericSniff(subject, body, snippet, knownLast4s);
 }

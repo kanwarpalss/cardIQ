@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isMissingColumnError } from "@/lib/supabase/errors";
 import { isConfirmedPurchase, isProposedPurchase, ordersWithValidReviewCharge, type ReviewQueueOrder } from "@/lib/review-queue";
 import { fetchAllPaginated, type PageResult } from "@/lib/paginate";
+import { BILLED_COLUMNS, withBilledAmount } from "@/lib/billed-amount";
 
 // Returns ALL transactions for the user (plus matched orders for the
 // expand-row enrichment). Client filters/aggregates from this.
@@ -28,15 +29,17 @@ export async function GET() {
   const userId = user.id;
 
   async function loadTransactions() {
-    let columns = TXN_COLUMNS + ", subcategory";
+    let optional: string[] = ["subcategory", ...BILLED_COLUMNS];
     const fetchPage = (from: number, pageSize: number) =>
-      supabase.from("transactions").select(columns, from === 0 ? { count: "exact" } : undefined)
+      supabase.from("transactions").select([TXN_COLUMNS, ...optional].join(", "), from === 0 ? { count: "exact" } : undefined)
         .eq("user_id", userId).order("txn_at", { ascending: false }).order("id")
         .range(from, from + pageSize - 1) as unknown as Promise<PageResult<Record<string, unknown>>>;
-    const result = await fetchAllPaginated(fetchPage);
-    if (!isMissingColumnError(result.error, "subcategory")) return result;
-    columns = TXN_COLUMNS;
-    return fetchAllPaginated(fetchPage);
+    for (;;) {
+      const result = await fetchAllPaginated(fetchPage);
+      const missing = optional.find((column) => isMissingColumnError(result.error, column));
+      if (!missing) return result;
+      optional = optional.filter((column) => column !== missing);
+    }
   }
 
   async function loadOrderLinks() {
@@ -103,7 +106,8 @@ export async function GET() {
   const validOrders = validLinkedOrders.filter(order => isConfirmedPurchase(status(order)));
 
   return NextResponse.json({
-    transactions: all,
+    // Only now: the order checks above compare receipts with what the alert said.
+    transactions: all.map(withBilledAmount),
     orders: validOrders,
     // Kept apart from orders, so nothing counts or renames by a guess.
     proposals: validLinkedOrders.filter(order => isProposedPurchase(status(order))),

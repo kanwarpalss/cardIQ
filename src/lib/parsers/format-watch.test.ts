@@ -21,6 +21,12 @@ describe("format watch catches gaps independently of parsing", () => {
   it("excludes an ordinary HDFC newsletter using the extracted local part", () => {
     expect(findUnrecognizedFormatCandidates([{ ...base, raw_from: "HDFC <information@hdfcbank.bank.in>", raw_subject: "A privilege update", raw_body: "Your credit card ending 7806" }], known, banks)).toHaveLength(0);
   });
+  it("ignores a bill payment IndusInd confirms, but not a payment made with the card", () => {
+    const ind = { ...base, raw_from: "transactionalert@indusind.com" }, inList = [...banks, "indusind.com"];
+    const paid = { ...ind, raw_subject: "Payment Confirmation on your IndusInd Bank Credit Card", raw_body: "Thank you for your Payment of INR 3,300.00 towards your IndusInd Bank Credit Card ending 7806." };
+    expect(findUnrecognizedFormatCandidates([paid], known, inList)).toHaveLength(0);
+    expect(findUnrecognizedFormatCandidates([{ ...ind, raw_subject: "Payment made on your IndusInd Bank Credit Card", raw_body: "Your card ending 7806 was used for INR 500 at a new kind of shop" }], known, inList)).toHaveLength(1);
+  });
   it("ignores the card-added-to-a-phone notice, but not a real charge that mentions Apple Pay", () => {
     const notice = { ...base, raw_subject: "Your Axis Bank Credit Card is ready for Apple Pay", raw_body: "Credit Card ending in 7806 is ready for Apple Pay" };
     expect(findUnrecognizedFormatCandidates([notice], known, banks)).toHaveLength(0);

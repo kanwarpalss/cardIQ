@@ -15,7 +15,7 @@ import type { PrivateDetails } from "../src/lib/private-details";
 const file = process.argv[2];
 if (!file) throw new Error("Pass the JSON file to lock.");
 const details = JSON.parse(readFileSync(file, "utf8")) as PrivateDetails;
-const endings = [...details.reissued.citi, ...details.reissued.hdfcInfinia, details.statementDefaults.citi,
+const endings = [...details.reissued.citi, ...details.reissued.hdfcInfinia, ...details.reissued.hdfcSwiggy, details.statementDefaults.citi,
   details.statementDefaults.idfc, details.hsbc.premier, details.hsbc.travelOne];
 if (endings.some((ending) => !/^\d{4}$/.test(ending))) throw new Error("Every card ending must be four digits.");
 if ([...details.forwarders, details.hsbc.dumpSender].some((mail) => !/^[^\s@]+@[^\s@]+$/.test(mail))) {

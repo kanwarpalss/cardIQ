@@ -22,6 +22,7 @@ CONTEXT.md
 # per-machine permission grants.
 .claude/*
 !.claude/CLAUDE.md
+!.claude/agents/
 
 # Local audit artifacts — contain real financial data, never commit
 audit-review.json
