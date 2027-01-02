@@ -138,7 +138,7 @@ Earlier decisions and rejected approaches are in the archive.
 
 ## §6 Current State (as of 2027-01-02)
 
-Home loads monthly spending before Gmail and badge checks. The Mini runs regular Gmail refreshes with one mail connection for bank and order searches.
+Home loads monthly spending before Gmail and badges. The Mini shares one mail connection for both searches.
 
 **Statements screen and hiding alerts — 2 Jan 2027:** Cards → **Statements** (`?view=statements`) shows how many statements wait, what is worth a look, and a password box per bank with that bank's pattern. Check opens up to six at a time in memory, adds what was missing, notes billed amounts and lists every change under **Checked**; several banks can be pressed in a row and run one after another. One that doesn't add up says "Couldn't be read", uses nothing and can be tried again. Home has one line for the most urgent thing and how many statements wait. `/api/statements` (`GET`, `GET ?part=waiting`, `POST`) does the work; `desk.ts` shapes it, `open.ts` opens the PDFs, `ledger.ts` matches. Every standing alert in the app has **Hide**.
 
@@ -341,7 +341,7 @@ Verified against the real live database, not synthetic data: 3126 real transacti
 
 ### Start Here — Current, Verified State
 
-Gmail refresh status is shared across devices. Explicit first imports, history scans and resets use the same mailbox lock as the worker.
+Gmail status is shared across devices. First imports, history scans and resets use the worker's mailbox lock.
 
 **Latest — Statements screen, money controls, hiding alerts and their review, 2 Jan 2027:** see §5–§7 and §10. No migration, no new environment variable. Done once and not to be replayed: `import-indusind-alerts.ts --apply`. Open: KP types the passwords in Cards → Statements; if a bank says "Couldn't be read", teach `parse.ts` its layout with a test, then he presses Try again; tune any rule that cries wolf, with a test.
 
@@ -373,7 +373,7 @@ Earlier handoffs are in the archive. Current open issues are in §7.
 
 ## §10 Deployment
 
-- Gmail refresh needs migration `20270102042952_gmail_refresh_jobs` before starting PM2 `cardiq-gmail`. It checks every 30 minutes and picks up a manual request within 15 seconds when idle. No new environment variables.
+- Gmail worker release `6d2ba4f` on Mini and Vercel. Migration `20270102042952_gmail_refresh_jobs` applied. PM2 `cardiq-gmail` checks every 30 min, picks up an idle request within 15 s. First run 18.3 s, zero new seen mail, no errors.
 
 - **Review of statements and controls, 2027-01-02:** the Mini serves build `QXSenAg7_E0iLAlFpODC_` from `1a06d9f`. Login answered on both Mini addresses and on Vercel, and a signed-out request to `/api/statements` was turned away on all three. `cardiq-watch` and `cardiq-controls` each ran once by hand with every source read. All 2,757 tests, types, lint and the build passed, and made-up statements run read-only against the real ledger gave the same rows to add and remove as the release before. Changes to `scripts/` or `src/lib/controls/` alone need a pull, not a rebuild.
 - **Statements screen and hiding alerts, 2027-01-02:** the Mini serves build `zQLlHWQur3U04LsrDGX1p` from `1cefafd`. Login answered on both Mini addresses and on Vercel, and all three turned away a signed-out request to `/api/statements`. `cardiq-controls` ran once by hand afterwards with every source read. All 2,736 tests, types, lint and the build passed. Phone and laptop pictures were taken of a standalone page with made-up data; nobody has yet looked at it signed in. The prior build is in `/private/tmp/cardiq-mini-before-statements-screen`.
