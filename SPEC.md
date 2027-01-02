@@ -97,6 +97,7 @@ A one-stop credit-card destination: syncs bank transaction emails from Gmail (Ax
 
 | Date | Decision | Rejected alternative | Why |
 |---|---|---|---|
+| 2027-01-02 | Find vouchers searches one private snapshot of public listings. Bulk catalogues and sitemaps come first. A slow, capped product-page pass adds amounts and terms. Bank-published iShop offers and sitemap entries keep their evidence labels. | Searching the storefronts for every keystroke; a full crawl every day; treating an index entry or a failed refresh as a stock result. | KP wants one search with the fewest requests. A stale product page or a condition on payment can change the purchase decision. |
 | 2027-01-02 | Orders requires a restaurant name on dining receipts. Use the available item name when the merchant simply repeats the platform badge. Exclude old Apple account notices and unnamed payment rows from Orders and its totals. | Naming a platform as the restaurant, guessing venues from bank charges, and counting a restaurant bill summary as an item. | The saved receipt is the proof of where and what was bought. A rejected charge match can still belong to a good receipt. |
 | 2027-01-02 | Orders uses the merchant or an item name for each row. Email headlines stay searchable. Delivery mail needs evidence from the receipt itself, and retired rows stay out of Orders when their saved sender proves the mail could never be a purchase. | Using delivery headlines as purchase labels or as proof of an item, or hiding every rejected match. | A Swiggy delivery headline can cover a genuine receipt. Rejecting a charge link also leaves the purchase intact. |
 | 2027-01-02 | A charge's name and category are decided in one place, `fileMerchant()` in `merchant-file.ts`, reached through `loadMerchantFiler()`. Keywords match whole words. Only shops whose business is certain get a rule; names that point to a person go in KP's own rules, never in this public code. | Each import path doing its own naming (six had drifted; most dropped the subcategory, one ignored his rules); matching inside words ("lic" filed Licious under insurance); guessing the rest | The same shop appeared under several names and half of spending was unfiled |
@@ -143,6 +144,8 @@ Earlier decisions and rejected approaches are in the archive.
 ## §6 Current State (as of 2027-01-02)
 
 Home loads monthly spending before Gmail and badges. The Mini shares one mail connection for both searches.
+
+**Voucher finder — 2 Jan 2027:** Vouchers → Find vouchers (`?view=voucher-finder`) searches by brand across independently dated storefront snapshots, with source and sort beside search. The first pull saved 1,102 public listings across four storefronts in seven requests. Product pages add amounts and dated stock where stated; the screen carries original dates through failed reads. Purchased vouchers still use the wallet ledger.
 
 **Orders and named restaurants — 2 Jan 2027:** District, Swiggy Dineout, EazyDiner and Zomato dining show the restaurant and amount paid. Older platform-only rows and Apple account notices stay out of Orders and its totals. Repeated platform titles give way to the first usable item name. Refunds and sparse receipts with an order reference still show their amount and can expand for details.
 
@@ -197,6 +200,8 @@ Moved here from the retired `HANDOFF.md` (2026-12-06); it was the one part of it
 - Export to CSV / GST helper
 
 ## §7 Known Issues
+
+**Voucher finder coverage:** iShop's guest site returned HTTP 403 in a normal browser. Its 16 initial results came from ICICI's own offers and FAQ, so the list is partial and stock is unchecked. HDFC SmartBuy Woohoo's public catalogue access is unproven. Direct Woohoo product pages can rate-limit, so they back off and keep saved evidence. Search results from a sitemap represent listed URLs with pending product details.
 
 **Old Orders without saved mail headers:** A retired row only leaves Orders when its saved sender proves it was never a purchase. An older row with no saved sender stays visible unless another rule safely excludes it.
 
@@ -339,6 +344,8 @@ Resolved Sept–Oct 2026 login, speed and stylesheet notes are in the archive.
 
 Gmail status is shared across devices. First imports, history scans and resets use the worker's mailbox lock.
 
+**Latest — Voucher finder, 2 Jan 2027:** `node --import tsx scripts/refresh-voucher-catalogue.ts` reads saved counts without visiting a storefront. PM2 `cardiq-voucher-catalogue` on the Mini owns updates. The shared snapshot is private Storage bucket `cardiq-voucher-catalogue`, `catalogue.json`; HTTP validators and cooldowns stay under `~/.cardiq-voucher-catalogue/`. Partial or blocked reads keep the last good source rows and date. No schema migration or new environment variable. A new public source belongs in `src/lib/voucher-finder/sources.ts` with an evidence case and a bounded bulk pull.
+
 **Latest — Orders and named restaurants, 2 Jan 2027:** `order-display.ts` applies the same rule to the Orders API and its browser cache. The saved mail checks were read-only. No migration or Gmail replay is needed.
 
 **Latest — Orders cleanup, 2 Jan 2027:** see §5–§6. The email reader and the old-row check share the existing sender rule in `parsers/orders/registry.ts`. No migration, Gmail backfill or database repair is needed.
@@ -374,6 +381,8 @@ The signed-in MacBook Pro Safari check used the Mini at 390 and 1,440 pixels. Ho
 Earlier handoffs are in the archive. Current open issues are in §7.
 
 ## §10 Deployment
+
+- **Voucher finder, 2027-01-02:** sign-in protects `/api/vouchers/catalogue` on both hosts. The Mini's `cardiq-voucher-catalogue` job runs at 03:20 IST. It checks ICICI's offers and FAQs weekly, the other bulk listings daily, and at most ten product pages per storefront on routine runs. The initial fill runs slowly in the same process and saves progress in batches. A blocked host pauses without losing previous data.
 
 - **Orders cleanup, 2027-01-02:** the receipt reader and ledger changes are in `18e0c94`. The Mini's web process and Gmail worker reloaded, and Vercel completed production. All 2,871 tests, types, lint, and production build passed. The Orders API was checked read-only on actual saved receipts. Phone and laptop rendering used synthetic receipts because the signed-in Safari check timed out. Includes a follow-up to make the two Orders filters tappable in mobile WebKit.
 

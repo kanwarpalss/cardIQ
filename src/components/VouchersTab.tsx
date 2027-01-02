@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import dynamic from "next/dynamic";
 import { fmtDate, fmtRupees } from "@/lib/format";
 import { VOUCHER_TYPE_LABELS } from "@/lib/redemptions";
 import { istDay } from "@/lib/rewards/dates";
@@ -184,7 +185,8 @@ function WalletDetails({ item, enabled, busy, onPatch, onEdit, onRemove }: {
   );
 }
 
-export type VoucherView = "wallet" | "limits";
+export type VoucherView = "wallet" | "limits" | "finder";
+const VoucherFinder = dynamic(() => import("./VoucherFinder"), { loading: () => <p role="status">Loading voucher finder…</p> });
 
 function VouchersHeader({ view, onViewChange, addVoucher, addDisabled }: {
   view: VoucherView; onViewChange: (view: VoucherView) => void; addVoucher?: () => void; addDisabled?: boolean;
@@ -194,6 +196,7 @@ function VouchersHeader({ view, onViewChange, addVoucher, addDisabled }: {
     {addVoucher && <button type="button" className={`${primary} sm:order-3`} disabled={addDisabled} onClick={addVoucher}>Add voucher</button>}
     <div className="view-switch cards-view-switch col-span-2 row-start-2 sm:order-2 sm:ml-auto" role="group" aria-label="Vouchers section">
       <button type="button" aria-pressed={view === "wallet"} onClick={() => onViewChange("wallet")}>Wallet</button>
+      <button type="button" aria-pressed={view === "finder"} onClick={() => onViewChange("finder")}>Find vouchers</button>
       <button type="button" aria-pressed={view === "limits"} onClick={() => onViewChange("limits")}>Portal bonuses</button>
     </div>
   </div>;
@@ -205,7 +208,7 @@ export default function VouchersTab({ view, openCurrent, onViewChange, onChanged
   return <div className="max-w-5xl mx-auto px-4 sm:px-6 py-7 space-y-4">
     {view === "wallet" ? <VoucherWallet onChanged={onChanged} onViewChange={onViewChange} /> : <>
       <VouchersHeader view={view} onViewChange={onViewChange} />
-      <VoucherRoom openCurrent={openCurrent} onOpenWallet={() => onViewChange("wallet")} />
+      {view === "finder" ? <VoucherFinder /> : <VoucherRoom openCurrent={openCurrent} onOpenWallet={() => onViewChange("wallet")} />}
     </>}
   </div>;
 }

@@ -11,8 +11,8 @@ const ecosystem = require("../../ecosystem.config.cjs") as {
 const app = (name: string) => ecosystem.apps.find((a) => a.name === name);
 
 describe("Mac mini PM2 configuration", () => {
-  it("has the web app, deal finder, charge watch, money controls, points prices and independently retryable rewards updater", () => {
-    expect(ecosystem.apps.map((a) => a.name).sort()).toEqual(["cardiq", "cardiq-controls", "cardiq-deals", "cardiq-gmail", "cardiq-prices", "cardiq-rewards", "cardiq-watch"]);
+  it("has the web app and scheduled cardIQ workers", () => {
+    expect(ecosystem.apps.map((a) => a.name).sort()).toEqual(["cardiq", "cardiq-controls", "cardiq-deals", "cardiq-gmail", "cardiq-prices", "cardiq-rewards", "cardiq-voucher-catalogue", "cardiq-watch"]);
   });
 
   it("runs a single Gmail worker without a cron restart in the middle of a refresh", () => {
@@ -66,6 +66,13 @@ describe("Mac mini PM2 configuration", () => {
     // Without --apply the script only lists what is due.
     expect(String(prices.args).split(/\s+/)).toContain("--apply");
     expect(existsSync(join(String(prices.cwd), String(prices.script)))).toBe(true);
+  });
+
+  it("runs a single daily voucher catalogue collector with snapshots enabled", () => {
+    const worker = app("cardiq-voucher-catalogue")!;
+    expect(worker).toMatchObject({ script: "scripts/refresh-voucher-catalogue.ts", args: "--write", autorestart: false,
+      instances: 1, cron_restart: "20 3 * * *", interpreter_args: "--import tsx" });
+    expect(existsSync(join(String(worker.cwd), String(worker.script)))).toBe(true);
   });
 
   it("runs the deal finder once a day for real, without relaunching it after it exits", () => {

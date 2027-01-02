@@ -115,5 +115,19 @@ module.exports = {
       cron_restart: "45 7 * * *",
       env: { NODE_ENV: "production" },
     },
+    // One small catalogue pull and a capped detail batch each night.
+    {
+      name: "cardiq-voucher-catalogue",
+      cwd: __dirname,
+      script: "scripts/refresh-voucher-catalogue.ts",
+      args: "--write",
+      interpreter: "/opt/homebrew/bin/node",
+      interpreter_args: "--import tsx",
+      exec_mode: "fork",
+      instances: 1,
+      autorestart: false,
+      cron_restart: "20 3 * * *",
+      env: { NODE_ENV: "production", TZ: "Asia/Kolkata", CHECK_RUN_MS: "7200000" },
+    },
   ],
 };
