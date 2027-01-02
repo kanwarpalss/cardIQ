@@ -170,15 +170,15 @@ describe("the shop's name on a receipt", () => {
   const razorpay = (subject: string, text: string) => read("Razorpay <no-reply@razorpay.com>", subject, text)?.merchant_name;
 
   it("a Razorpay refund names the shop once, without the bank reference after it", () => {
-    expect(razorpay("Refund successful for Oak Tray", "Oak Tray Oak Tray 75404616027001100000000 RRN for refund ID: rfnd_TESTONLY000001 Refund reference number (RRN) can be shared with the bank for refund tracking. ₹350.00 Refund Successful")).toBe("Oak Tray");
-    expect(razorpay("Your refund is complete", "Oak Tray Oak Tray 0d9e43e1-b9db-46d8-9e5d-81370bc70000 RRN for refund ID: rfnd_TESTONLY000002 Refund reference number. ₹350.00 Refund Successful")).toBe("Oak Tray");
+    expect(razorpay("Refund successful for Oak Tray", "Oak Tray Oak Tray 11112222333344445555666 RRN for refund ID: rfnd_TESTONLY000001 Refund reference number (RRN) can be shared with the bank for refund tracking. ₹350.00 Refund Successful")).toBe("Oak Tray");
+    expect(razorpay("Your refund is complete", "Oak Tray Oak Tray 00000000-1111-2222-3333-444444444444 RRN for refund ID: rfnd_TESTONLY000002 Refund reference number. ₹350.00 Refund Successful")).toBe("Oak Tray");
     expect(razorpay("Requesting details for OAK TRAY LIMITED refund", "OAK TRAY LIMITED 96 OAK TRAY LIMITED is paying you refund of ₹400.00")).toBe("OAK TRAY LIMITED");
   });
 
   it("part refunds of one payment keep their own numbers, and both mails about one refund share it", () => {
     const refund = (subject: string, text: string) => read("Razorpay <no-reply@razorpay.com>", subject, text)?.order_ref;
     const started = refund("Refund successful for Oak Tray", "Oak Tray Oak Tray ₹ 300 .00 Refund has been initiated Refund Id rfnd_TESTONLY000011 Payment Amount ₹ 350 . 00 Payment Id pay_TESTONLY000010");
-    const traced = refund("RRN update for refund tracking", "Oak Tray Oak Tray 75404616027001100000000 RRN for refund ID: rfnd_TESTONLY000011 Refund Amount ₹ 300 . 00 Refund Id rfnd_TESTONLY000011 Payment Id pay_TESTONLY000010");
+    const traced = refund("RRN update for refund tracking", "Oak Tray Oak Tray 11112222333344445555666 RRN for refund ID: rfnd_TESTONLY000011 Refund Amount ₹ 300 . 00 Refund Id rfnd_TESTONLY000011 Payment Id pay_TESTONLY000010");
     const rest = refund("Refund successful for Oak Tray", "Oak Tray Oak Tray ₹ 50 .00 Refund has been initiated Refund Id rfnd_TESTONLY000012 Payment Amount ₹ 350 . 00 Payment Id pay_TESTONLY000010");
     expect([started, traced, rest]).toEqual(["rfnd_TESTONLY000011", "rfnd_TESTONLY000011", "rfnd_TESTONLY000012"]);
   });
