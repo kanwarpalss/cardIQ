@@ -5,6 +5,7 @@ import { useOrdersAll, refreshOrdersAll } from "@/lib/orders-cache";
 import { refreshTransactionsAll } from "@/lib/transactions-cache";
 import OrderCoverage from "./OrderCoverage";
 import { paymentPortions } from "@/lib/payment-portions";
+import { orderDisplay } from "@/lib/order-display";
 import { orderSourceLabel } from "@/lib/order-source-label";
 import { Alert } from "./HideAlert";
 
@@ -261,7 +262,10 @@ function PaymentDetail({ o }: { o: Order }) {
 
 export default function OrdersTab({ onReview }: { onReview?: (focus: import("./ReviewTab").ReviewFocus) => void } = {}) {
   const { data: ordersData, loading, error: fetchError } = useOrdersAll();
-  const orders = useMemo(() => (ordersData?.orders as Order[]) ?? [], [ordersData]);
+  const orders = useMemo(() => ((ordersData?.orders as Order[]) ?? []).flatMap(order => {
+    const display = orderDisplay(order);
+    return display ? [{ ...order, display }] : [];
+  }), [ordersData]);
   const error =
     fetchError ??
     (ordersData?.error === "missing_orders_table" ? "migration" : ordersData?.error ?? null);
@@ -369,7 +373,7 @@ export default function OrdersTab({ onReview }: { onReview?: (focus: import("./R
       if (link === "linked"   && !isCardLinked(o)) return false;
       if (link === "unlinked" &&  isCardLinked(o)) return false;
       if (!q) return true;
-      const hay = [o.merchant_name, orderSourceLabel(o.source), o.order_ref, o.raw_subject, ...o.items.map((i) => i.name)]
+      const hay = [o.display.name, o.display.sourceLabel, o.merchant_name, o.order_ref, o.raw_subject, ...o.display.items.map(i => i.name)]
         .filter(Boolean).join(" ").toLowerCase();
       return hay.includes(q);
     });
@@ -385,7 +389,7 @@ export default function OrdersTab({ onReview }: { onReview?: (focus: import("./R
       // already counts that spend (avoids double-counting voucher + order).
       if (o.total_amount != null && o.kind === "order" && !isVoucherFunded(o)) value += Number(o.total_amount);
       if (isCardLinked(o) || isVoucherFunded(o)) linked++;
-      if (o.items.length > 0) withItems++;
+      if (o.display.items.length > 0) withItems++;
     }
     return { total, value, linked, withItems, dups };
   }, [orders]);
@@ -499,15 +503,14 @@ export default function OrdersTab({ onReview }: { onReview?: (focus: import("./R
           <div className="rounded-2xl border border-rim bg-surface shadow-card divide-y divide-wire overflow-hidden">
             {pageRows.map((o) => {
               const open = expanded === o.id;
-              const items = o.items.filter(item => item.name.trim());
-              const name = o.merchant_name?.trim() || items[0]?.name.trim();
+              const { name, items, sourceLabel, dining, billBeforeDiscounts } = o.display;
               return (
                 <div key={o.id}>
                   <button
                     onClick={() => setExpanded(open ? null : o.id)}
                     className="order-row w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-raised/40 transition-colors" aria-expanded={open}>
                     <span className="order-source text-2xs uppercase tracking-widest text-gold w-16 shrink-0">
-                      {orderSourceLabel(o.source)}
+                      {sourceLabel}
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="text-sm text-mist line-clamp-2 break-words" title={name || undefined}>
@@ -535,9 +538,10 @@ export default function OrdersTab({ onReview }: { onReview?: (focus: import("./R
                             </li>
                           ))}
                         </ul>
-                      ) : (
+                      ) : !dining && (
                         <div className="text-xs text-mist/40 italic">No line-item detail in this email.</div>
                       )}
+                      {billBeforeDiscounts != null && <div className="text-xs text-mist/80">Bill before discounts {fmt(billBeforeDiscounts)}</div>}
                       <div className="pt-1 border-t border-wire space-y-2">
                         <div className="flex flex-wrap gap-x-6 gap-y-1 text-2xs text-mist/50">
                           {o.order_ref && <span>Order #{o.order_ref}</span>}

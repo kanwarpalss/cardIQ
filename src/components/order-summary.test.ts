@@ -47,3 +47,28 @@ it("describes each purchase by what was bought or where, even when the email hea
   expect(rows[4]).toMatch(/Amazon[\s\S]*Refund[\s\S]*₹410/);
   expect(html).not.toContain(receipt.raw_subject);
 });
+
+it("keeps real dining details and item titles without counting unnamed rows or bill labels as items", () => {
+  const receipt = {
+    kind: "order", total_amount: 410, txn: null, review_status: "unmatched",
+    order_at: "2026-11-01T12:00:00Z",
+  };
+  scenario.extraOrders = [
+    { ...receipt, id: "dineout", source: "swiggy", merchant_name: "Juniper Kitchen",
+      raw_subject: "Swiggy Dineout Payment received for order ID: 100000000000001",
+      items: [{ name: "Restaurant bill at Juniper Kitchen", price: 410 }] },
+    { ...receipt, id: "legacy", source: "generic", merchant_name: "EazyDiner", raw_subject: "Order 900000012345", items: [] },
+    { ...receipt, id: "amazon", source: "amazon", merchant_name: "Amazon", raw_subject: "Ordered: Desk lamp",
+      items: [{ name: "Order ID: DEMO" }, { name: "Your Name. Collector’s Edition" }] },
+  ];
+  const html = renderToStaticMarkup(createElement(OrdersTab));
+  const rows = html.match(/<button[^>]*\bclass="order-row [^>]*>[\s\S]*?<\/button>/g)!;
+  expect(rows).toHaveLength(4);
+  expect(rows[2]).toMatch(/Dineout[\s\S]*Juniper Kitchen[\s\S]*₹410/);
+  expect(rows[2]).not.toContain("1 item");
+  expect(rows[3]).toMatch(/Amazon[\s\S]*Your Name\. Collector’s Edition[\s\S]*1 item[\s\S]*₹410/);
+  expect(html).not.toContain("EazyDiner");
+  expect(html.split('All orders</div>')[1]?.split('</div>')[0]).toContain('>4');
+  expect(html.split('Total value</div>')[1]?.split('</div>')[0]).toContain('>₹1,020');
+  expect(html.split('With item detail</div>')[1]?.split('</div>')[0]).toContain('>1');
+});

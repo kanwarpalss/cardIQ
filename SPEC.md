@@ -97,6 +97,7 @@ A one-stop credit-card destination: syncs bank transaction emails from Gmail (Ax
 
 | Date | Decision | Rejected alternative | Why |
 |---|---|---|---|
+| 2027-01-02 | Orders requires a restaurant name on dining receipts. Use the available item name when the merchant simply repeats the platform badge. Exclude old Apple account notices and unnamed payment rows from Orders and its totals. | Naming a platform as the restaurant, guessing venues from bank charges, and counting a restaurant bill summary as an item. | The saved receipt is the proof of where and what was bought. A rejected charge match can still belong to a good receipt. |
 | 2027-01-02 | Orders uses the merchant or an item name for each row. Email headlines stay searchable. Delivery mail needs evidence from the receipt itself, and retired rows stay out of Orders when their saved sender proves the mail could never be a purchase. | Using delivery headlines as purchase labels or as proof of an item, or hiding every rejected match. | A Swiggy delivery headline can cover a genuine receipt. Rejecting a charge link also leaves the purchase intact. |
 | 2027-01-02 | A charge's name and category are decided in one place, `fileMerchant()` in `merchant-file.ts`, reached through `loadMerchantFiler()`. Keywords match whole words. Only shops whose business is certain get a rule; names that point to a person go in KP's own rules, never in this public code. | Each import path doing its own naming (six had drifted; most dropped the subcategory, one ignored his rules); matching inside words ("lic" filed Licious under insurance); guessing the rest | The same shop appeared under several names and half of spending was unfiled |
 | 2027-01-02 | A Razorpay refund is keyed by its refund number, not its payment. A repeat mail gives back a credit its main receipt doesn't need. | Keying by payment | Two part refunds looked like one, and the second mail about a refund took another refund's credit |
@@ -142,6 +143,8 @@ Earlier decisions and rejected approaches are in the archive.
 ## §6 Current State (as of 2027-01-02)
 
 Home loads monthly spending before Gmail and badges. The Mini shares one mail connection for both searches.
+
+**Orders and named restaurants — 2 Jan 2027:** District, Swiggy Dineout, EazyDiner and Zomato dining show the restaurant and amount paid. Older platform-only rows and Apple account notices stay out of Orders and its totals. Repeated platform titles give way to the first usable item name. Refunds and sparse receipts with an order reference still show their amount and can expand for details.
 
 **Orders cleanup — 2 Jan 2027:** Rows lead with the merchant, the first named item, or a plain Purchase or Refund label. Swiggy delivery updates need a bill or line items, and the generic reader requires item evidence in the email itself for a delivery notice. Older retired rows from known non-purchase senders stay out of the list and its totals. Their history remains available to the app.
 
@@ -335,6 +338,8 @@ Resolved Sept–Oct 2026 login, speed and stylesheet notes are in the archive.
 ### Start Here — Current, Verified State
 
 Gmail status is shared across devices. First imports, history scans and resets use the worker's mailbox lock.
+
+**Latest — Orders and named restaurants, 2 Jan 2027:** `order-display.ts` applies the same rule to the Orders API and its browser cache. The saved mail checks were read-only. No migration or Gmail replay is needed.
 
 **Latest — Orders cleanup, 2 Jan 2027:** see §5–§6. The email reader and the old-row check share the existing sender rule in `parsers/orders/registry.ts`. No migration, Gmail backfill or database repair is needed.
 

@@ -4,13 +4,14 @@ import { createClient } from "@/lib/supabase/server";
 import { isMissingTableError, isMissingColumnError } from "@/lib/supabase/errors";
 import { fetchAllPaginated, type PageResult } from "@/lib/paginate";
 import { importedOrderCoverage } from "@/lib/order-coverage";
+import { orderDisplay } from "@/lib/order-display";
 import { isNeverAnOrder } from "@/lib/parsers/orders/registry";
 import { ordersWithValidReviewCharge, type ReviewQueueOrder, type ReviewQueueTxn } from "@/lib/review-queue";
 
 // GET /api/orders — the standalone Orders ledger (V2 feature C).
 //
-// Returns EVERY parsed order (matched to a card txn or not) — the "what I
-// bought" source of truth, decoupled from "what I paid". Voucher-paid orders
+// Returns purchase and refund receipts whether or not they match a card txn.
+// Voucher-paid orders
 // (Amazon via gyftr, etc.) never marry a card charge, so they live here and
 // nowhere else. The client filters/searches/paginates from this payload, same
 // shape-contract as /api/transactions/all.
@@ -102,7 +103,7 @@ export async function GET() {
       }
     }
   }
-  const all = orders.filter(order => !excluded.has(order.gmail_message_id as string));
+  const all = orders.filter(order => !excluded.has(order.gmail_message_id as string) && orderDisplay(order));
 
   // Attach the paying transaction for linked orders (two-query, not a PostgREST
   // embed — boringly reliable, and matched-order counts are modest). Voucher-

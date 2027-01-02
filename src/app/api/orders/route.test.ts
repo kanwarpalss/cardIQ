@@ -53,3 +53,33 @@ it("omits a retired courier email from Orders while keeping real and manually re
   expect(orders.map((order: Row) => order.id)).toEqual(["real-receipt", "missing-header", "manual"]);
   expect(orders.every((order: Row) => !("raw_from" in order))).toBe(true);
 });
+
+it("returns named dining receipts and purchases with useful details", async () => {
+  const row = (id: string, source: string, merchant_name: string | null, raw_subject: string, extra = {}) => ({
+    id, source, merchant_name, raw_subject, gmail_message_id: id, user_id: "test-user", kind: "order",
+    order_at: "2026-11-01T12:00:00Z", total_amount: 410, txn_id: null, review_status: "rejected", items: [],
+    ...extra,
+  });
+  db.orders = [
+    row("district", "district", "The District Grill", "Your bill payment at The District Grill"),
+    row("eazy-missing", "eazydiner", "PayEazy", "₹410 paid to ---- via PayEazy"),
+    row("legacy-eazy", "generic", "EazyDiner", "Order 900000012345"),
+    row("legacy-rail", "razorpay", "EazyDiner Private Limited", "Payment successful for EazyDiner"),
+    row("legacy-dineout", "generic", null, "Swiggy Dineout Payment received for order ID: DEMO"),
+    row("dineout-missing", "swiggy", "Swiggy Dineout", "Swiggy Dineout Payment received for order ID: DEMO",
+      { items: [{ name: "Restaurant bill at Swiggy Dineout" }] }),
+    row("delivery", "swiggy", null, "Your Swiggy Gourmet order was delivered before time", { items: [{ name: "Banana fritters" }] }),
+    row("unrelated", "generic", "The District Grill", "Your order #DEMO was confirmed"),
+    row("rail", "generic", "PayU Payments", "Payment confirmation"),
+    row("refund", "razorpay", "Razorpay", "Refund processed", { kind: "refund", order_ref: "RF-DEMO" }),
+    row("renewal-notice", "apple", "Apple", "Your Subscription Renewal"),
+    row("billing-problem", "apple", "Apple", "Billing Problem"),
+    row("expiring", "apple", "Apple", "Your Subscription is Expiring"),
+    row("apple-receipt", "apple", "Apple", "Your receipt from Apple.", { order_ref: "APPLE-DEMO" }),
+  ];
+  const response = await GET();
+  expect(response.status).toBe(200);
+  const { orders } = await response.json();
+  expect(orders.map((order: Row) => order.id)).toEqual(["district", "delivery", "unrelated", "refund", "apple-receipt"]);
+  expect(orders.every((order: Row) => order.total_amount === 410)).toBe(true);
+});

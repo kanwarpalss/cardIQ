@@ -20,7 +20,7 @@ import { parseAppleOrder } from "./apple";
 import { looksLikeShopify, parseShopifyOrder } from "./shopify";
 import { parseGenericOrder } from "./generic";
 import { tidyItems } from "./item-extract";
-import { parseDistrictOrder, parseEazyDinerOrder, parseSwiggyDineout, parseZomatoBill } from "./dining";
+import { isDineoutPaymentSubject, parseDistrictOrder, parseEazyDinerOrder, parseSwiggyDineout, parseZomatoBill } from "./dining";
 import { diningBillingPlatform, isGatewayOnly } from "../../order-merchant";
 import { parseIshopFlight, parseTravelEdgeFlight, parseYatraFlight } from "./flights";
 import { parseAirtel, parseBookMyShow, parseFlipkart, parseIgp, parsePvr, parseUber } from "./receipts";
@@ -133,7 +133,7 @@ const ORDER_SENDER_PARSERS: Array<{
   parse: (subject: string, text: string, html: string) => ParsedOrder | null;
 }> = [
   { match: (s) => fromDomain(s, "instamart.in"),                 parse: parseInstamartOrder },
-  { match: (s) => fromDomain(s, "swiggy.in"),                    parse: (subject, text, html) => /instamart/i.test(subject) ? parseInstamartOrder(subject, text) : /dineout/i.test(subject) ? parseSwiggyDineout(subject, text) : parseSwiggyOrder(subject, text, html) },
+  { match: (s) => fromDomain(s, "swiggy.in"),                    parse: (subject, text, html) => /instamart/i.test(subject) ? parseInstamartOrder(subject, text) : isDineoutPaymentSubject(subject) ? parseSwiggyDineout(subject, text) : parseSwiggyOrder(subject, text, html) },
   { match: (s) => fromDomain(s, "zomato.com"),                   parse: (subject, text, html) => parseZomatoBill(subject, text) ?? parseZomatoOrder(subject, text, html) },
   { match: (s) => fromDomain(s, "bookmyshow.com"),               parse: parseBookMyShow },
   { match: (s) => senderAddress(s) === "alerts@bigbasket.com",   parse: parseBigbasketOrder },
