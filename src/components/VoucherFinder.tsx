@@ -4,7 +4,7 @@ import { useEffect, useState, type ComponentProps } from "react";
 import { fmtDate, fmtRupees } from "@/lib/format";
 import { istDay } from "@/lib/rewards/dates";
 import { findVouchers, sortChoices, STOREFRONTS, storefrontOf, storefronts, type VoucherCatalogue, type VoucherListing, type VoucherSort } from "@/lib/voucher-finder/catalog";
-import { activeVoucherOffers, voucherRewards } from "@/lib/voucher-finder/comparison";
+import { activeVoucherOffers, ishopCash, voucherRewards } from "@/lib/voucher-finder/comparison";
 import { Alert } from "./HideAlert";
 
 const PAGE = 24;
@@ -45,15 +45,14 @@ function VoucherResult({ row, listedAt, now }: { row: VoucherListing; listedAt?:
   const stock = amounts.some(amount => amount.stock);
   const offers = activeVoucherOffers(row, now);
   const rewards = voucherRewards(row, istDay(new Date(now)));
-  const olderOffer = details?.rewards?.match(/\b[\d.]+% iCash via net banking/i)?.[0];
-  const netBanking = details?.netBanking ?? olderOffer;
+  const cash = ishopCash(row);
   const detailLines = [
     details?.validity ? `Validity ${details.validity}` : undefined, details?.redemption, details?.restrictions].filter(Boolean);
   return <li className="grid gap-2 rounded-xl border border-rim bg-surface p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)_auto] sm:gap-4 sm:p-4">
     <div className="min-w-0">
       <h3 className="break-words font-semibold text-mist">{row.name}</h3>
       <p className="mt-1 text-sm font-medium text-teal">{STOREFRONTS[row.store].name}</p>
-      <p className="mt-1 text-xs text-mist">{row.evidence === "purchase history" ? "Seen in your receipts · Stock unchecked" :
+      <p className="mt-1 text-xs text-mist">{row.evidence === "purchase history" ? `Seen in your receipts · ${row.unlisted ? "Not on iShop’s list now" : "Stock unchecked"}` :
         row.evidence === "bank terms" ? "Bank-published listing · Stock unchecked" :
         checkedAt && stock ? `Stock checked ${checked(checkedAt)}` : row.evidence === "index" ? "Product link found · Stock unchecked" : "Listed · Stock unchecked"}</p>
       {row.previouslyBoughtAt && <p className="mt-1 text-xs">Last bought {checked(row.previouslyBoughtAt)}</p>}
@@ -85,9 +84,14 @@ function VoucherResult({ row, listedAt, now }: { row: VoucherListing; listedAt?:
         <ul>{rewards.map(reward => <li key={reward}>{reward}</li>)}</ul>
         {!!details?.acceleratedAmounts?.length && details.acceleratedAmounts.length !== amounts.filter(amount => amount.stock === "available").length &&
           <p>Accelerated amounts checked · {details.acceleratedAmounts.slice().sort((a, b) => a - b).map(fmtRupees).join(", ")}</p>}
-        {netBanking && <p>{netBanking} · separate from card rewards</p>}
       </div>
-      {details?.monthlyLimit && <p>{fmtRupees(details.monthlyLimit)} monthly voucher limit</p>}
+      {cash.length > 0 && <div className="rounded-lg bg-sage px-3 py-2">
+        <p className="font-semibold">Or pay by ICICI Net Banking</p>
+        <ul>{cash.map(line => <li key={line}>{line}</li>)}</ul>
+        <p>Replaces card points. iCash is spent on iShop.</p>
+      </div>}
+      {details?.monthlyLimit && <p>{fmtRupees(details.monthlyLimit)} monthly voucher limit{row.store === "ishop" && " in ICICI’s FAQ"}
+        {row.store === "ishop" && amounts.some(amount => amount.value > details.monthlyLimit!) && " · iShop sells bigger vouchers, so confirm at checkout"}</p>}
       {detailLines.length > 0 && <details>
         <summary className="min-h-11 py-2 font-medium text-teal">Voucher terms</summary>
         <ul className="space-y-1">{detailLines.map(line => <li key={line} className="break-words">{line}</li>)}</ul>
@@ -158,6 +162,7 @@ export default function VoucherFinder() {
   const results = catalogue && query ? findVouchers(catalogue, query, store, settings.sort) : [];
   const stores = store ? [store] : storefronts;
   const total = stores.reduce((count, source) => count + (catalogue?.stores[source]?.rows.length ?? 0), 0);
+  const ishopListed = catalogue?.stores.ishop?.rows.filter(row => row.evidence === "catalogue").length ?? 0;
   const trouble = stores.some(source => Boolean(catalogue?.stores[source]?.checkedAt && catalogue.stores[source]?.error));
 
   return <section aria-label="Find vouchers" className="space-y-4">
@@ -186,15 +191,15 @@ export default function VoucherFinder() {
             const entry = catalogue.stores[source];
             return <li key={source}>
               <a className="font-medium text-teal underline underline-offset-2" href={STOREFRONTS[source].url} target="_blank" rel="noopener noreferrer">{STOREFRONTS[source].name}</a>
-              {entry?.checkedAt ? ` · ${entry.rows.length} ${source === "ishop" ? "bank listings and purchase history" : "listings"} · ${checked(entry.checkedAt)}` : " · Catalogue unchecked"}
-              {source === "ishop" && " · Partial coverage, stock unchecked"}
+              {entry?.checkedAt ? ` · ${source === "ishop" && ishopListed ? `${ishopListed} listings` : `${entry.rows.length} ${source === "ishop" ? "bank listings and purchase history" : "listings"}`} · ${checked(entry.checkedAt)}` : " · Catalogue unchecked"}
+              {source === "ishop" && !ishopListed && " · Partial coverage, stock unchecked"}
               {entry?.historyUnavailable && <p>iShop purchase history couldn’t be loaded.</p>}
               {entry?.error && <p>{entry.error}</p>}
             </li>;
           })}</ul>
         </details>
       </div>
-      {query && stores.includes("ishop") && <p className="text-sm">iShop coverage is partial. Results come from ICICI’s published offers and your purchase history.</p>}
+      {query && stores.includes("ishop") && !ishopListed && <p className="text-sm">iShop coverage is partial. Results come from ICICI’s published offers and your purchase history.</p>}
       {trouble && <Alert id="voucher-finder-source" what="voucher storefront refresh" quiet={<p className="text-sm">Some storefront checks are pending.</p>} className="rounded-lg border border-rim p-3 text-sm">Some checks couldn’t finish. Saved offers retain their original dates.</Alert>}
       {query && !results.length && <p className="rounded-xl border border-rim bg-surface p-4 text-sm">No saved listings match. Open Storefront coverage to see which catalogues cardIQ could check.</p>}
       {results.length > 0 && <ul className="space-y-2" aria-label="Voucher results">{results.slice(0, limit).map(row =>

@@ -1,5 +1,5 @@
 import { DomUtils, parseDocument } from "htmlparser2";
-import { STOREFRONTS, voucherListing, voucherSlug, type VoucherDetails, type VoucherListing, type VoucherOffer } from "./catalog";
+import { brandSearch, STOREFRONTS, voucherListing, voucherSlug, type IshopRate, type VoucherDetails, type VoucherListing, type VoucherOffer } from "./catalog";
 
 export const URLS = {
   smartbuy: STOREFRONTS.smartbuy.url,
@@ -10,7 +10,7 @@ export const URLS = {
   woohooExplore: "https://www.woohoo.in/explore",
   smartbuyWoohooMap: "https://instantvouchers.woohoo.in/en-in/sitemap.xml",
   smartbuyWoohoo: STOREFRONTS.smartbuyWoohoo.url,
-  ishop: "https://www.icici.bank.in/ishop",
+  ishop: "https://www.ishoprewards.com/shopping-vouchers-list",
   ishopFaq: "https://www.icici.bank.in/ishop/faqs",
 };
 
@@ -142,12 +142,12 @@ export function parseWoohoo(html: string, store: "woohoo" | "smartbuyWoohoo" = "
   return [...rows.values()];
 }
 
-const iciciProduct = (id: string, name: string, source: string, details: VoucherDetails): VoucherListing => ({
-  id, name, store: "ishop", evidence: "bank terms", url: STOREFRONTS.ishop.url, source, details,
+const iciciProduct = (id: string, name: string, details: VoucherDetails): VoucherListing => ({
+  id, name, store: "ishop", evidence: "bank terms", url: STOREFRONTS.ishop.url, source: URLS.ishopFaq, details,
 });
 
 export function iciciName(name: string): [string, string] {
-  const normalized = name.toLowerCase().replace(/[^a-z\d]+/g, "-").replace(/^-|-$/g, "");
+  const normalized = name.toLowerCase().replace(/['’]/g, "").replace(/[^a-z\d]+/g, "-").replace(/^-|-$/g, "");
   if (normalized === "amazon-e-pay") return ["amazon-pay", "Amazon Pay"];
   if (normalized === "swiggy-money-e-voucher") return ["swiggy-money", "Swiggy Money"];
   if (normalized === "big-basket") return ["bigbasket", "BigBasket"];
@@ -164,7 +164,7 @@ export function parseIshopFaq(html: string): VoucherListing[] {
   const rows = new Map<string, VoucherListing>();
   for (const value of example[1].split(/,\s*|\s+and\s+/)) {
     const [id, name] = iciciName(value);
-    rows.set(id, iciciProduct(id, name, URLS.ishopFaq, { fee: `${fee[1]}% on credit or debit card payments` }));
+    rows.set(id, iciciProduct(id, name, { fee: `${fee[1]}% on credit or debit card payments` }));
   }
   const heading = body.indexOf("Monthly Limit (in ₹)");
   for (const line of heading < 0 ? [] : body.slice(heading + 1, heading + 21)) {
@@ -174,25 +174,87 @@ export function parseIshopFaq(html: string): VoucherListing[] {
     // ICICI's generic Amazon limit does not identify which variant it applies to.
     if (id === "amazon") continue;
     const previous = rows.get(id);
-    rows.set(id, iciciProduct(id, name, URLS.ishopFaq, { ...previous?.details, monthlyLimit: number(limit[2]) }));
+    rows.set(id, iciciProduct(id, name, { ...previous?.details, monthlyLimit: number(limit[2]) }));
   }
   return [...rows.values()];
 }
 
-export function parseIshopOffers(html: string): VoucherListing[] {
-  const doc = parseDocument(html);
-  return DomUtils.getElementsByTagName("a", doc.children).flatMap(link => {
-    if (link.attribs.href?.replace(/\/$/, "") !== "https://www.ishoprewards.com") return [];
-    const image = DomUtils.getElementsByTagName("img", link.children)[0];
-    const alt = short(image?.attribs.alt);
-    const match = /^(.*?) Get (\d+X Reward Points)(?: \/ ([\d.]+% iCash))?/i.exec(alt);
-    if (!match) return [];
-    const [id, name] = iciciName(match[1]);
-    if (!id || !name) return [];
-    return [iciciProduct(id, name[0].toUpperCase() + name.slice(1), URLS.ishop, {
-      netBanking: match[3] ? `${match[3]} via ICICI Net Banking` : undefined,
-    })];
-  });
+type Tag = ReturnType<typeof DomUtils.getElementsByTagName>[number];
+const hasClass = (node: Tag, ...names: string[]) => {
+  const own = (node.attribs.class ?? "").split(/\s+/);
+  return names.every(name => own.includes(name));
+};
+const byClass = (root: Pick<Tag, "children">, ...names: string[]) => DomUtils.findOne(node => hasClass(node, ...names), root.children);
+const textOf = (node: Tag | null | undefined) => node ? short(DomUtils.textContent(node)) : "";
+
+/** "6X Points / 0.25% iCash". Either half can be missing, and some vouchers show no rate at all. */
+function ishopRate(label: string): IshopRate | undefined {
+  if (!label) return {};
+  const match = /^(?:(\d+)X Points)?(?:(?:^|\s*\/\s*)(\d+(?:\.\d+)?)% iCash)?$/i.exec(label);
+  if (!match) return;
+  const points = number(match[1]), iCash = number(match[2]);
+  return { ...(points ? { points } : {}), ...(iCash ? { iCash } : {}) };
+}
+
+/** iShop's whole voucher list, from the page a signed-out visitor sees, with the heading each card carries. */
+export function ishopCards(html: string): { heading: string; row: VoucherListing }[] {
+  const rows = new Map<string, { heading: string; row: VoucherListing }>();
+  const cards = DomUtils.findAll(node => hasClass(node, "brand-card"), parseDocument(html).children);
+  for (const card of cards) {
+    const heading = textOf(DomUtils.getElementsByTagName("h5", card)[0]);
+    if (!heading) continue;
+    const product = short(DomUtils.getElementsByTagName("img", card)[0]?.attribs.alt);
+    const amount = number(/(?:INR|Rs\.?|₹|-)\s*([\d,]+)$/i.exec(product)?.[1]);
+    const title = product.replace(/(?:\s*-)?\s*(?:(?:INR|Rs\.?|₹)\s*)?[\d,]+$/i, "").replace(/\s*e-?\s?(?:vou\w*|gift\s?card)$/i, "").trim();
+    // "Swiggy" is really Swiggy Money, and "caratlane" is its silver range. Use the longer name where it adds one.
+    const fuller = ` ${brandSearch(title)} `.includes(` ${brandSearch(heading)} `) && brandSearch(title) !== brandSearch(heading);
+    const [fullId, name] = iciciName(fuller ? title : heading);
+    const id = rows.has(fullId) ? iciciName(heading)[0] : fullId;
+    if (!id || rows.has(id)) throw new Error(`iShop listed two vouchers that cardIQ can't tell apart: ${heading}.`);
+    const label = textOf(byClass(card, "rewards-info")), rate = ishopRate(label);
+    const alias = fuller ? heading : title;
+    rows.set(id, { heading, row: { id, name, store: "ishop", evidence: "catalogue", url: URLS.ishop,
+      ...(alias && brandSearch(alias) !== brandSearch(name) ? { alias } : {}),
+      details: { listed: { amount, rate }, offer: rate ? undefined : `Advertised: ${label}` } } });
+  }
+  return [...rows.values()];
+}
+export const parseIshopList = (html: string) => ishopCards(html).map(card => card.row);
+
+export const ishopProductUrl = (value: string | null) => {
+  const url = URL.parse(value ?? "");
+  return url?.origin === new URL(URLS.ishop).origin && /^\/shopping-vouchers-details\/[\w%=-]+$/.test(url.pathname) ? url.origin + url.pathname : undefined;
+};
+
+/** One view per voucher amount, because iShop sets the rate for each amount separately. */
+function readIshopProduct(row: VoucherListing, body: string): VoucherDetails {
+  const page = record(JSON.parse(body)), views = records(page.views);
+  const amounts = new Map<number, IshopRate | undefined>(), unread = new Map<string, number[]>();
+  const bare = (name: string) => brandSearch(name).replaceAll(" ", "");
+  let redeem = "";
+  for (const view of views) {
+    const doc = parseDocument(typeof view.html === "string" ? view.html : "");
+    const rupees = (...names: string[]) => number(textOf(byClass(doc, ...names)).replace(/^₹\s*/, ""));
+    const price = rupees("prodPoints");
+    if (!price || (byClass(doc, "denom-pill") && rupees("denom-pill", "active") !== price)) {
+      throw new Error("iShop showed a price that doesn't match the amount picked.");
+    }
+    // The strip of similar vouchers below carries other brands' rates, so read only this voucher's own card.
+    const own = byClass(doc, "left-layoutWidth");
+    if (!own) throw new Error("iShop did not return the requested voucher.");
+    if (![row.name, row.alias ?? ""].map(bare).includes(bare(textOf(byClass(doc, "brand-name"))))) throw new Error("iShop opened a different voucher.");
+    const label = textOf(byClass(own, "rewards-info")), rate = ishopRate(label);
+    amounts.set(price, rate);
+    if (!rate) unread.set(label, [...(unread.get(label) ?? []), price]);
+    redeem ||= textOf(byClass(doc, "redeem-text"));
+  }
+  if (!amounts.size) throw new Error("iShop did not return any voucher amounts.");
+  const terms = typeof page.terms === "string" ? page.terms : "";
+  return { amounts: [...amounts].map(([value, rate]) => ({ value, ...(rate ? { rate } : {}) })), stale: undefined,
+    offers: unread.size ? [...unread].map(([label, values]) => ({ kind: "promotion", label, amounts: values })) : undefined,
+    validity: /validity period[^.\n]*?\bis\s+(?:for\s+)?(\d+\s+(?:day|month|year)s?)\b/i.exec(terms)?.[1],
+    restrictions: short(/^.*\b(?:only one|multiple|maximum)\b.*\b(?:order|bill|transaction|purchase)\b.*$/im.exec(terms)?.[0]) || undefined,
+    redemption: { "Online": "Online", "In-Store": "In store", "Online In-Store": "Online and in store" }[redeem] ?? (redeem || undefined) };
 }
 
 const redemption = (value: unknown) => ({ ON: "Online", OFF: "In store", B: "Online and in store" }[short(value)] ?? (short(value) || undefined));
@@ -202,6 +264,7 @@ const amountStock = (value: unknown): "available" | "sold out" | undefined => {
 };
 
 export function readVoucherDetail(row: VoucherListing, html: string): { name: string; details: VoucherDetails } {
+  if (row.store === "ishop") return { name: row.name, details: readIshopProduct(row, html) };
   if (row.store === "woohoo" || row.store === "smartbuyWoohoo") {
     const state = woohooState(html);
     const product = record(record(state.appReducer).product);

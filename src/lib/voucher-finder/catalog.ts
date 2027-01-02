@@ -17,9 +17,15 @@ export type VoucherOffer = {
   amounts?: number[];
   checkout?: "instadeal" | "accelerated";
 };
+/** What iShop pays on one voucher amount: points on a card, or iCash by ICICI Net Banking. Empty means it shows neither. */
+export type IshopRate = { points?: number; iCash?: number };
 export type VoucherDetails = {
   checkedAt?: string;
-  amounts?: { value: number; stock?: "available" | "sold out" }[];
+  amounts?: { value: number; stock?: "available" | "sold out"; rate?: IshopRate }[];
+  /** iShop's list shows the rate of one amount only. Other amounts can differ. */
+  listed?: { amount?: number; rate?: IshopRate };
+  /** The listed rate moved after the amounts were read, so their rates were dropped until the next read. */
+  stale?: true;
   range?: { min: number; max: number };
   offer?: string;
   offers?: VoucherOffer[];
@@ -27,7 +33,6 @@ export type VoucherDetails = {
   acceleratedAmounts?: number[];
   fee?: string;
   rewards?: string;
-  netBanking?: string;
   validity?: string;
   redemption?: string;
   monthlyLimit?: number;
@@ -41,6 +46,10 @@ export type VoucherListing = {
   evidence: "catalogue" | "index" | "bank terms" | "purchase history";
   source?: string;
   previouslyBoughtAt?: string;
+  /** Another name the storefront uses for the same voucher, so a search finds either. */
+  alias?: string;
+  /** Bought before, but missing from the storefront's full list. */
+  unlisted?: true;
   details?: VoucherDetails;
 };
 
@@ -63,7 +72,7 @@ export function brandSearch(value: string): string {
 }
 
 export function voucherMatches(row: VoucherListing, input: string): boolean {
-  const name = brandSearch(`${row.name} ${row.id}`);
+  const name = brandSearch(`${row.name} ${row.alias ?? ""} ${row.id}`);
   return brandSearch(input).split(" ").every(part => name.includes(part) || name.replaceAll(" ", "").includes(part));
 }
 

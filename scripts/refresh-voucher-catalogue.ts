@@ -10,6 +10,7 @@ import { brandSearch, storefrontOf, storefronts, STOREFRONTS } from "../src/lib/
 import { catalogueCrawler, emptyRefresh, type RefreshState } from "../src/lib/voucher-finder/refresh";
 import { ensureCatalogueBucket, loadCatalogue, saveCatalogue } from "../src/lib/voucher-finder/storage";
 import { runCheck } from "./check-job";
+import { ishopGuest } from "./ishop-guest";
 
 const CHECK = "cardiq-voucher-catalogue";
 const dir = join(homedir(), ".cardiq-voucher-catalogue");
@@ -21,6 +22,7 @@ const storeOnly = storefrontOf(requestedStore?.slice("--store=".length) ?? null)
 const requestedBrand = args.find(arg => arg.startsWith("--brand="));
 const brandOnly = brandSearch(requestedBrand?.slice("--brand=".length) ?? "");
 const lockEnv = "CARDIQ_VOUCHER_LOCK_HELD";
+const FIRST_FILL = 250;
 
 async function loadState(): Promise<RefreshState> {
   try {
@@ -57,45 +59,49 @@ async function run() {
     if (write) {
       const state = await loadState();
       const firstFill = !brandOnly && !args.includes("--list-only") && (!state.seeded || args.includes("--seed"));
-      const crawler = catalogueCrawler(state, fetch, firstFill ? 8_000 : 5_000);
+      const guest = ishopGuest();
+      const crawler = catalogueCrawler(state, guest.fetchPage, firstFill ? 8_000 : 5_000);
       const checkpoint = async () => {
         await saveCatalogue(sb, catalogue);
         await writeFile(`${file}.tmp`, JSON.stringify(state), { mode: 0o600 });
         await rename(`${file}.tmp`, file);
       };
-      for (const store of storeOnly ? [storeOnly] : storefronts) {
-        const prior = catalogue.stores[store];
-        // ICICI's official terms change slowly. Product listing pages are checked daily.
-        const previousAttempt = Date.parse(prior?.attemptedAt ?? "");
-        const due = !Number.isFinite(previousAttempt) || (store === "ishop" ? Date.now() - previousAttempt >= 7 * 86_400_000
-          : istDay(new Date(previousAttempt)) !== istDay(new Date()));
-        if (due || (storeOnly && !brandOnly)) {
-          const result = await crawler.refreshStore(store, prior);
-          catalogue.stores[store] = result;
-          console.log(`${STOREFRONTS[store].name}: ${result.rows.length} listings${result.error ? ` · ${result.error}` : ""}`);
+      try {
+        for (const store of storeOnly ? [storeOnly] : storefronts) {
+          const prior = catalogue.stores[store];
+          const previousAttempt = Date.parse(prior?.attemptedAt ?? "");
+          const due = !Number.isFinite(previousAttempt) || istDay(new Date(previousAttempt)) !== istDay(new Date());
+          if (due || (storeOnly && !brandOnly)) {
+            const result = await crawler.refreshStore(store, prior);
+            catalogue.stores[store] = result;
+            console.log(`${STOREFRONTS[store].name}: ${result.rows.length} listings${result.error ? ` · ${result.error}` : ""}`);
+          }
         }
-      }
-      await checkpoint();
-      if (!args.includes("--list-only")) {
-        if (firstFill) {
-          state.seeded = true;
-          await checkpoint();
-          console.log("Initial detail collection: up to 160 product requests per storefront, spaced at least eight seconds apart on each host.");
+        await checkpoint();
+        if (!args.includes("--list-only")) {
+          if (firstFill) {
+            state.seeded = true;
+            await checkpoint();
+            console.log(`Initial detail collection: up to ${FIRST_FILL} product requests per storefront, spaced at least eight seconds apart on each host.`);
+          }
+          await crawler.refreshDetails(catalogue, brandOnly ? 4 : firstFill ? FIRST_FILL : 10, checkpoint, storeOnly, brandOnly);
         }
-        await crawler.refreshDetails(catalogue, brandOnly ? 4 : firstFill ? 160 : 10, checkpoint, storeOnly, brandOnly);
+      } finally {
+        await guest.close();
       }
       hits = crawler.hits();
     }
-    const counts = storefronts.map(store => {
+    for (const store of storefronts) {
       const found = catalogue.stores[store];
       const details = found?.rows.filter(row => row.details?.checkedAt).length ?? 0;
       const offers = found?.rows.filter(row => row.details?.offers?.length || row.details?.offer).length ?? 0;
-      return `${STOREFRONTS[store].name}: ${found?.rows.length ?? 0} listings, ${offers} with offers, ${details} product pages checked${found?.error ? ` (${found.error})` : ""}`;
-    });
+      console.log(`${STOREFRONTS[store].name}: ${found?.rows.length ?? 0} listings, ${offers} with offers, ${details} product pages checked${found?.error ? ` (${found.error})` : ""}`);
+    }
     const failed = write ? (storeOnly ? [storeOnly] : storefronts).filter(store => catalogue.stores[store]?.error)
       .map(store => `${STOREFRONTS[store].name}: ${catalogue.stores[store]?.error}`) : [];
     const count = storefronts.reduce((n, store) => n + (catalogue.stores[store]?.rows.length ?? 0), 0);
-    return checkReport(CHECK, failed, `${count} saved listings · ${hits} storefront requests`, counts.map((line, index) => ({ key: storefronts[index], text: line })), previousGood, new Date());
+    // Report items land on KP's "needs your yes" list, and plain counts need no answer.
+    return checkReport(CHECK, failed, `${count} saved listings · ${hits} storefront requests`, [], previousGood, new Date());
   });
 }
 

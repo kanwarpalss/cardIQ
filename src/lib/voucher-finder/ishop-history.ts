@@ -25,9 +25,10 @@ export async function loadIshopHistory(sb: SupabaseClient, userId: string): Prom
 
 export function withIshopHistory(catalogue: StoreCatalogue | undefined, history: VoucherListing[]): StoreCatalogue {
   const rows = new Map(catalogue?.rows.map(row => [row.id, row]));
+  const full = catalogue?.rows.some(row => row.evidence === "catalogue");
   for (const receipt of history) {
     const listed = rows.get(receipt.id);
-    rows.set(receipt.id, listed ? { ...listed, previouslyBoughtAt: receipt.previouslyBoughtAt } : receipt);
+    rows.set(receipt.id, listed ? { ...listed, previouslyBoughtAt: receipt.previouslyBoughtAt } : full ? { ...receipt, unlisted: true } : receipt);
   }
   return { ...catalogue, rows: [...rows.values()] };
 }
