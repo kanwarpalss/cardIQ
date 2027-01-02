@@ -18,9 +18,8 @@ import { config } from "dotenv";
 config({ path: ".env.local", quiet: true });
 
 import { createClient } from "@supabase/supabase-js";
-import { statementRowIds } from "../src/lib/gmail/charge-watch";
 import { mailboxOf } from "../src/lib/gmail/mailbox";
-import { CHECKED_SINCE, loadStatementChecks, waitingStatements } from "../src/lib/statements/checks";
+import { CHECKED_SINCE, loadStatementChecks, statementRowIds, waitingStatements } from "../src/lib/statements/checks";
 import { cardStatementMails } from "../src/lib/statements/statement-mail";
 
 const dir = join(homedir(), ".cardiq-statements");

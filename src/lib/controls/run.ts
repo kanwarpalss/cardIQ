@@ -17,7 +17,7 @@ import { reissuedCards } from "../private-details";
 import { istDay } from "../rewards/dates";
 import { cachedRewardMail } from "../rewards/mail-cache";
 import { REWARDS_BUCKET } from "../rewards/storage";
-import { loadStatementChecks } from "../statements/checks";
+import { loadStatementChecks, statementRowIds, waitingStatements, type StatementChecks } from "../statements/checks";
 import { bankName, familyOf } from "../statements/families";
 import { cardStatementMails } from "../statements/statement-mail";
 import { controlQuery, mergePayments, readControlMail, refundToCards, type Bill, type Conversion, type Payment, type Redemption } from "./mail";
@@ -32,7 +32,7 @@ export const LOOKBACK_DAYS = 75;
 /** A day's mail is a handful. More than this on one run means the search went wrong. */
 const MOST_MAILS = 400;
 
-export type ControlsResult = { uid: string; findings: Finding[]; failed: string[]; looked: { charges: number; mails: number; bills: number; statements: number } };
+export type ControlsResult = { uid: string; findings: Finding[]; failed: string[]; looked: { charges: number; mails: number; bills: number; statements: number; /** Statements nobody has unlocked yet, or null if that couldn't be told. */ waiting: number | null } };
 type Card = { last4: string; product_key: string; nickname: string | null };
 
 const FAMILY_OF_ISSUER: [RegExp, string][] = [[/hdfc/i, "hdfc"], [/axis/i, "axis"], [/icici/i, "icici"], [/hsbc/i, "hsbc"], [/indusind/i, "indusind"], [/^AU /i, "au"]];
@@ -154,11 +154,13 @@ export async function runControls(sb: SupabaseClient, now: Date): Promise<Contro
       if (unread.length) throw new Error(`${unread.length} couldn't be read, the newest “${unread[0]}”. The sender has probably changed its layout.`);
     }, undefined);
   }
-  const statements = box ? await part("statement emails", async () => (await cardStatementMails(box.user, box.pass)).flatMap((m) => {
+  const statementMails = box ? await part("statement emails", () => cardStatementMails(box.user, box.pass), null) : null;
+  const statements = statementMails?.flatMap((m) => {
     const family = familyOf({ from: m.from, subject: m.subject, attachments: m.files });
     return family && m.sentAt ? [{ family, on: istDay(new Date(m.sentAt)) }] : [];
-  }), null) : null;
+  }) ?? null;
   const checks = await part("checked statements", () => loadStatementChecks(sb, uid), null);
+  const waiting = statementMails && checks ? await part("unchecked statements", async () => waitingStatements(statementMails, checks, await statementRowIds(sb, uid)).length, null) : null;
 
   // ── The rules ─────────────────────────────────────────────────────────────
   const merged = mergePayments(facts.payments);
@@ -170,13 +172,19 @@ export async function runControls(sb: SupabaseClient, now: Date): Promise<Contro
     ...doubleCharges(txns, name), ...tinyRepeats(txns, name), ...billedHigher(txns, name), ...missingRefunds(refunds, txns, today, name),
     ...(statements ? missingStatements(cards, statements, txns, today, name) : []),
   );
-  const recent = istDay(new Date(now.getTime() - LOOKBACK_DAYS * DAY));
-  const seenStatements = Object.values(checks?.checks ?? {}).filter((c) => c.received_on >= recent);
-  for (const s of seenStatements) for (const c of s.concerns) {
-    findings.push({ key: `statement:${c.key}`, rule: c.kind, rank: c.kind === "no_alert" || c.kind === "late_fee" || c.kind === "interest" ? 1 : 2, amount: c.amount, text: c.text });
-  }
-  return { uid, findings, failed, looked: { charges: txns.length, mails, bills: facts.bills.length, statements: seenStatements.length } };
+  const fromStatements = statementFindings(checks, now);
+  findings.push(...fromStatements.findings);
+  return { uid, findings, failed, looked: { charges: txns.length, mails, bills: facts.bills.length, statements: fromStatements.read, waiting } };
 }
+
+/** What the checked statements themselves showed. The Statements screen asks again, so one just unlocked counts at once. */
+export function statementFindings(checks: StatementChecks | null, now: Date): { read: number; findings: Finding[] } {
+  const recent = istDay(new Date(now.getTime() - LOOKBACK_DAYS * DAY));
+  const seen = Object.values(checks?.checks ?? {}).filter((c) => c.received_on >= recent);
+  return { read: seen.length, findings: seen.flatMap((s) => s.concerns.map((c): Finding => (
+    { key: `${FROM_STATEMENT}${c.key}`, rule: c.kind, rank: c.kind === "no_alert" || c.kind === "late_fee" || c.kind === "interest" ? 1 : 2, amount: c.amount, text: c.text }))) };
+}
+export const FROM_STATEMENT = "statement:";
 
 /** Fills `facts` and returns the subjects of mails that should have been readable but weren't, newest first. */
 async function readFacts(open: () => ImapSource, uid: string, facts: { bills: Bill[]; payments: Payment[]; redemptions: Redemption[]; conversions: Conversion[] }, count: (n: number) => void): Promise<string[]> {
@@ -228,11 +236,28 @@ export function controlsReport(r: ControlsResult, prevLastGood: string | null, n
 export const controlsFailure = (message: string, prevLastGood: string | null, now: Date): ControlsReport =>
   ({ check: "cardiq-controls", ran_at: now.toISOString(), ok: false, summary: `Did not run: ${message}`, items: [], last_good: prevLastGood });
 
-/** Every finding, kept privately next to the other shared state for a screen or the controller agent to read. */
+export type SavedControls = Omit<ControlsReport, "items"> & { findings: Finding[]; waiting?: number | null };
+
+/** The last daily check, or null before its first run. */
+export async function loadControls(sb: SupabaseClient, uid: string): Promise<SavedControls | null> {
+  if (!/^[a-f0-9-]{36}$/i.test(uid)) throw new Error("Invalid controls owner");
+  const { data, error } = await sb.storage.from(REWARDS_BUCKET).download(`${uid}/controls.json`);
+  if (error) {
+    // Only "there is no file yet" may read as nothing found.
+    const listed = await sb.storage.from(REWARDS_BUCKET).list(uid, { search: "controls.json" });
+    if (listed.error || listed.data.some((f) => f.name === "controls.json")) throw new Error(`Controls report: ${listed.error?.message ?? error.message}`);
+    return null;
+  }
+  const saved = JSON.parse(await data.text()) as SavedControls & { version: number; user_id: string };
+  if (saved?.version !== 1 || saved.user_id !== uid || !Array.isArray(saved.findings) || !Number.isFinite(Date.parse(saved.ran_at))) throw new Error("The controls report is damaged or belongs to another account");
+  return saved;
+}
+
+/** Every finding, kept privately next to the other shared state for the Statements screen and the controller agent to read. */
 export async function saveControls(sb: SupabaseClient, r: ControlsResult, report: ControlsReport): Promise<void> {
   const { uid } = r;
   if (!/^[a-f0-9-]{36}$/i.test(uid)) throw new Error("Invalid controls owner");
-  const { error } = await sb.storage.from(REWARDS_BUCKET).upload(`${uid}/controls.json`, JSON.stringify({ version: 1, user_id: uid, ...report, findings: r.findings }),
+  const { error } = await sb.storage.from(REWARDS_BUCKET).upload(`${uid}/controls.json`, JSON.stringify({ version: 1, user_id: uid, ...report, findings: r.findings, waiting: r.looked.waiting }),
     { contentType: "application/json", upsert: true, cacheControl: "0" });
   if (error) throw new Error(`Controls report: ${error.message}`);
 }

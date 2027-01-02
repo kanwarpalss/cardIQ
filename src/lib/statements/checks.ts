@@ -122,6 +122,8 @@ export type CheckedStatement = {
   cards: string[];
   lines: StatementLine[];
   tie: TieOut;
+  /** Charges the statement puts on no card, so they weren't compared. */
+  noCard?: number;
   /** Printed cards cardIQ doesn't know, so their lines weren't compared. */
   unknownCards: string[];
   /** Purchases billed here that no alert email ever mentioned. */
@@ -146,6 +148,7 @@ export function checkRecord(s: CheckedStatement, now: Date): StatementCheck {
     add("didnt_balance", s.gmail_id, 0, `The ${label} statement of ${day(s.received_on)} doesn't add up to its own printed total as cardIQ reads it, so nothing from it was used.`);
   } else {
     concerns.push(...statementConcerns(s.gmail_id, s.lines, label));
+    if (s.noCard) add("unknown_card", s.gmail_id, 0, `The ${label} statement of ${day(s.received_on)} doesn't say which card ${s.noCard === 1 ? "one charge is" : `${s.noCard} charges are`} on, so ${s.noCard === 1 ? "it wasn't" : "they weren't"} compared.`);
     for (const c of s.unknownCards) add("unknown_card", `${s.gmail_id}:${c}`, 0, `The ${label} statement has charges on card ••${c}, which cardIQ doesn't know, so they weren't compared.`);
     if (!NO_ALERTS.has(s.family)) for (const l of s.withoutAlert) {
       add("no_alert", l.key, l.amount, `${label} billed ${inr(l.amount)} at ${l.merchant} on ${day(l.date)}, and the bank never emailed about it. Do you recognise it?`);
@@ -161,7 +164,20 @@ export function checkRecord(s: CheckedStatement, now: Date): StatementCheck {
   };
 }
 
-export type WaitingStatement = { id: string; label: string; received_on: string };
+/** Ids of every ledger row that came from a statement. */
+export async function statementRowIds(sb: SupabaseClient, uid: string): Promise<string[]> {
+  const PAGE = 1000;
+  const ids: string[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await sb.from("transactions").select("gmail_message_id")
+      .eq("user_id", uid).like("gmail_message_id", "stmt:%").order("gmail_message_id").range(from, from + PAGE - 1);
+    if (error) throw new Error(error.message);
+    ids.push(...(data ?? []).map((r) => r.gmail_message_id as string));
+    if (!data || data.length < PAGE) return ids;
+  }
+}
+
+export type WaitingStatement = { id: string; family: string; label: string; received_on: string };
 type InboxMail = { id?: string; from: string; subject: string; sentAt: string | null; files: string[] };
 
 /** The first month whose statements are all expected to be checked (fees count as spend from here too). */
@@ -176,7 +192,8 @@ export function waitingStatements(mails: InboxMail[], checks: StatementChecks, s
   return mails.flatMap((m) => {
     const t = m.sentAt ? Date.parse(m.sentAt) : NaN;
     const email = { from: m.from, subject: m.subject, attachments: m.files };
-    if (!m.id || !Number.isFinite(t) || istDay(t) < CHECKED_SINCE || done.has(m.id) || !familyOf(email)) return [];
-    return [{ id: m.id, label: statementLabel(email), received_on: istDay(t) }];
+    const family = familyOf(email);
+    if (!m.id || !Number.isFinite(t) || istDay(t) < CHECKED_SINCE || done.has(m.id) || !family) return [];
+    return [{ id: m.id, family, label: statementLabel(email), received_on: istDay(t) }];
   }).sort((a, b) => a.received_on.localeCompare(b.received_on));
 }

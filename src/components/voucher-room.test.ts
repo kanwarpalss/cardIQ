@@ -58,7 +58,7 @@ describe("This month", () => {
   });
   it("reports a failure in one line, with no numbers", () => {
     const text = show({ error: "Couldn’t load your portal purchases. Please retry." });
-    expect(text).toBe("Couldn’t load your portal purchases. Please retry. Retry");
+    expect(text).toBe("Couldn’t load your portal purchases. Please retry. Retry Hide");
   });
   it("shows no made-up room while loading and explains an empty Limits view", () => {
     expect(show(null)).toBe("Loading portal bonuses…");
@@ -137,6 +137,6 @@ describe("monthly room in the wallet", () => {
 
   it("keeps the failed amount hidden and offers retry", () => {
     expect(show({ error: "unavailable" }, MonthlyVoucherRoom))
-      .toBe("Voucher spend left at full bonus · Dec Couldn’t load monthly bonus room. Retry monthly limits");
+      .toBe("Voucher spend left at full bonus · Dec Couldn’t load monthly bonus room. Hide Retry monthly limits");
   });
 });

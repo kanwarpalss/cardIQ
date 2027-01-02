@@ -9,6 +9,7 @@ import { addMonths, limitMonths, monthOf, monthUsage, voucherRoom } from "@/lib/
 import type { VoucherLimitsPayload } from "@/lib/voucher-limits/load";
 import { NO_VOUCHER_BONUS, VOUCHER_LIMITS, type VoucherLimitSpec } from "@/lib/voucher-limits/rules";
 import { PortalActivity, PortalFold, PortalFolds, PortalRoomLeft, PortalSelect, type BonusPanel, type CardMonth } from "./PortalBonusPanels";
+import { Alert } from "./HideAlert";
 
 const viewKey = "cardiq:voucher-room:view";
 
@@ -111,10 +112,11 @@ export default function VoucherRoom({ openCurrent = false, onOpenWallet }: {
   const stale = current && !!data?.last_sync && istDay(new Date(data.last_sync)) < today;
 
   return <section aria-label="Portal bonuses" className="space-y-3">
-    {error ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ruby/30 bg-surface p-3 text-sm">
-      {error}
+    {error ? <Alert id="voucher-limits" what="portal bonuses couldn’t load" className="flex flex-wrap items-center gap-2 rounded-xl border border-ruby/30 bg-surface p-3 text-sm"
+      quiet={<>Portal bonuses aren’t loaded. <button type="button" onClick={() => void refreshVoucherLimits()}>Try again</button></>}>
+      <span className="flex-1">{error}</span>
       <button type="button" className="min-h-11 rounded-lg border border-rim px-3 py-2 text-sm font-medium text-teal hover:bg-raised" onClick={() => void refreshVoucherLimits()}>Retry</button>
-    </div> : loading && !data ? <p role="status" className="text-sm">Loading portal bonuses…</p> : !item ? <>
+    </Alert> : loading && !data ? <p role="status" className="text-sm">Loading portal bonuses…</p> : !item ? <>
       <p className="rounded-xl border border-rim bg-surface p-4 text-sm">No tracked portal bonuses for your current cards.</p>
       {!!data?.others.length && <PortalFolds><Rules others={data.others} /></PortalFolds>}
     </> : <>
@@ -170,7 +172,7 @@ export function MonthlyVoucherRoom({ onOpen }: { onOpen: () => void }) {
   return <section aria-label="Monthly voucher bonus room" className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-rim bg-sage px-4 py-3">
     <div className="min-w-0 flex-1 basis-60">
       <h2 className="font-semibold text-mist">Voucher spend left at full bonus · {monthName(month)}</h2>
-      {issue ? <p role="alert" className="text-sm text-ruby">Couldn’t load monthly bonus room.</p>
+      {issue ? <Alert id="voucher-limits" what="monthly bonus room couldn’t load" className="text-sm text-ruby" quiet="Not loaded.">Couldn’t load monthly bonus room.</Alert>
         : loading && !data ? <p role="status" className="text-sm">Working out the monthly limits…</p>
           : !items.length ? <p className="text-sm">No tracked voucher bonus limits.</p>
             : <>

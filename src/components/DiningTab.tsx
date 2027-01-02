@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Alert } from "./HideAlert";
 
 // ────────────────────────────────────────────────────────────────────
 // Types — mirror what /api/dining/search returns
@@ -216,13 +217,13 @@ function ReauthBanner({ sessions }: { sessions: SessionState[] }) {
     : "re-authentication";
 
   return (
-    <div className="rounded-xl border border-amber/40 bg-amber/5 px-4 py-3 flex items-start gap-3">
+    <Alert id="dining-login" what="dining sites need a new login" className="rounded-xl border border-amber/40 bg-amber/5 px-4 py-3 flex items-start gap-3">
       <svg className="w-4 h-4 mt-0.5 text-amber shrink-0" fill="none" viewBox="0 0 16 16"
            stroke="currentColor" strokeWidth={1.8} aria-hidden>
         <path d="M8 5v3M8 11h.01" strokeLinecap="round" />
         <circle cx="8" cy="8" r="6.5" />
       </svg>
-      <div className="text-sm">
+      <div className="flex-1 text-sm">
         <div className="text-mist">
           <span className="font-medium text-amber">{platformLabels}</span>{" "}
           {verb} {reasonText}.
@@ -233,7 +234,7 @@ function ReauthBanner({ sessions }: { sessions: SessionState[] }) {
           </code>
         </div>
       </div>
-    </div>
+    </Alert>
   );
 }
 

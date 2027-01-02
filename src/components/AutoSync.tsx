@@ -6,6 +6,8 @@ import {
   STALE_AFTER_MINUTES, type SyncStatus, type AutoSyncDecision,
 } from "@/lib/gmail/auto-sync";
 import { runFullSync } from "@/lib/gmail/stream-sync";
+import { useHiddenAlerts } from "@/lib/hidden-alerts";
+import { HideButton } from "./HideAlert";
 
 /**
  * Keeps cardIQ current without the user ever pressing Sync.
@@ -61,6 +63,7 @@ function writeFailedAt(v: number | null) {
 
 export default function AutoSync({ onSynced }: { onSynced?: () => void }) {
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
+  const hidden = useHiddenAlerts();
   const abortRef = useRef<AbortController | null>(null);
 
   /** Runs the real sync. `force` skips the failure backoff (user clicked). */
@@ -178,6 +181,7 @@ export default function AutoSync({ onSynced }: { onSynced?: () => void }) {
   }
 
   if (phase.kind === "needs_first_sync") {
+    if (hidden.has("autosync:first")) return null;
     return (
       <div className={`${base} border-gold/40 bg-surface/95 text-mist/85`}>
         <div className="font-medium text-gold mb-1">One-time setup: import your history</div>
@@ -190,17 +194,16 @@ export default function AutoSync({ onSynced }: { onSynced?: () => void }) {
             className="bg-gold-shimmer text-ink px-3 py-1.5 rounded-lg text-xs font-semibold hover:opacity-90 transition-all">
             Import now
           </button>
-          <button onClick={() => setPhase({ kind: "idle" })}
-            className="px-3 py-1.5 rounded-lg border border-rim text-xs text-mist/70 hover:bg-hover transition-all">
-            Later
-          </button>
+          <HideButton ids={["autosync:first"]} what="importing your history" />
         </div>
       </div>
     );
   }
 
   // error — persistent (no auto-dismiss) when the grant is dead, because that
-  // state never fixes itself.
+  // state never fixes itself. A hidden one is back at the next sign-in, and the
+  // daily check on the mini reports missing charges whatever is hidden here.
+  if (hidden.has(phase.reauth ? "autosync:reauth" : "autosync:failed")) return null;
   return (
     <div className={`${base} border-ruby/40 bg-ruby/10 text-ruby`} role="alert">
       <div className="font-medium mb-0.5">
@@ -215,10 +218,7 @@ export default function AutoSync({ onSynced }: { onSynced?: () => void }) {
           className="px-3 py-1.5 rounded-lg border border-ruby/40 text-xs hover:bg-ruby/15 transition-all">
           Retry
         </button>}
-        <button onClick={() => setPhase({ kind: "idle" })}
-          className="px-3 py-1.5 rounded-lg border border-rim text-xs text-mist/70 hover:bg-hover transition-all">
-          Dismiss
-        </button>
+        <HideButton ids={[phase.reauth ? "autosync:reauth" : "autosync:failed"]} what="Gmail sync" />
       </div>
     </div>
   );

@@ -79,7 +79,7 @@ export default function Deals({ deals, cards, scoreCards, held, now, rateChange,
         <button type="button" className="btn q s" onClick={() => setAdding(true)}>Add a deal</button>
       </div>
       {error && <Warn action="Dismiss" onAction={() => setError(null)}>{error}</Warn>}
-      {health.level !== "ok" && <Warn>{health.text}</Warn>}
+      {health.level !== "ok" && <Warn hide="deals-health">{health.text}</Warn>}
       {list.length ? <div className="panel rows">
         <div className="hd deal"><span>Programme</span><span>Offer</span><span>For you</span><span className="num">Ends</span><span /></div>
         {rowsOf(shown)}

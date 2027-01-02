@@ -5,6 +5,7 @@ import { fmtDate } from "@/lib/format";
 import type { StatementPeriod } from "@/lib/statement-periods";
 import PeriodPicker from "./PeriodPicker";
 import StatementDayForm from "./StatementDayForm";
+import { Alert } from "./HideAlert";
 
 export type SpendCardOption = {
   id: string;
@@ -97,8 +98,9 @@ function StatementFilter({ state, periods, active, error, day, suggestedDay, onS
   return (
     <div className="rounded-xl border border-wire bg-raised/60 px-3 py-2.5 space-y-2">
       {state === "loading" && <p role="status" className="text-sm text-mist/75">Reading this card&apos;s statement dates from Gmail…</p>}
-      {state === "error" && <p role="alert" className="text-sm text-ruby">{error}
-        <button type="button" onClick={onRetry} className="ml-2 min-h-10 underline">Retry</button></p>}
+      {state === "error" && <Alert id="statement-dates" what="statement dates couldn’t be read" className="text-sm text-ruby"
+        quiet={<>Statement dates aren’t loaded. <button type="button" onClick={onRetry}>Try again</button></>}>{error}
+        <button type="button" onClick={onRetry} className="ml-2 min-h-10 underline">Retry</button></Alert>}
       {state === "ask" && <StatementDayForm day={null} suggestedDay={suggestedDay} onSave={onSaveDay} />}
       {state === "ready" && <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
         <label className="min-w-0 max-w-full">

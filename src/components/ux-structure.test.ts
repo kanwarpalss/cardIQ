@@ -38,7 +38,7 @@ it.each([0,1,10,11,21])("bounds review queue rendering for %s matches", count =>
   if(count<=10) expect(label(review(),"Next review page")).toBeUndefined();
 });
 it("review final-page shrinking never shows an empty page of surviving matches", () => {
-  hooks.values[2]=reviewOrders(21);hooks.values[3]=false;hooks.values[8]=3;
+  hooks.values[2]=reviewOrders(21);hooks.values[3]=false;hooks.values[7]=3;
   expect(text(review())).toContain("Synthetic merchant 021");
   hooks.values[2]=reviewOrders(10);
   expect(text(review())).toContain("Synthetic merchant 001");

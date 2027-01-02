@@ -10,6 +10,7 @@ import {
 } from "@/lib/statement-spend-cache";
 import { CardFace } from "./CardVisual";
 import StatementDayForm from "./StatementDayForm";
+import { Alert } from "./HideAlert";
 
 type SpendData = { accounts: CardYearAccount[]; editsAvailable: boolean };
 type Sort = "card" | "spend";
@@ -92,18 +93,20 @@ export default function CardYearSpend({ onSeeTransactions }: { onSeeTransactions
         </select>
       </label>}
     </header>
-    {!byYear && statements.error && !statements.data && <div role="alert" className="rounded-xl border border-ruby/30 p-3 text-sm text-ruby">{statements.error}
+    {!byYear && statements.error && !statements.data && <Alert id="statement-dates" what="statement dates couldn’t be read" className="rounded-xl border border-ruby/30 p-3 text-sm text-ruby"
+      quiet={<>Statement dates aren’t loaded. <button type="button" onClick={() => void refreshStatementSpend()}>Try again</button></>}>{statements.error}
       <button type="button" onClick={() => void refreshStatementSpend()} className="ml-2 min-h-10 underline">Retry</button>
-    </div>}
+    </Alert>}
     {!byYear && statements.loading && <p role="status" className="text-sm text-mist/80">Reading your statement dates from Gmail…</p>}
     {!byYear && statements.data && !shown && <p className="text-sm text-mist/80">Add a card in Cards to see its spending here.</p>}
     {!byYear && <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
       {statementAccounts.map(account => <StatementPanel key={account.card.id} account={account} onSeeTransactions={onSeeTransactions} />)}
     </div>}
     {byYear && <>
-    {error && <div role="alert" className="rounded-xl border border-ruby/30 p-3 text-sm text-ruby">{error}
+    {error && <Alert id="card-years" what="card years couldn’t load" className="rounded-xl border border-ruby/30 p-3 text-sm text-ruby"
+      quiet={<>Card years aren’t loaded. <button type="button" onClick={() => void load()}>Try again</button></>}>{error}
       <button type="button" onClick={() => void load()} className="ml-2 min-h-10 underline">Retry</button>
-    </div>}
+    </Alert>}
     {!data && !error && <p role="status" className="text-sm text-mist/80">Loading card years…</p>}
     {data && accounts.length === 0 && <p className="text-sm text-mist/80">Add a card in My cards to see its spending here.</p>}
     {data && !data.editsAvailable && <p className="text-xs text-amber">Saving card years is temporarily unavailable.</p>}
