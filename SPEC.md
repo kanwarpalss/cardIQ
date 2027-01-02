@@ -202,7 +202,7 @@ Moved here from the retired `HANDOFF.md` (2026-12-06); it was the one part of it
 
 ## §7 Known Issues
 
-**Voucher finder coverage:** iShop refuses background browsers, so the nightly run opens a real window on the Mini for a couple of minutes and needs the Mini signed in to its desktop. Stock is never known from iShop's pages. Each night rechecks every listed rate (one amount per voucher) and opens ten vouchers; a rate that changes only on an unlisted amount can be up to 35 days old, and the screen shows the date. The separate HDFC SmartBuy Woohoo catalogue comes from the partner’s own all-brands page and sitemap. Retail Woohoo uses its sitemap, two bulk listings and a capped product check. Both Woohoo stores expose individual product data under `appReducer.product`, including dated campaigns and payment conditions. Index-only rows have unverified stock and offers.
+**Voucher finder coverage:** iShop refuses background browsers, so the nightly run opens a real window on the Mini for a couple of minutes and needs the Mini signed in to its desktop. Stock is never known from iShop's pages. Each night rechecks every listed rate (one amount per voucher) and opens ten vouchers; a rate that changes only on an unlisted amount can be up to 35 days old, and the screen shows the date. The separate HDFC SmartBuy Woohoo catalogue comes from the partner’s own all-brands page and sitemap. Retail Woohoo uses its sitemap, two bulk listings and a capped product check. Both Woohoo stores expose individual product data under `appReducer.product`, including dated campaigns and payment conditions. Index-only rows have unverified stock and offers. Campus Sutra's own iShop page freezes, so it shows only its listed rate.
 
 **Old Orders without saved mail headers:** A retired row only leaves Orders when its saved sender proves it was never a purchase. An older row with no saved sender stays visible unless another rule safely excludes it.
 
@@ -383,7 +383,7 @@ Earlier handoffs are in the archive. Current open issues are in §7.
 
 ## §10 Deployment
 
-- **Voucher finder, 2027-01-02:** sign-in protects `/api/vouchers/catalogue` on both hosts. The Mini's `cardiq-voucher-catalogue` job runs at 03:20 IST. It checks ICICI's FAQ weekly, every bulk listing daily (iShop's in a visible browser window), and at most ten product pages per storefront on routine runs. The initial fill runs slowly in the same process and saves progress in batches. A blocked host pauses without losing previous data.
+- **Voucher finder, 2027-01-02:** sign-in protects `/api/vouchers/catalogue` on both hosts. The Mini's `cardiq-voucher-catalogue` job runs at 03:20 IST. It checks ICICI's FAQ weekly, every bulk listing daily (iShop's in a visible browser window), and at most ten product pages per storefront on routine runs. A blocked host pauses without losing previous data. Release `f94c056` on Vercel and the Mini (build `MVVb-ZS5Ky-ukOGNAxELh`): iShop holds 210 vouchers, 209 read in full. A PM2 run opened its window and finished clean. 2,920 tests passed. Not looked at signed in.
 
 - **Orders cleanup, 2027-01-02:** the receipt reader and ledger changes are in `18e0c94`. The Mini's web process and Gmail worker reloaded, and Vercel completed production. All 2,871 tests, types, lint, and production build passed. The Orders API was checked read-only on actual saved receipts. Phone and laptop rendering used synthetic receipts because the signed-in Safari check timed out. Includes a follow-up to make the two Orders filters tappable in mobile WebKit.
 
