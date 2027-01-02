@@ -29,11 +29,18 @@ const REFUND_RE    = /refund/i;
 // Merchant from the subject: "Payment successful for X" / "Subscription
 // Initialized for X" / "Payment failed for X".
 const SUBJECT_MERCHANT_RE =
-  /(?:payment\s+(?:successful|failed)|subscription\s+\w+|payment\s+of\s+₹[\d,.]+)\s+(?:for|to)\s+(.+?)\s*$/i;
+  /(?:payment\s+(?:successful|failed)|refund\s+successful|subscription\s+\w+|payment\s+of\s+₹[\d,.]+)\s+(?:for|to)\s+(.+?)\s*$/i;
 const AMOUNT_PAID_RE = /₹\s*([\d,]+(?:\.\d{1,2})?)\s*(?:paid\s+successfully|has\s+been\s+made)/i;
 const AMOUNT_ANY_RE  = /₹\s*([\d,]+(?:\.\d{1,2})?)/;
 const PAYMENT_ID_RE  = /Payment\s+Id\s+(pay_\w+)/i;
 const SUBSCRIPTION_ID_RE = /Subscription\s+ID:?\s+(sub_\w+)/i;
+
+/** The body leads with the shop, then its logo's text (the name again, sometimes
+ *  after a stray "96"), then on refunds a bank reference and a paragraph about it. */
+const shopOnce = (name: string) => name
+  .replace(/\s+[\da-f-]{10,}\s+RRN\s+for\s+refund\b.*$/is, "")
+  .replace(/\s+is\s+paying\s+you\b.*$/is, "")
+  .replace(/^(.{3,}?)(?:\s+96)?\s+\1$/s, "$1");
 
 export function parseRazorpayOrder(subject: string, text: string, _html: string): ParsedOrder | null {
   const hay = `${subject}\n${text}`;
@@ -51,7 +58,7 @@ export function parseRazorpayOrder(subject: string, text: string, _html: string)
   // Merchant — from the subject ("… for HOURGLASS DESIGN PVT LTD"); fall back
   // to the first body line (Razorpay leads the body with the merchant name).
   const subjMerchant = SUBJECT_MERCHANT_RE.exec(subject.trim())?.[1];
-  const bodyMerchant = /^\s*(.+?)\s+₹/.exec(text)?.[1];
+  const bodyMerchant = shopOnce(/^\s*(.+?)\s+₹/.exec(text)?.[1] ?? "");
   const merchant = decodeEntities(subjMerchant || bodyMerchant || "").trim() || undefined;
 
   return {

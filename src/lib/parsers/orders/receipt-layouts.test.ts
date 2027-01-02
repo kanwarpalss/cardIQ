@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseOrderEmail } from "./registry";
+import { merchantFromSender } from "./types";
 
 // Each fixture keeps the wording and layout of a real mail. Every shop detail,
 // name, amount and number is made up, and the amounts still add up.
@@ -163,4 +164,28 @@ describe("bills and tickets", () => {
     expect(o).toMatchObject({ merchant_name: "PVR Cinemas", total_amount: 1000, order_ref: "100000000000001" });
     expect(o?.items[0]).toMatchObject({ name: "Movie: THE LONG ROAD (HINDI)", qty: 2 });
   });
+});
+
+describe("the shop's name on a receipt", () => {
+  const razorpay = (subject: string, text: string) => read("Razorpay <no-reply@razorpay.com>", subject, text)?.merchant_name;
+
+  it("a Razorpay refund names the shop once, without the bank reference after it", () => {
+    expect(razorpay("Refund successful for Oak Tray", "Oak Tray Oak Tray 75404616027001100000000 RRN for refund ID: rfnd_TESTONLY000001 Refund reference number (RRN) can be shared with the bank for refund tracking. ₹350.00 Refund Successful")).toBe("Oak Tray");
+    expect(razorpay("Your refund is complete", "Oak Tray Oak Tray 0d9e43e1-b9db-46d8-9e5d-81370bc70000 RRN for refund ID: rfnd_TESTONLY000002 Refund reference number. ₹350.00 Refund Successful")).toBe("Oak Tray");
+    expect(razorpay("Requesting details for OAK TRAY LIMITED refund", "OAK TRAY LIMITED 96 OAK TRAY LIMITED is paying you refund of ₹400.00")).toBe("OAK TRAY LIMITED");
+  });
+
+  it("keeps a name that really repeats, when the subject says so", () => {
+    expect(razorpay("Payment successful for Juniper Juniper", "Juniper Juniper ₹900.00 Paid Successfully Payment Id pay_TESTONLY000003")).toBe("Juniper Juniper");
+  });
+
+  it.each([
+    ["Oak Tray Receipts <noreply@oaktray.example>", "Oak Tray"],
+    ["Order Support - Oak Tray <orders@oaktray.example>", "Oak Tray"],
+    ["\"Your order from Oak Tray\" <orders@oaktray.example>", "Oak Tray"],
+    ["Oak Tray | Orders <orders@oaktray.example>", "Oak Tray"],
+    ["Asha Rao (Support) <help@oaktray.com>", "Oaktray"],
+    ["Made To Order <hello@madetoorder.example>", "Made To Order"],
+    ["Oak Tray <hello@oaktray.example>", "Oak Tray"],
+  ])("%s is from %s", (from, shop) => expect(merchantFromSender(from)).toBe(shop));
 });

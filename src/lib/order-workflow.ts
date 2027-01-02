@@ -52,6 +52,8 @@ export function planOrderWorkflow(input: { orders: WorkflowOrder[]; vouchers: Wo
     const charge=o.txn_id?input.txns.find(t=>t.id===o.txn_id):null;
     if(o.txn_id&&o.review_status!=="rejected"&&!userReviewed(o)&&o.payment_evidence!=="manual"&&(!charge||!isOrderTxnPairCompatible(o,charge))){
       Object.assign(o,{txn_id:null,match_confidence:null,review_status:"unmatched"});stats.invalidReleased++;
+      // The card and voucher portions were worked out from that charge alone.
+      if(o.payment_evidence==="inferred_split")Object.assign(o,{card_paid_amount:null,voucher_paid_amount:null,voucher_brand_key:null,payment_evidence:null});
     }
   }
   const byId = new Map(orders.map(o => [o.id, o]));

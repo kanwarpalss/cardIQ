@@ -27,7 +27,7 @@
 //   low    = matched, but ambiguous / no affinity + loose timing           → "?"
 
 import type { OrderSource } from "./parsers/orders/types";
-import { diningBillingPlatform, isDiningSource, isGatewayOnly, paymentPayee, sameBillingBrand } from "./order-merchant";
+import { diningBillingPlatform, isBankEntry, isDiningSource, isGatewayOnly, paymentPayee, sameBillingBrand } from "./order-merchant";
 
 export type TxnLite = {
   id: string;
@@ -210,7 +210,7 @@ export function isOrderTxnPairCompatible(
 }
 
 function hasEligiblePayee(order: AssociationOrder, txn: AssociationTxn, gap: number, previouslyApproved: boolean): boolean {
-  if (isGatewayOnly(txn.merchant) || isGatewayOnly(order.merchant_name)) return false;
+  if (isBankEntry(txn.merchant) || isGatewayOnly(txn.merchant) || isGatewayOnly(order.merchant_name)) return false;
   if (order.source === "generic" && diningBillingPlatform(order.merchant_name)) return false;
   if (order.source === "razorpay" && (!order.merchant_name || diningBillingPlatform(order.merchant_name))) return false;
   const platform = diningBillingPlatform(txn.merchant);
@@ -421,7 +421,7 @@ export function matchSplitOrderToTxn(
     const remainder = orderTotal - txnAmount;
     if (Math.round(remainder * 100) > Math.round(voucherBalance * 100)) return false;
     const gap = validDaysApart(order.order_at, t.txn_at);
-    return gap != null && gap <= 2 && hasOrderTxnAffinity(order, t);
+    return gap != null && gap <= 2 && !isBankEntry(t.merchant) && hasOrderTxnAffinity(order, t);
   });
   if (candidates.length !== 1) return null;
   const t = candidates[0];

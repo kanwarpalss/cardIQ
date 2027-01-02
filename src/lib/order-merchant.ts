@@ -14,6 +14,11 @@ export function isGatewayOnly(name: string | null | undefined): boolean {
   return !!name?.trim() && !paymentPayee(name);
 }
 
+/** A line the bank adds itself ("1% CashBack_Reversal", a fee, interest). It pays for nothing. */
+export function isBankEntry(name: string | null | undefined): boolean {
+  return /cash\s*back.*reversal|\bbank fees$|^foreign currency fee$|^emi interest$|\bfinance charges?\b/i.test(name?.trim() ?? "");
+}
+
 const BILLING_BRANDS = [
   /^(?:www\s+)?bath\s*(?:and\s*)?body(?:\s*w(?:o(?:r(?:k(?:s)?)?)?)?)?(?:\s+(?:in|com|india|gurgaon|gurugram))?$/i,
   /^(?:www\s+)?daily\s*ob(?:j(?:e(?:c(?:t(?:s)?)?)?)?)?(?:\s+(?:in|com|india|gurgaon|gurugram))?$/i,

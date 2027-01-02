@@ -34,6 +34,20 @@ describe("what a shop is called", () => {
     // Sentences a bank runs on after the name.
     ["A OAK TRAY FOODS Date Time: 01-01-2026 10:00", "Oak Tray Foods"],
     ["OAK TRAY FOODS without PIN/OTP as prescribed by RBI", "Oak Tray Foods"],
+    // What comes before a company ending or punctuation is already whole.
+    ["OAK CAMP PRIVATE", "Oak Camp"],
+    ["OAK BIRD -", "Oak Bird"],
+    ["APPLE AUTO PVT", "Apple Auto"],
+    ["SUBWAY - CI", "Subway"],
+    // A branch or city after a chain's name.
+    ["NIKE PUNE CAMP", "Nike"],
+    ["TARGET T-0099", "Target"],
+    ["AMK WALMART", "Amk Walmart"],
+    // A subscription's plan is after the star, not the shop.
+    ["OPENAI *CHATGPT SUBSCR", "OpenAI"],
+    ["Get Simpl Technologies", "Simpl"],
+    ["SIMPLY SOUTH", "Simply South"],
+    ["BATHINDA JUNCTION", "Bathinda Junction"],
     // A digit doesn't start a new word.
     ["33NORTH STUDIO", "33north Studio"],
   ])("%s is %s", (raw, name) => expect(cleanMerchant(raw)).toBe(name));
@@ -60,6 +74,8 @@ describe("where a shop is filed", () => {
     ["Fastboat Transfers", "Uncategorized", null],  // "boat"
     ["Cholamandal Arts", "Uncategorized", null],    // "ola"
     ["Kavi Books", "Uncategorized", null],          // "vi "
+    ["Amk Walmart", "Dining", null],                // a canteen at Walmart, not the shop
+    ["Walmart", "Shopping", null],
     // And the real ones still match.
     ["Ola", "Transport", "Cabs"],
     ["OYO Rooms", "Travel", "Hotels"],

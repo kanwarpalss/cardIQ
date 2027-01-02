@@ -225,6 +225,21 @@ describe("shared order association workflow", () => {
       expect(run([order({ total_amount: 1000 })], [txn({ amount_inr: 100 })], [v]).orders[0].txn_id).toBeNull();
     }
   });
+  it("a cashback the bank takes back never pays for an order, and an old link to one is undone", () => {
+    const line = txn({ merchant: "1% Swiggy CashBack_Reversal", amount_inr: 2 });
+    expect(run([order()], [line], [voucher()]).orders[0]).toMatchObject({ txn_id: null, card_paid_amount: null });
+
+    const stale = order({ txn_id: "t", review_status: "confirmed", match_confidence: "high", card_paid_amount: 2, voucher_paid_amount: 871, payment_evidence: "inferred_split" });
+    const fixed = run([stale], [line, txn({ id: "real" })], [voucher()]);
+    expect(fixed.stats.invalidReleased).toBe(1);
+    expect(fixed.orders[0]).toMatchObject({ txn_id: "real", card_paid_amount: null, voucher_paid_amount: null, payment_evidence: null });
+  });
+  it("an order paid on an Instamart or Swiggy charge keeps its link whichever name the charge carries", () => {
+    for (const merchant of ["Instamart", "Swiggy"]) {
+      expect(run([order({ source: "swiggy", merchant_name: "Juniper Kitchen" })], [txn({ merchant })]).orders[0].txn_id).toBe("t");
+      expect(run([order()], [txn({ merchant })]).orders[0]).toMatchObject({ txn_id: "t", review_status: "confirmed" });
+    }
+  });
   it("is deterministic and idempotent across split and FIFO reconciliation", () => {
     const input = [order({ total_amount: 1000 }), order({ id: "later", order_ref: "synthetic-later", total_amount: 400, order_at: "2026-11-09T12:00:00Z" })];
     const r = run(input, [txn({ amount_inr: 100 })], [voucher()]);

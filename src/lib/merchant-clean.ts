@@ -21,7 +21,10 @@ const KNOWN_MERCHANTS: { match: RegExp; name: string }[] = [
 
   // Billed under the registered company's name.
   { match: /^bundl(?:\s*t.*)?$/i,      name: "Swiggy" },
-  { match: /^dreamplug/i,              name: "CRED" },
+  { match: /^dreampl/i,                name: "CRED" },
+  { match: /^atria\s+c/i,              name: "ACT Fibernet" },
+  { match: /^meat\s+and\s+sp/i,        name: "Meatigo" },
+  { match: /^total\s+environment\s+ho/i, name: "Total Environment Hospitality" },
   { match: /^ani\s+technol/i,          name: "Ola" },
   { match: /^blink\s+c(?:ommerce.*)?$/i, name: "Blinkit" },
   { match: /^geddit\s+conv|^kiranakart/i, name: "Zepto" },
@@ -45,7 +48,9 @@ const KNOWN_MERCHANTS: { match: RegExp; name: string }[] = [
   { match: /^intermesh\s+shop/i,       name: "IGP" },
   { match: /^vouchagram/i,             name: "Gyftr" },
   { match: /^lifestyle\s*36/i,         name: "Three Sixty" },
-  { match: /^ethos\s*(?:lim|watch)/i,  name: "Ethos" },
+  { match: /^ethos(?:\s|$|lim|watch)/i, name: "Ethos" },
+  { match: /^hdfc\s+ergo/i,            name: "HDFC Ergo" },
+  { match: /^nikepos/i,                name: "Nike" },
 
   // Cut short, run together, or spelt several ways by the bank.
   { match: /^eazy\s*di|^eazydiner/i,   name: "EazyDiner" },
@@ -55,8 +60,19 @@ const KNOWN_MERCHANTS: { match: RegExp; name: string }[] = [
   { match: /^heads\s+u(?:p(?:\s+f.*)?)?$/i, name: "Heads Up for Tails" },
   { match: /^urban\s*cl|^urban\s+compa/i, name: "Urbanclap" },
   { match: /^ikea/i,                   name: "IKEA" },
+  { match: /^(?:get\s*)?simpl(?:\s|$)|^get\s+sim$/i, name: "Simpl" },
+  { match: /^openai/i,                 name: "OpenAI" },
+  { match: /^claude/i,                 name: "Claude" },
+  { match: /^bath\s*(?:(?:and|&)\s*)?bo|^bathand/i, name: "Bath and Body Works" },
+  { match: /^brooks(?:\s+brot.*)?$/i,  name: "Brooks Brothers" },
+  { match: /^magnolia\s+ba/i,          name: "Magnolia Bakery" },
+  { match: /^nik\s+bakers/i,           name: "Nik Bakers" },
+  { match: /^volkswag[ei]n/i,          name: "Volkswagen" },
+  { match: /^bharat\s+petr/i,          name: "Bharat Petroleum" },
+  { match: /^wal-?mart/i,              name: "Walmart" },
+  { match: /^target(?:\s+(?:t-|\d|com).*|\*com)?$/i, name: "Target" },
   { match: /^life\s*style(?:\s+inter.*|\.)?$/i, name: "Lifestyle" },
-  { match: /^marks?\s*(?:(?:and|&|n)\s*)?spencer/i, name: "Marks and Spencer" },
+  { match: /^marks?\s*(?:(?:and|&|n)\s*)?spencer|^m&s(?:\s|$)/i, name: "Marks and Spencer" },
   { match: /^levi(?:'?s)?(?:\s+str.*)?$/i, name: "Levi's" },
   { match: /^hennes\s+n/i,             name: "H&M" },
   { match: /^red\s*gir/i,              name: "Redgirraffe" },
@@ -103,7 +119,7 @@ const KNOWN_MERCHANTS: { match: RegExp; name: string }[] = [
   { match: /^supertails/i,             name: "Supertails" },
   { match: /^big\s+chill/i,            name: "Big Chill" },
   { match: /^third\s+wave/i,           name: "Third Wave Coffee" },
-  { match: /^blue\s+tokai/i,           name: "Blue Tokai" },
+  { match: /^blue\s+to(?:k[ao]i.*)?$/i, name: "Blue Tokai" },
   { match: /^starbucks/i,              name: "Starbucks" },
   { match: /^huddle/i,                 name: "Huddle" },
   { match: /^playo/i,                  name: "Playo" },
@@ -176,10 +192,11 @@ const UNFINISHED_RE = /(?:^|\s)(?:the|and|of|by|in|to|my|&|-)$/i;
 const SECOND_WORD_RE = /\s(?:air|art|bank|bar|beer|cafe|care|city|club|cuts|dog|dose|fees|gate|home|hood|ice|inn|king|life|mall|mart|news|park|play|pub|rail|ride|shop|sons|stop|time|toys|tree|wine)$/i;
 
 /** Drop a short last word, which is usually a city or a cut-off word, unless
- *  what is left would no longer say who was paid. */
-function trimTail(s: string): string {
+ *  what is left would no longer say who was paid. A complete name (one that had a
+ *  company ending or punctuation after it) loses only a city or a code. */
+function trimTail(s: string, complete: boolean): string {
   const coded = s.replace(CODE_RE, "").trim() || s;
-  if (coded !== s) return coded;
+  if (coded !== s || complete) return coded;
   const short = s.replace(TRAILING_NOISE_RE, "").trim();
   const half = !/\s/.test(short) && (short.length <= 3 || SECOND_WORD_RE.test(s));
   return half || UNFINISHED_RE.test(short) ? s : short;
@@ -197,14 +214,22 @@ function capitalize(s: string): string {
   return s.length ? s[0].toUpperCase() + s.slice(1) : s;
 }
 
-const known = (s: string) => KNOWN_MERCHANTS.find(({ match }) => match.test(s))?.name;
+// Chains whose name comes first and whose city or branch follows: "NIKE PUNE".
+const CHAINS = [
+  "Nike", "Puma", "Adidas", "Crocs", "Skechers", "Zudio", "Zara", "Uniqlo", "Westside", "Lacoste", "Bata", "Theobroma",
+  "Under Armour", "Tommy Hilfiger", "Calvin Klein", "Ralph Lauren", "Michael Kors", "Vero Moda", "Chaayos", "Costa Coffee",
+  "Krispy Kreme", "Costco", "Safeway", "Flemingo",
+].map((name) => ({ name, match: new RegExp(`^${name}(?![a-z])`, "i") }));
+
+const NAMES = [...KNOWN_MERCHANTS, ...CHAINS];
+const known = (s: string) => NAMES.find(({ match }) => match.test(s))?.name;
 
 /** X*Y: use Y if it's substantive, otherwise the brand X. "RSP*bloonT" → "bloonT",
  *  "EPM*I" → "EPM", "TARGET*COM" → "TARGET". */
 function afterStar(s: string): string {
   const star = s.indexOf("*");
   if (star === -1) return s;
-  const before = s.slice(0, star).trim(), after = s.slice(star + 1).trim();
+  const before = s.slice(0, star).trim(), after = s.slice(star + 1).trim().replace(/[\s-]+$/, "");
   return after.length > 2 && !/^(?:com|https?:\/?\/?)$/i.test(after) ? after : before || s;
 }
 
@@ -223,14 +248,15 @@ export function cleanMerchant(raw: string | null | undefined): string | null {
   const name = known(s) ?? known(shop) ?? known(bare);
   if (name) return name;
 
-  s = bare.length > 2 ? bare : shop;
+  s = (bare.length > 2 ? bare : shop).replace(/\s+-\s+\w{1,4}$/, " -");
+  let complete = /(?:\s-|[,.])\s*$/.test(s);
   s = s.replace(/[\s.,:;\\/-]+$/, "") || s;
   // A company ending can hide behind a city and the other way round.
   for (let before = ""; before !== s;) {
     before = s;
     const short = s.replace(COMPANY_RE, "").trim();
-    if (short.length > 2 && !UNFINISHED_RE.test(short)) s = short;
-    s = trimTail(s).replace(/[\s.,:;\\/-]+$/, "") || s;
+    if (short !== s && short.length > 2 && !UNFINISHED_RE.test(short)) { s = short; complete = true; }
+    s = trimTail(s, complete).replace(/[\s.,:;\\/-]+$/, "") || s;
     if (known(s)) return known(s)!;
     if (!CODE_RE.test(s) && !COMPANY_RE.test(s)) break;
   }
@@ -247,7 +273,7 @@ export function cleanMerchant(raw: string | null | undefined): string | null {
 export function recleanName(saved: string | null | undefined): string | null {
   if (!saved) return null;
   const cleaned = cleanMerchant(saved);
-  return KNOWN_MERCHANTS.some(({ name }) => name === cleaned) ? cleaned : saved.replace(RUN_ON_RE, "").trim() || saved;
+  return NAMES.some(({ name }) => name === cleaned) ? cleaned : saved.replace(RUN_ON_RE, "").trim() || saved;
 }
 
 /**

@@ -55,7 +55,9 @@ export function parseInrAmount(raw: string): number {
 }
 
 // "Sales <ecom.support@brand.com>" names a department, not the shop.
-const ROLE_NAME_RE = /^(?:sales|support|orders?|info|care|customer\s+(?:care|support|service)|no-?\s?reply|do-?not-?reply|help(?:desk)?|admin|notifications?|team)$/i;
+const ROLE_NAME_RE = /^(?:sales|support|orders?|info|care|customer\s+(?:care|support|service)|no-?\s?reply|do-?not-?reply|help(?:desk)?|admin|notifications?|team|support\s+user|.*\(support\))$/i;
+// "Uber Receipts", "Your order from Oak Tray", "Oak Tray | Orders": the shop, plus what the email is.
+const EMAIL_KIND_RE = /^(?:your\s+order\s+from|order\s+support\s+-)\s+|\s*\|\s*orders$|(?<!\b(?:to|your|my|the))\s+(?:receipts?|orders?|customer\s+support)$/gi;
 
 /**
  * Brand name from a From header, for D2C orders where the merchant isn't a
@@ -67,7 +69,7 @@ const ROLE_NAME_RE = /^(?:sales|support|orders?|info|care|customer\s+(?:care|sup
  */
 export function merchantFromSender(from: string): string {
   const display = /^\s*"?([^"<]+?)"?\s*</.exec(from)?.[1]?.trim();
-  if (display && !display.includes("@") && !ROLE_NAME_RE.test(display)) return decodeEntities(display);
+  if (display && !display.includes("@") && !ROLE_NAME_RE.test(display)) return decodeEntities(display.replace(EMAIL_KIND_RE, "") || display);
 
   const addr = /<([^<>@\s]+@[^<>\s]+)>/.exec(from)?.[1] ?? from;
   const domain = (addr.split("@")[1] ?? "").replace(/>.*$/, "").trim().toLowerCase();

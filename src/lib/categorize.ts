@@ -76,13 +76,15 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
   {
     category: "Dining",
     subcategory: "Coffee",
-    keywords: ["starbucks", "third wave", "blue tokai", "chaayos", "cafe", "coffee", "barista"],
+    keywords: ["starbucks", "third wave", "blue tokai", "chaayos", "cafe", "coffee", "barista", "cbtl", "sleepy owl"],
   },
   {
     // A table booked through Swiggy is not a delivery, and a pizzeria named
     // "… Bakery" is not a dessert shop.
     category: "Dining",
-    keywords: ["swiggy dineout", "dineout", "district dining", "eazydiner", "pizza bakery", "foods and hospital", "fried heads"],
+    keywords: ["swiggy dineout", "dineout", "district dining", "eazydiner", "pizza bakery", "foods and hospital", "fried heads",
+      // Canteens, a brewpub chain and two South Indian restaurants.
+      "amk", "toit", "total environment hospitality", "murugan idli", "the rameshw"],
   },
   {
     category: "Dining",
@@ -92,7 +94,7 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
   {
     category: "Dining",
     subcategory: "Desserts",
-    keywords: ["bakery", "patisserie", "theobroma"],
+    keywords: ["bakery", "nik bakers", "patisserie", "theobroma"],
   },
   {
     category: "Dining",
@@ -136,7 +138,7 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
     keywords: [
       "marriott", "taj hotels", "ihg", "hyatt", "hilton", "oyo", "airbnb", "sheraton", "mercure", "sarovar",
       "novotel", "sofitel", "fairfield", "holiday inn", "hampton inn", "intercontinental", "shangri-la", "conrad",
-      "howard johnson", "itc grand chola", "crown plaza", "crowne plaza",
+      "howard johnson", "itc grand chola", "crown plaza", "crowne plaza", "leela",
     ],
   },
   {
@@ -147,12 +149,12 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
   {
     category: "Travel",
     subcategory: "Visa Fees",
-    keywords: ["vfs", "vfs global", "ukvi"],
+    keywords: ["vfs", "vfsglobal", "ukvi"],
   },
   {
     category: "Travel",
     keywords: ["makemytrip", "mmt", "goibibo", "yatra", "cleartrip", "airport", "travel edge",
-      "hertz", "sixt", "europcar", "rent-a-car", "rent a car"],
+      "hertz", "sixt", "europcar", "carjet", "rent-a-car", "rent a car"],
   },
   {
     category: "Transport",
@@ -192,6 +194,10 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
     keywords: ["bookmyshow", "bms", "pvr", "inox", "cinema", "cinepolis", "paytm insider"],
   },
   {
+    category: "Entertainment",
+    keywords: ["playstation"],
+  },
+  {
     category: "Transport",
     subcategory: "Fuel",
     keywords: [
@@ -223,7 +229,7 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
   {
     category: "Shopping",
     subcategory: "Marketplace",
-    keywords: ["amazon", "amzn", "flipkart", "meesho", "snapdeal", "tata cliq"],
+    keywords: ["amazon", "amzn", "flipkart", "meesho", "snapdeal", "tata cliq", "shopee"],
   },
   {
     category: "Shopping",
@@ -232,7 +238,7 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
       "myntra", "ajio", "h&m", "zara", "uniqlo", "westside", "zudio", "marks and spencer", "levi's", "nike",
       "puma", "adidas", "skechers", "crocs", "under armour", "tommy hilfiger", "calvin klein", "ralph lauren",
       "brooks brothers", "michael kors", "lacoste", "birkenstock", "bata", "metro brand", "damensch", "vero moda",
-      "manyavar", "nykaa fashion", "lifestyle", "shoppers stop", "pantaloons", "max fashion",
+      "manyavar", "nautica", "nykaa fashion", "lifestyle", "shoppers stop", "pantaloons", "max fashion",
     ],
   },
   {
@@ -243,7 +249,7 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
   {
     category: "Shopping",
     subcategory: "Home",
-    keywords: ["ikea"],
+    keywords: ["ikea", "bath and body works", "steelcase"],
   },
   {
     category: "Shopping",
@@ -258,11 +264,11 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
   {
     category: "Shopping",
     subcategory: "Electronics",
-    keywords: ["boat", "samsung", "apple", "appleindia", "croma", "reliance digital"],
+    keywords: ["boat", "samsung", "apple", "appleindia", "croma", "reliance digital", "ample technologies"],
   },
   {
     category: "Shopping",
-    keywords: ["decathlon", "duty free", "flemingo", "three sixty"],
+    keywords: ["decathlon", "duty free", "dufry", "flemingo", "three sixty", "walmart", "target", "takashimaya", "floweraura"],
   },
   {
     // FASTag above the bills rule: "Airtel FASTag recharge" is a toll, not a
@@ -271,6 +277,11 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
     category: "Transport",
     subcategory: "FASTag",
     keywords: ["fastag"],
+  },
+  {
+    category: "Home & Bills",
+    subcategory: "Mobile & Broadband",
+    keywords: ["act fibernet"],
   },
   {
     category: "Home & Bills",
