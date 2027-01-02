@@ -91,10 +91,26 @@ describe("shop mails whose amount or items used to be lost", () => {
 });
 
 describe("restaurant bills", () => {
+  it.each(["Swiggy Dineout", "District by Zomato", "PAYEAZY", "Unknown", "N/A"])("does not read %s as a Dineout restaurant", (name) => {
+    expect(read('"Swiggy Dineout" <noreply@swiggy.in>', "Swiggy Dineout Payment received for order ID: 100000000000001",
+      `Your Swiggy Dineout payment of ₹410 at ${name} was completed. Order ID: 100000000000001.`)).toBeNull();
+  });
+
+  it.each(["The District Grill", "Dineout Kitchen", "Eazy Diner & Café", "123 Café"])("keeps %s as a District restaurant", (name) => {
+    expect(read("District <receipts@district.in>", `Your bill payment at ${name}`,
+      "Payment success. You paid: ₹410. Transaction ID: MADEUP-001.")).toMatchObject({ merchant_name: name, total_amount: 410 });
+  });
+
   it("reads a Swiggy Dineout bill", () => {
     const o = read('"Swiggy Dineout" <noreply@swiggy.in>', "Swiggy Dineout Payment received for order ID: 100000000000001",
       "Hey Asha Rao, Stomach full, payment successful! Your Swiggy Dineout payment of Rs. 1800 at Juniper Kitchen was completed. You saved Rs. 200 on your bill today. Here's your payment summary: Order ID: 100000000000001 Date and Time: 2026-09-25 17:34:37 Paid to: Juniper Kitchen Bill Details Amount Total Bill ₹2000");
     expect(o).toMatchObject({ source: "swiggy", merchant_name: "Juniper Kitchen", total_amount: 1800, order_ref: "100000000000001" });
+  });
+
+  it("reads a food receipt even when its subject mentions a venue called Dineout Kitchen", () => {
+    expect(read("noreply@swiggy.in", "Your Swiggy order from Dineout Kitchen was delivered",
+      "Order ID: 100000000000001 BILL DETAILS Coconut pudding x1 ₹410 Paid Via UPI ₹410"))
+      .toMatchObject({ source: "swiggy", total_amount: 410, items: [{ name: "Coconut pudding" }] });
   });
 
   it("separates the card from Zomato Money", () => {

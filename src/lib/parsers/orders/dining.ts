@@ -1,4 +1,4 @@
-import { diningBillingPlatform, isGatewayOnly } from "../../order-merchant";
+import { diningBillingPlatform, isGatewayOnly, receiptDisplayName } from "../../order-merchant";
 import { decodeEntities, parseInrAmount, type OrderSource, type ParsedOrder } from "./types";
 
 const MONEY = String.raw`(?:₹|Rs\.?|INR)\s*((?:\d{1,3}(?:,\d{2,3})*,\d{3}|\d+)(?:\.\d{1,2})?)(?![\d,]|\.\d)`;
@@ -8,20 +8,48 @@ const YOU_PAID = new RegExp(String.raw`\bYou\s+Paid\s*:?\s*${MONEY}`, "i");
 const CARD_PAID = new RegExp(String.raw`\bvia\s+(?:(?:credit|debit)\s+)?card\s*:?\s*${MONEY}`, "i");
 const TXN_REF = /\bTransaction\s+(?:ID|Ref(?:erence)?)\s*:?\s*([\w-]{4,})\b/i;
 const FAILURE = /\b(?:payment|transaction)\s+(?:failed|declined|unsuccessful|cancelled|pending|refunded)\b/i;
+const DINEOUT_SUBJECT = /^\s*(?:your\s+)?(?:swiggy\s+)?dineout\s+payment\b/i;
+const DINEOUT_LABEL = /^(?:swiggy\s+)?dine\s*out(?:\s+payments?)?$/i;
+const BILL_SUMMARY_PREFIX = "Restaurant bill at ";
 
-function restaurantName(value: string): string | undefined {
-  const name = decodeEntities(value);
-  if (!/[\p{L}]/u.test(name) || name.length > 140 || diningBillingPlatform(name) || isGatewayOnly(name)) return;
+export function diningPlatformPayee(value: string): string | undefined {
+  return DINEOUT_LABEL.test(value.trim()) ? "dineout" : diningBillingPlatform(value);
+}
+
+export function restaurantName(value: string): string | undefined {
+  const name = receiptDisplayName(decodeEntities(value));
+  if (!name || !/\p{L}/u.test(name) || name.length > 140 || diningPlatformPayee(name) ||
+      /^(?:swiggy|zomato)$/i.test(name) || isGatewayOnly(name)) return;
   return name;
 }
 
+export function isDineoutPaymentSubject(subject: string): boolean {
+  return DINEOUT_SUBJECT.test(subject);
+}
+
+export function restaurantBillSource(source: string, subject: string): string | undefined {
+  if (source === "eazydiner" || source === "district") return source;
+  if (source === "swiggy" && isDineoutPaymentSubject(subject)) return "dineout";
+  if (source === "zomato" && DISTRICT_SUBJECT.test(decodeEntities(subject))) return source;
+}
+
+/** The subject names the restaurant on these three platform receipt templates. */
+export function restaurantFromSubject(source: string, subject: string): string | undefined {
+  const text = decodeEntities(subject);
+  if (source === "eazydiner") return restaurantName(EAZY_SUBJECT.exec(text)?.[2] ?? "");
+  if (source === "district" || source === "zomato") return restaurantName(DISTRICT_SUBJECT.exec(text)?.[1] ?? "");
+}
+
+export function isDiningBillSummary(name: string): boolean {
+  return name.startsWith(BILL_SUMMARY_PREFIX);
+}
+
 export function parseEazyDinerOrder(subject: string, text: string): ParsedOrder | null {
-  const receipt = EAZY_SUBJECT.exec(decodeEntities(subject));
-  if (!receipt || FAILURE.test(text)) return null;
-  const merchant = restaurantName(receipt[2]);
+  const merchant = restaurantFromSubject("eazydiner", subject);
+  if (!merchant || FAILURE.test(text)) return null;
   // The subject amount is higher than the card payment on discounted bills.
   const paid = YOU_PAID.exec(text)?.[1];
-  if (!merchant || !paid) return null;
+  if (!paid) return null;
   const amount = parseInrAmount(paid);
   if (!Number.isFinite(amount) || amount <= 0) return null;
   return { source: "eazydiner", kind: "order", merchant_name: merchant, total_amount: amount,
@@ -29,11 +57,10 @@ export function parseEazyDinerOrder(subject: string, text: string): ParsedOrder 
 }
 
 export function parseDistrictOrder(subject: string, text: string): ParsedOrder | null {
-  const receipt = DISTRICT_SUBJECT.exec(decodeEntities(subject));
-  if (!receipt || FAILURE.test(text) || !/\bpayment\s+success(?:ful)?\b/i.test(text)) return null;
-  const merchant = restaurantName(receipt[1]);
+  const merchant = restaurantFromSubject("district", subject);
+  if (!merchant || FAILURE.test(text) || !/\bpayment\s+success(?:ful)?\b/i.test(text)) return null;
   const paid = YOU_PAID.exec(text)?.[1];
-  if (!merchant || !paid) return null;
+  if (!paid) return null;
   const amount = parseInrAmount(paid);
   const paidByCard = CARD_PAID.exec(text)?.[1];
   const cardAmount = paidByCard != null ? parseInrAmount(paidByCard) : /\bvia\s+(?:UPI|net\s*banking)\b/i.test(text) ? 0 : undefined;
@@ -48,11 +75,10 @@ const paise = (n: number) => Math.round(n * 100);
 
 /** One line for the drop-down: the bill before any discount, when it differs. */
 function bill(source: OrderSource, merchant: string, paid: number, full: number | undefined, order_ref: string | undefined, split: Partial<ParsedOrder> = {}): ParsedOrder {
-  const merchant_name = decodeEntities(merchant);
   return {
-    source, kind: "order", order_ref, merchant_name, total_amount: paid,
+    source, kind: "order", order_ref, merchant_name: merchant, total_amount: paid,
     ...split,
-    items: [{ name: `Restaurant bill at ${merchant_name}`, ...(full != null && full >= paid ? { price: full } : { price: paid }) }],
+    items: [{ name: `${BILL_SUMMARY_PREFIX}${merchant}`, ...(full != null && full >= paid ? { price: full } : { price: paid }) }],
   };
 }
 
@@ -72,11 +98,12 @@ function paidVia(text: string, total: number): Partial<ParsedOrder> {
 }
 
 export function parseSwiggyDineout(subject: string, text: string): ParsedOrder | null {
-  if (!/dineout\s+payment/i.test(subject) || /refund|fail|cancel/i.test(subject)) return null;
+  if (!isDineoutPaymentSubject(subject) || /refund|fail|cancel/i.test(subject)) return null;
   const done = new RegExp(String.raw`payment\s+of\s+` + MONEY + String.raw`\s+at\s+(.{2,100}?)\s+(?:is|was)\s+(?:successful|completed)`, "is").exec(text);
   if (!done) return null;
   const paid = parseInrAmount(done[1]);
-  return paid > 0 ? bill("swiggy", done[2], paid, undefined, /Order\s+ID\s*:\s*(\d{6,})/i.exec(text)?.[1]) : null;
+  const merchant = restaurantName(done[2]);
+  return merchant && paid > 0 ? bill("swiggy", merchant, paid, undefined, /Order\s+ID\s*:\s*(\d{6,})/i.exec(text)?.[1]) : null;
 }
 
 const amount = (label: string, text: string): number | undefined => {
@@ -85,7 +112,7 @@ const amount = (label: string, text: string): number | undefined => {
 };
 
 export function parseZomatoBill(subject: string, text: string): ParsedOrder | null {
-  const where = DISTRICT_SUBJECT.exec(decodeEntities(subject))?.[1];
+  const where = restaurantFromSubject("zomato", subject);
   const paid = amount(String.raw`Total\s+Amount\s+Paid`, text) ?? amount(String.raw`You\s+paid\s*:?`, text);
   if (!where || !paid || FAILURE.test(text)) return null;
   return bill("zomato", where, paid, amount(String.raw`Bill\s+amount`, text), TXN_REF.exec(text)?.[1], paidVia(text, paid));
