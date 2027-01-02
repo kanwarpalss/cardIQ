@@ -256,7 +256,7 @@ describe("a hold that was given back", () => {
 });
 
 describe("bank fees become one row a month", () => {
-  const fee = (over: Partial<StatementLine>) => ({ ...line({ key: "", kind: "fee", description: "FOREIGN CURRENCY TRANSACTION FEE", amount: 10.1 }), ...over, cardLast4: "7301" });
+  const fee = (over: Partial<StatementLine>) => ({ ...line({ key: "", kind: "fee", description: "FOREIGN CURRENCY TRANSACTION FEE", amount: 10.1 }), ...over, cardLast4: "7301", printedCard: "7301" });
 
   it("adds up each calendar month to the paisa, dated on its last fee", () => {
     const rows = bankFeeRows("m1", [fee({}), fee({ date: "2026-10-31", amount: 20.2, description: "GST" }), fee({ date: "2026-11-02", amount: 5 })]);
@@ -279,6 +279,14 @@ describe("bank fees become one row a month", () => {
     expect(bankFeeRows("m2", [fee({})])[0].key).not.toBe(key);
     expect(isBankFeeRow(key)).toBe(true);
     expect(isBankFeeRow(statementLineKey("m1", fee({}), 1))).toBe(false);
+  });
+});
+
+describe("a foreign charge the bank posted late", () => {
+  it("is matched on its own currency, which proves the rupees billed even when the names differ", () => {
+    const late = line({ key: "a", date: "2026-10-10", description: "XQZ*ONLINE", amount: 1712.4, foreign: { currency: "USD", amount: 20 } });
+    const alert: DbTxn = { id: "t", card_last4: late.cardLast4, amount_inr: 1690, txn_type: "debit", day: "2026-10-04", original_currency: "USD", original_amount: 20 };
+    expect(secondPass([late], [alert], () => "Chat Service").latePosted.map((m) => m.how)).toEqual(["foreign"]);
   });
 });
 

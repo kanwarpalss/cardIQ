@@ -20,8 +20,8 @@
  * --family axis reads only that bank's statements; --since 2026-11-01 only those emailed from that day.
  *
  * READ-ONLY by default; writes <dir>/reconcile-report.json.
- * Use --spend-evidence-only [--apply] to attach billed amounts and days to
- * already-reconciled alerts, without adding or removing transaction rows.
+ * --apply also notes what the bank billed beside each alert. --spend-evidence-only
+ * [--apply] does just that, without adding or removing rows.
  * Add --settled to include tips and holds billed at another figure. It lists
  * them; read the list before --apply, since those pairs rest on the merchant's name.
  * Run:  npx tsx scripts/statements-reconcile.ts --dir ~/.cardiq-statements [--remove-unbilled] [--apply]
@@ -32,8 +32,10 @@ import { config } from "dotenv";
 config({ path: ".env.local" });
 
 import { createClient } from "@supabase/supabase-js";
-import { CHECKED_SINCE, saveStatementChecks } from "../src/lib/statements/checks";
-import { addMissing, billedUpdates, compareStatements, defaultCard, istDay, noteBilled, type ReadStatement } from "../src/lib/statements/ledger";
+import { fmtRupees } from "../src/lib/format";
+import { istDay } from "../src/lib/rewards/dates";
+import { CHECKED_SINCE } from "../src/lib/statements/checks";
+import { billedUpdates, compareStatements, defaultCard, isSpend, noteBilled, settle, type ReadStatement } from "../src/lib/statements/ledger";
 import { emiNamesPurchase, followCovered, merchantsAgree, planRemovals, type DbTxn, type RemovalCandidate } from "../src/lib/statements/reconcile";
 
 type Parsed = ReadStatement & { uid: number; file: string };
@@ -52,8 +54,6 @@ const sinceIdx = process.argv.indexOf("--since");
 const SINCE = sinceIdx < 0 ? "" : process.argv[sinceIdx + 1];
 if (sinceIdx >= 0 && !/^\d{4}-\d{2}-\d{2}$/.test(SINCE ?? "")) throw new Error("--since needs a day such as 2026-11-01");
 
-const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
 async function main() {
   const everything = JSON.parse(readFileSync(join(dir, "parsed.json"), "utf8")) as Parsed[];
   const statements = everything.filter((s) => (!FAMILY || s.family === FAMILY) && istDay(s.date) >= SINCE);
@@ -67,12 +67,13 @@ async function main() {
   const uid = settings.user_id as string;
 
   const found = await compareStatements(sb, uid, statements, printedTogether, new Date());
-  const { used, unreconciled, duplicates, rowById, txns, accounts, accountOf, lines, noCard, unknownCards, otherKinds, fees, matches, second, missing, likelyDuplicates, neverCharged, checks } = found;
-  console.log(`Reissued-card accounts: ${[...accounts.values()].filter((a) => a.size > 1).map((a) => [...a].join("/")).join(", ")}`);
+  const { used, duplicates, rowById, txns, replaced, accountOf, lines, unplaced, fees, matches, second, missing, likelyDuplicates, neverCharged, checks } = found;
+  const unreconciled = statements.filter((s) => !s.tie.ok);
+  console.log(`Reissued-card accounts: ${replaced.map((a) => a.join("/")).join(", ")}`);
 
   if (SPEND_EVIDENCE_ONLY) {
     const settled = process.argv.includes("--settled");
-    if (settled) for (const { txn, line } of second.repriced) console.log(`  settled: ${txn.day} ${rowById.get(txn.id)?.merchant} ${inr(txn.amount_inr)} -> ${line.date} ${line.description.slice(0, 40)} ${inr(line.amount)}`);
+    if (settled) for (const { txn, line } of second.repriced) console.log(`  settled: ${txn.day} ${rowById.get(txn.id)?.merchant} ${fmtRupees(txn.amount_inr)} -> ${line.date} ${line.description.slice(0, 40)} ${fmtRupees(line.amount)}`);
     const updates = billedUpdates(found, settled);
     console.log(`${used.length} balanced statements; ${updates.length} alert entries to annotate; ${missing.length} statement lines without a ledger entry.`);
     if (!APPLY) return;
@@ -107,20 +108,24 @@ async function main() {
   }
   console.log("\nBy card (statement lines → already in cardIQ / missing):");
   for (const [card, c] of [...byCard].sort((a, b) => a[1].from.localeCompare(b[1].from))) {
-    console.log(`  ${card}  ${c.from} → ${c.to}  ${String(c.lines).padStart(5)} lines  ${String(c.matched).padStart(5)} present  ${String(c.missing).padStart(5)} missing  (+${inr(c.missingDebit)} spend, ${inr(c.missingCredit)} refunds)`);
+    console.log(`  ${card}  ${c.from} → ${c.to}  ${String(c.lines).padStart(5)} lines  ${String(c.matched).padStart(5)} present  ${String(c.missing).padStart(5)} missing  (+${fmtRupees(c.missingDebit)} spend, ${fmtRupees(c.missingCredit)} refunds)`);
   }
   console.log("\nBank fees, one row a month:");
-  for (const f of fees) console.log(`  ${f.cardLast4}  ${f.day}  ${inr(f.amount)}${f.direction === "credit" ? " back" : ""}  (${f.items.length} lines)`);
+  for (const f of fees) console.log(`  ${f.cardLast4}  ${f.day}  ${fmtRupees(f.amount)}${f.direction === "credit" ? " back" : ""}  (${f.items.length} lines)`);
   if (!fees.length) console.log("  none");
+  const unknownCards = new Map<string, number>(), otherKinds = new Map<string, { n: number; total: number }>();
+  for (const u of unplaced) if (u.card) unknownCards.set(u.card, (unknownCards.get(u.card) ?? 0) + 1);
+  for (const l of used.flatMap((s) => s.lines)) if (!isSpend(l)) otherKinds.set(l.kind, { n: (otherKinds.get(l.kind)?.n ?? 0) + 1, total: (otherKinds.get(l.kind)?.total ?? 0) + l.amount });
+  const noCard = unplaced.filter((u) => !u.card).map(({ statement, line: l }) => `${statement.subject}: ${l.date} ${l.description} ${l.amount}`);
   for (const [printed, n] of unknownCards) console.log(`\n⚠ Statement card ${printed} isn't a card cardIQ knows: its ${n} lines were NOT compared or added.`);
   console.log("\nOther lines, by kind (fees are only added as the monthly rows above):");
-  for (const [kind, k] of otherKinds) console.log(`  ${kind.padEnd(13)} ${String(k.n).padStart(5)} lines  ${inr(k.total)}`);
+  for (const [kind, k] of otherKinds) console.log(`  ${kind.padEnd(13)} ${String(k.n).padStart(5)} lines  ${fmtRupees(k.total)}`);
   if (noCard.length) console.log(`  no card number on statement: ${noCard.length} lines`);
   const noted = checks.flatMap((c) => c.concerns);
   console.log(`\nWorth a look on ${checks.length} statements since ${CHECKED_SINCE}:`);
   for (const c of noted) console.log(`  ${c.text}`);
   if (!noted.length) console.log("  nothing");
-  const sum = (ts: DbTxn[]) => inr(ts.reduce((s, t) => s + t.amount_inr, 0));
+  const sum = (ts: DbTxn[]) => fmtRupees(ts.reduce((s, t) => s + t.amount_inr, 0));
   console.log(`\ncardIQ rows inside a statement's dates but not on it (listed for review, not changed):`);
   console.log(`  likely stored twice: ${likelyDuplicates.length} (${sum(likelyDuplicates)})`);
   console.log(`  bank never charged (declined, cancelled, or another card): ${neverCharged.length} (${sum(neverCharged)})`);
@@ -201,7 +206,7 @@ async function main() {
     const describe = (id: string) => {
       const t = txnById.get(id)!;
       const r = rowById.get(id)!;
-      return `${t.card_last4} ${t.day} ${t.txn_type === "credit" ? "credit" : "debit "} ${inr(t.amount_inr).padStart(13)}${t.original_currency && t.original_currency !== "INR" ? ` (${t.original_currency} ${t.original_amount})` : ""}  ${String(r.merchant ?? "").slice(0, 28)}  [${String(r.gmail_message_id).slice(0, 16)}]`;
+      return `${t.card_last4} ${t.day} ${t.txn_type === "credit" ? "credit" : "debit "} ${fmtRupees(t.amount_inr).padStart(13)}${t.original_currency && t.original_currency !== "INR" ? ` (${t.original_currency} ${t.original_amount})` : ""}  ${String(r.merchant ?? "").slice(0, 28)}  [${String(r.gmail_message_id).slice(0, 16)}]`;
     };
     console.log(`\nRemovals (statements prove these were never charged):`);
     for (const reason of ["second_copy", "hold_released", "not_charged"] as const) {
@@ -219,10 +224,8 @@ async function main() {
   }
 
   // ── Apply ──────────────────────────────────────────────────────────────
-  console.log(`\nAdded ${await addMissing(sb, uid, found)} new rows.`);
-  // Last, so a statement is only ever marked checked once its rows are in.
-  await saveStatementChecks(sb, uid, checks);
-  console.log(`Recorded ${checks.length} statements as checked.`);
+  const done = await settle(sb, sb, uid, found);
+  console.log(`\nAdded ${done.added} new rows, noted ${done.billed} billed amounts and recorded ${checks.length} statements as checked.`);
 
   if (!removalPlan || removalPlan.remove.length === 0) return;
   // The exclusion list must exist first, or reprocess would re-create every removed row.

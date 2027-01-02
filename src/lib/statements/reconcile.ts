@@ -17,6 +17,8 @@ export type DbTxn = {
   fromBank?: boolean;
 };
 
+/** A line with its card settled: the number printed on the statement, and the one in use that day. */
+export type PlacedLine = StatementLine & { printedCard: string; cardLast4: string };
 export type StmtLineRef = StatementLine & { cardLast4: string; key: string };
 
 export type Match = { line: StmtLineRef; txn: DbTxn; how: "exact" | "foreign" | "foreign_inr_approx" };
@@ -46,12 +48,6 @@ export function amountAgreement(line: StatementLine, txn: DbTxn): Match["how"] |
 const HOW_RANK: Record<Match["how"], number> = { exact: 0, foreign: 0, foreign_inr_approx: 1 };
 
 /**
- * One-to-one pairing: every candidate pair (same card, same direction, money agrees,
- * dates within the window) is ranked by money agreement, then date distance, and
- * taken greedily, so two identical ₹204 coffees on one day pair with two alerts,
- * never one alert twice.
- */
-/**
  * A reissued card gets a new number but stays the same account, and its alerts
  * keep the number in use that day. `accountOf` maps every number to one account
  * key so a statement line can pair with an alert under the old or new number.
@@ -60,6 +56,11 @@ export type AccountOf = (last4: string) => string;
 
 const sameNumber: AccountOf = (last4) => last4;
 
+/** One-to-one pairing: every candidate pair (same card, same direction, money agrees,
+ * dates within the window) is ranked by money agreement, then date distance, and
+ * taken greedily, so two identical ₹204 coffees on one day pair with two alerts,
+ * never one alert twice.
+ */
 export function matchLines(
   lines: StmtLineRef[],
   txns: DbTxn[],
@@ -239,11 +240,14 @@ export function secondPass(
       .sort((a, b) => a.days - b.days);
 
   for (const line of lines) {
-    const hit = candidates(line, LATE_WINDOW_DAYS).find((c) => amountAgreement(line, c.t) === "exact" || amountAgreement(line, c.t) === "foreign");
-    if (!hit) continue;
-    usedLines.add(line.key);
-    usedTxns.add(hit.t.id);
-    latePosted.push({ line, txn: hit.t, how: "exact" });
+    for (const { t } of candidates(line, LATE_WINDOW_DAYS)) {
+      const how = amountAgreement(line, t);
+      if (!how || how === "foreign_inr_approx") continue;
+      usedLines.add(line.key);
+      usedTxns.add(t.id);
+      latePosted.push({ line, txn: t, how });
+      break;
+    }
   }
   // Before repricing, which would pair the alert with one part and leave the rest to be added again.
   for (const txn of txns) {
@@ -299,28 +303,32 @@ const FEE_MARK = ":fees:";
 /** Rows holding a month's bank fees, not a purchase, so they never pair with a statement line. */
 export const isBankFeeRow = (gmailMessageId: string) => gmailMessageId.startsWith("stmt:") && gmailMessageId.includes(FEE_MARK);
 
-export type BankFeeRow = { key: string; cardLast4: string; day: string; amount: number; direction: "debit" | "credit"; items: StatementLine[] };
+type BankFeeRow = { key: string; cardLast4: string; day: string; amount: number; direction: "debit" | "credit"; items: StatementLine[] };
+
+export const isFee = (l: StatementLine) => l.kind === "fee" || l.kind === "fee_reversal";
 
 /**
  * One row per card and calendar month for the bank's own charges: foreign-currency
  * and rent fees, markup and their GST, less any the bank reversed. A trip abroad
  * prints over a hundred of these, which would bury the real purchases. Dated on the
- * month's last fee, so it stays inside the statement that billed it.
+ * month's last fee, so it stays inside the statement that billed it. The key uses
+ * the printed number: the one in use changes as a replacement card's alerts arrive.
  */
-export function bankFeeRows(statementGmailId: string, lines: (StatementLine & { cardLast4: string })[]): BankFeeRow[] {
-  const groups = new Map<string, (StatementLine & { cardLast4: string })[]>();
+export function bankFeeRows(statementGmailId: string, lines: PlacedLine[]): BankFeeRow[] {
+  const groups = new Map<string, PlacedLine[]>();
   for (const l of lines) {
-    if (l.kind !== "fee" && l.kind !== "fee_reversal") continue;
-    const k = `${l.cardLast4}:${l.date.slice(0, 7)}`;
+    if (!isFee(l)) continue;
+    const k = `${l.printedCard}:${l.date.slice(0, 7)}`;
     groups.set(k, [...(groups.get(k) ?? []), l]);
   }
   return [...groups].flatMap(([k, items]) => {
+    const last = items.reduce((a, l) => (l.date >= a.date ? l : a));
     const paise = items.reduce((s, l) => s + Math.round(l.amount * 100) * (l.direction === "credit" ? -1 : 1), 0);
     if (paise === 0) return [];
     return [{
       key: `stmt:${statementGmailId}${FEE_MARK}${k}`,
-      cardLast4: items[0].cardLast4,
-      day: items.map((l) => l.date).sort().pop()!,
+      cardLast4: last.cardLast4,
+      day: last.date,
       amount: Math.abs(paise) / 100,
       direction: paise > 0 ? ("debit" as const) : ("credit" as const),
       items,

@@ -6,9 +6,9 @@
  * The mailbox is opened read-only; nothing is marked as read. Files already on
  * disk are skipped, so re-running is harmless. Writes manifest.json beside them.
  *
- * --family axis narrows it to one bank; --ids a1b2,c3d4 to those emails only.
+ * --family axis narrows it to one bank.
  *
- * Run:  npx tsx scripts/statements-download.ts --dir ~/.cardiq-statements [--family axis] [--ids <gmail ids>]
+ * Run:  npx tsx scripts/statements-download.ts --dir ~/.cardiq-statements [--family axis]
  */
 import { createHash } from "crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
@@ -31,12 +31,11 @@ async function main() {
   const dir = process.argv[dirIdx + 1];
   const option = (name: string) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null);
   const only = option("--family");
-  const ids = option("--ids")?.split(",") ?? null;
   const inventory: Row[] = JSON.parse(readFileSync(join(dir, "inventory.json"), "utf8"));
   const wanted = inventory.flatMap((r) => {
     // Hand-forwarded copies: only the known mailboxes, and only card subjects.
     const family = familyOf(r, privateDetails().forwarders);
-    if (!family || (only && family !== only) || (ids && !ids.includes(r.gmail_id ?? ""))) return [];
+    if (!family || (only && family !== only)) return [];
     return [{ ...r, family }];
   });
   const counts: Record<string, number> = {};

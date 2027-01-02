@@ -2,7 +2,7 @@
 // collects from ~/.check-reports (same as the missing-charge watch), so a job
 // that fails or goes quiet shows red instead of leaving old prices looking new.
 
-import type { CheckReport } from "@/lib/gmail/charge-watch";
+import { didNotRun, type CheckReport } from "@/lib/check-report";
 
 export type Checked = { name: string; ok: boolean; summary: string };
 
@@ -23,5 +23,4 @@ export function pricesReport(checked: Checked[], left: number, lastGood: string 
   return { check: "cardiq-prices", ran_at, ok, summary, items: [], last_good: ok ? ran_at : lastGood };
 }
 
-export const pricesDidNotRun = (message: string, lastGood: string | null, now: Date): CheckReport =>
-  ({ check: "cardiq-prices", ran_at: now.toISOString(), ok: false, summary: `Did not run: ${message}`, items: [], last_good: lastGood });
+export const pricesDidNotRun = (message: string, lastGood: string | null, now: Date): CheckReport => didNotRun("cardiq-prices", message, lastGood, now);

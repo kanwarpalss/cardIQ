@@ -2,10 +2,38 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { emptyRewardsState, type RewardsState, type RewardsReport } from "./types";
 
 export const REWARDS_BUCKET = "cardiq-rewards";
-const pathFor = (uid: string) => {
+const pathFor = (uid: string, file = "state.json") => {
   if (!/^[a-f0-9-]{36}$/i.test(uid)) throw new Error("Invalid rewards owner");
-  return `${uid}/state.json`;
+  return `${uid}/${file}`;
 };
+
+// ── Small private JSON files beside the rewards state, one per owner and name ──
+type Owned = { version: 1; user_id: string };
+
+/** The saved file, or null if there has never been one. Anything else that goes wrong throws, so it can't read as empty. */
+export async function loadPrivate<T>(sb: SupabaseClient, uid: string, file: string): Promise<(T & Owned) | null> {
+  const { data, error } = await sb.storage.from(REWARDS_BUCKET).download(pathFor(uid, file));
+  if (error) {
+    const listed = await sb.storage.from(REWARDS_BUCKET).list(uid, { search: file });
+    if (listed.error || listed.data.some((f) => f.name === file)) throw new Error(`${file}: ${listed.error?.message ?? (error.message || "couldn't be read")}`);
+    return null;
+  }
+  const saved = JSON.parse(await data.text()) as (T & Owned) | null;
+  if (saved?.version !== 1 || saved.user_id !== uid) throw new Error(`${file} is damaged or belongs to another account`);
+  return saved;
+}
+
+export async function savePrivate(sb: SupabaseClient, uid: string, file: string, body: object): Promise<void> {
+  const { error } = await sb.storage.from(REWARDS_BUCKET).upload(pathFor(uid, file), JSON.stringify({ ...body, version: 1, user_id: uid }), {
+    contentType: "application/json", upsert: true, cacheControl: "0",
+  });
+  if (error) throw new Error(`${file}: ${error.message}`);
+}
+
+export async function forgetPrivate(sb: SupabaseClient, uid: string, file: string): Promise<void> {
+  const { error } = await sb.storage.from(REWARDS_BUCKET).remove([pathFor(uid, file)]);
+  if (error) throw new Error(`${file}: ${error.message}`);
+}
 
 export function decodeRewardsState(raw: string, uid: string): RewardsState {
   const s = JSON.parse(raw) as RewardsState;

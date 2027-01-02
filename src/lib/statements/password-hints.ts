@@ -10,6 +10,7 @@
 //   AU     the statement email, November 2026: name in capitals + birth day and month
 // passwords.ts builds passwords to the same rules; password-hints.test.ts keeps the two in step.
 
+import { bankOf } from "./families";
 import { passwordCandidates } from "./passwords";
 
 export type PasswordHint = { rule: string; /** Made up, never anyone's real password. */ example: string };
@@ -18,7 +19,7 @@ const SAMPLE = { name4: "Ravi", dob: "05071980", last6: "123456" };
 
 /** Every password form the bank accepts for this card, easiest first. */
 export function passwordHints(card: { product_key: string; last4: string; owner: string | null }): PasswordHint[] {
-  const bank = card.product_key.split("_")[0];
+  const bank = bankOf(card.product_key);
   const whose = card.owner ? `${card.owner}’s` : "your";
   const name = `First 4 letters of ${whose} name as printed on the card`;
   const birthday = `${card.owner ? "their" : "your"} birth day and month`;

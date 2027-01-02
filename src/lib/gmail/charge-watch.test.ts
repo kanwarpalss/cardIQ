@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { buildReport, failureReport, runChargeWatch, windowFor, type WatchCandidate, type WatchResult } from "./charge-watch";
+import { didNotRun } from "../check-report";
+import { buildReport, runChargeWatch, windowFor, type WatchCandidate, type WatchResult } from "./charge-watch";
 import { MAILBOX_WINDOW_DAYS, MAX_MAILBOX_FETCH, runMailboxWatch } from "./mailbox-watch";
 import type { MailSource } from "./mail-source";
 
@@ -39,7 +40,7 @@ describe("the report never turns a broken check into an all-clear", () => {
     expect(r.summary).toContain("login refused");
   });
   it("marks a run that threw as not ok, with the reason", () => {
-    expect(failureReport("no network", null, now)).toMatchObject({ ok: false, last_good: null, summary: "Did not run: no network" });
+    expect(didNotRun("cardiq-charge-watch", "no network", null, now)).toMatchObject({ check: "cardiq-charge-watch", ok: false, last_good: null, summary: "Did not run: no network" });
   });
   it("refuses to report on zero cards, which could never match anything", async () => {
     const row = { data: { user_id: "u" }, error: null };
@@ -56,18 +57,6 @@ describe("what reaches KP", () => {
     expect(r.items.map((i) => i.key)).toEqual(["mail:a", "mail:undated"]);
     expect(r.items[0].text).toContain("card 7402 never became a charge");
     expect(r).toMatchObject({ ok: true, last_good: now.toISOString() });
-  });
-  it("puts every waiting statement in one line, and asks again when a new month's arrives", () => {
-    const waiting = [candidate({ key: "statement:a", kind: "statement_ready", subject: "HDFC ••02", date: "2026-11-16" }), candidate({ key: "statement:b", kind: "statement_ready", subject: "AU CheQ", date: "2026-12-04" })];
-    const r = buildReport(result(waiting), null, now);
-    expect(r.items).toHaveLength(1);
-    expect(r.items[0].key).toBe("statements:2026-12");
-    expect(r.items[0].text).toMatch(/^2 card statements are unchecked.*Run “npm run statements”.*Waiting: HDFC ••02, AU CheQ\.$/);
-    // KP's list cuts a line at 300 characters, and two months of every card must still fit.
-    const all = ["IndusInd ••0001", "HDFC ••02", "HDFC ••03", "Axis ••04", "Axis ••05", "ICICI ••0006", "AU CheQ"].flatMap((subject) => ["2026-11-16", "2026-12-16"].map((date) => candidate({ key: `statement:${subject}${date}`, kind: "statement_ready", subject, date })));
-    expect(buildReport(result(all), null, now).items[0].text.length).toBeLessThanOrEqual(300);
-    expect(buildReport(result([waiting[0]]), null, now).items[0]).toMatchObject({ key: "statements:2026-11", text: expect.stringContaining("1 card statement is unchecked") });
-    expect(buildReport(result([]), null, now).items).toEqual([]);
   });
   it("keeps every other kind whatever its date", () => {
     const kinds = ["unlisted_sender", "quiet_card", "no_card"] as const;

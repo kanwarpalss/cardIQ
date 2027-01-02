@@ -1,7 +1,6 @@
 const DAY = 86400000;
-export const istDay = (now: Date) => new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
-}).format(now);
+/** The Indian calendar day, YYYY-MM-DD. India never changes its clocks, so adding 5½ hours is exact. */
+export const istDay = (at: Date | string | number) => new Date(new Date(at).getTime() + 330 * 60000).toISOString().slice(0, 10);
 
 export function validDay(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;

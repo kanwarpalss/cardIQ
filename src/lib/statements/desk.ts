@@ -1,11 +1,13 @@
 // What the Statements screen shows, worked out from the saved records: which banks are
 // waiting for a password, what each checked statement changed, and what is worth a look.
 
-import type { Finding } from "../controls/rules";
+import { ranked, type Finding } from "../controls/rules";
 import { cardShort, listOf } from "../points/labels";
+import { istDay } from "../rewards/dates";
 import type { StatementCheck, StatementChecks, WaitingStatement } from "./checks";
-import { bankName } from "./families";
+import { bankName, bankOf } from "./families";
 import { passwordHints, type PasswordHint } from "./password-hints";
+import { isBankFeeRow } from "./reconcile";
 
 /** Card numbers that replaced one another, oldest first. */
 type Chains = readonly (readonly string[])[];
@@ -30,7 +32,7 @@ const monthShort = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateStr
 
 /** A printed ending ("02", "7402") as the name KP knows the card by. Replaced numbers count as the card that replaced them. */
 export function printedCardName(digits: string, family: string, cards: DeskCard[], chains: Chains): string {
-  const mine = cards.filter((c) => c.product_key.split("_")[0] === family);
+  const mine = cards.filter((c) => bankOf(c.product_key) === family);
   const hits = mine.filter((c) => c.last4.endsWith(digits));
   const found = hits.length ? hits : mine.filter((c) => chains.some((chain) => chain.includes(c.last4) && chain.some((n) => n.endsWith(digits))));
   // Two cards ending the same way: say the digits, not a guess.
@@ -60,10 +62,10 @@ type Row = { id: string; gmail_message_id: string; txn_at: string; merchant: str
 export function checkedStatements(checks: StatementChecks, rows: Row[], cards: DeskCard[], chains: Chains): CheckedStatement[] {
   const added = new Map<string, Change[]>();
   for (const r of rows) {
-    const [, statement, mark] = r.gmail_message_id.split(":");
-    const fee = mark === "fees", back = r.txn_type === "credit";
+    const statement = r.gmail_message_id.split(":")[1];
+    const fee = isBankFeeRow(r.gmail_message_id), back = r.txn_type === "credit";
     added.set(statement, [...(added.get(statement) ?? []), {
-      id: r.id, on: new Date(Date.parse(r.txn_at) + 5.5 * 3600e3).toISOString().slice(0, 10), merchant: r.merchant ?? "An unnamed shop", amount: Number(r.amount_inr),
+      id: r.id, on: istDay(r.txn_at), merchant: r.merchant ?? "An unnamed shop", amount: Number(r.amount_inr),
       kind: fee ? (back ? "fee_back" : "fee") : back ? "refund" : "charge",
     }]);
   }
@@ -85,8 +87,5 @@ const TOPICS: [RegExp, string][] = [
 ];
 
 /** Most urgent first, each thing once. */
-export function worthALook(findings: Finding[]): LookItem[] {
-  const seen = new Set<string>();
-  return findings.filter((f) => !seen.has(f.key) && seen.add(f.key)).sort((a, b) => a.rank - b.rank || b.amount - a.amount)
-    .map((f) => ({ key: f.key, rank: f.rank, topic: TOPICS.find(([re]) => re.test(f.rule))?.[1] ?? "Charge", text: f.text }));
-}
+export const worthALook = (findings: Finding[]): LookItem[] =>
+  ranked(findings).map((f) => ({ key: f.key, rank: f.rank, topic: TOPICS.find(([re]) => re.test(f.rule))?.[1] ?? "Charge", text: f.text }));

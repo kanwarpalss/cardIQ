@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { istDay } from "@/lib/rewards/dates";
-import { fmtDate } from "@/lib/format";
+import { fmtDate, fmtRupees } from "@/lib/format";
 import { showAlerts, useHiddenAlerts } from "@/lib/hidden-alerts";
 import { invalidateHomeSpend } from "@/lib/home-spend-cache";
 import { plural } from "@/lib/points/labels";
@@ -27,8 +27,6 @@ const DAY = 86400000;
 const line = { last: Promise.resolve() };
 const inLine = (job: () => Promise<void>) => { line.last = line.last.then(job); };
 
-const rupees = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
-
 /** What one press of Check did, in one line. */
 export function outcomeText(o: Outcome): string {
   const did = [o.added ? `added ${o.added} that ${o.added === 1 ? "was" : "were"} missing` : "", o.billed ? `noted what the bank billed for ${plural(o.billed, "charge")}` : ""].filter(Boolean);
@@ -45,7 +43,7 @@ type Problem = { id: string; text: string } | null;
 /** What the daily check should own up to, or null when it ran properly and recently. */
 export function checkProblem(desk: Pick<Desk, "ran_at" | "ran_ok">, now: number): Problem {
   if (!desk.ran_at) return { id: "controls-never", text: "The daily money check hasn’t run yet, so only your statements are covered here." };
-  const day = fmtDate(istDay(new Date(desk.ran_at)));
+  const day = fmtDate(istDay(desk.ran_at));
   if (now - Date.parse(desk.ran_at) > 1.5 * DAY) return { id: `controls-old:${desk.ran_at}`, text: `The daily money check last ran on ${day}, so this list may be out of date.` };
   return desk.ran_ok ? null : { id: `controls-partial:${desk.ran_at}`, text: "The last daily money check couldn’t look everywhere, so something may be missing here." };
 }
@@ -195,9 +193,9 @@ export function Checked({ list, onAgain }: { list: CheckedStatement[]; onAgain: 
         </summary>
         {unread ? <p>cardIQ’s reading doesn’t add up to the bank’s own total, so nothing from it was used. The bank has probably changed its layout, so ask Claude to look at it first. <button type="button" onClick={() => onAgain(c)}>Try again</button></p>
           : c.result === "no_activity" ? <p>The bank lists no charges or payments on this one.</p> : <>
-            <p>{[c.total_due != null && c.total_due > 0 ? `Bill ${rupees(c.total_due)}` : "", plural(c.lines, "line"), "adds up to the bank’s own total"].filter(Boolean).join(", ")}.</p>
+            <p>{[c.total_due != null && c.total_due > 0 ? `Bill ${fmtRupees(c.total_due)}` : "", plural(c.lines, "line"), "adds up to the bank’s own total"].filter(Boolean).join(", ")}.</p>
             {c.changes.length > 0 && <table><caption className="sr-only">Added from this statement</caption><tbody>
-              {c.changes.map((x) => <tr key={x.id}><td>{fmtDate(x.on)}</td><td>{x.merchant}<small>{SAID[x.kind]}</small></td><td>{x.kind === "refund" || x.kind === "fee_back" ? "+" : ""}{rupees(x.amount)}</td></tr>)}
+              {c.changes.map((x) => <tr key={x.id}><td>{fmtDate(x.on)}</td><td>{x.merchant}<small>{SAID[x.kind]}</small></td><td>{x.kind === "refund" || x.kind === "fee_back" ? "+" : ""}{fmtRupees(x.amount)}</td></tr>)}
             </tbody></table>}
           </>}
       </details>;

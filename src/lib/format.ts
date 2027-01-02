@@ -2,6 +2,12 @@
 
 export const fmtINR = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
 export const fmtNum = (n: number) => Math.round(n).toLocaleString("en-IN");
+/** To the paisa, for a bill or a charge someone will compare with the bank's: "₹1,200" or "₹426.50". */
+export const fmtRupees = (n: number) =>
+  `₹${n.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
+/** "7 Jan", from YYYY-MM-DD with or without a time after it. */
+export const fmtShortDay = (iso: string) =>
+  new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
 /** Convert a rupee amount to integer paise, including Indian comma grouping. */
 export function parseRupees(value: unknown): number | null {

@@ -16,6 +16,7 @@ const world = vi.hoisted(() => ({
   fetched: [] as string[],
   files: {} as Record<string, string>,
   uploadsToFail: 0,
+  defaults: {} as Record<string, string>,
   log: [] as string[],
 }));
 
@@ -89,7 +90,7 @@ vi.mock("@/lib/statements/pdf-rows", () => ({
   },
   extractLines: async ({ file }: { file: Mail["files"][number] }) => [file.rows.map((cells, i) => ({ y: 800 - i * 10, cells: cells.map((s, k) => ({ x: 40 + k * 60, s })) }))],
 }));
-vi.mock("@/lib/private-details", async (original) => ({ ...await original<typeof import("@/lib/private-details")>(), privateDetails: () => ({ statementDefaults: {} }), reissuedCards: () => [["7001", "7301"]] }));
+vi.mock("@/lib/private-details", async (original) => ({ ...await original<typeof import("@/lib/private-details")>(), privateDetails: () => ({ statementDefaults: world.defaults }), reissuedCards: () => [["7001", "7301"]] }));
 
 import { GET, POST } from "./route";
 
@@ -123,7 +124,7 @@ const alert = (id: string, o: Row): Row => ({ id, card_last4: "7301", txn_type: 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-02T06:00:00Z") });
   Object.assign(world, {
-    user: { id: UID }, connected: true, failOn: null, mails: [mail({ id: "dec" })], fetched: [], files: {}, uploadsToFail: 0, log: [],
+    user: { id: UID }, connected: true, failOn: null, mails: [mail({ id: "dec" })], fetched: [], files: {}, uploadsToFail: 0, defaults: {}, log: [],
     tables: {
       cards: [{ id: "card-1", last4: "7301", product_key: "axis_magnus_burgundy", nickname: null }],
       transactions: [
@@ -232,6 +233,45 @@ describe("a statement that can't be trusted", () => {
     world.files = {};
     expect((await check("indusind")).body).toMatchObject({ added: 1 });
     expect(added()[0]).toMatchObject({ card_last4: "7402", card_id: "card-2", amount_inr: 500 });
+  });
+});
+
+describe("charges that are easy to lose or count twice", () => {
+  it("compares both months when a card's bill is the same every month", async () => {
+    const month = (m: string) => [...head("199.00", "199.00"), [`05/${m}/2026`, "MUSIC APP,MUMBAI", "MISC", "199.00 Dr"], [`07/${m}/2026`, "BBPS PAYMENT RECEIVED", "199.00 Cr"]];
+    world.mails = [mail({ id: "nov", receivedAt: "2026-11-19T06:00:00Z" }, { rows: month("11") }), mail({ id: "dec" }, { rows: month("12") })];
+    expect((await check()).body).toMatchObject({ opened: 2, added: 2 });
+  });
+  it("still uses a statement once when the same one arrives twice", async () => {
+    world.mails.push(mail({ id: "copy" }));
+    expect((await check()).body).toMatchObject({ opened: 2, added: 3 });
+  });
+  it("adds a month's fees once, even after the card's replacement starts being used", async () => {
+    world.tables.transactions = [alert("book", { amount_inr: 1000, txn_at: "2026-12-01T08:00:00Z", merchant: "Book Shop", card_last4: "7001" })];
+    await check();
+    world.files[`${UID}/statement-checks.json`] = world.files[`${UID}/statement-checks.json`].replace('"balanced"', '"didnt_balance"');
+    world.tables.transactions.push(alert("new", { amount_inr: 60, txn_at: "2026-12-06T08:00:00Z", merchant: "Bakery", card_last4: "7301" }));
+    await check();
+    expect(added().filter((r) => r.merchant === "Axis Bank Fees")).toHaveLength(1);
+  });
+  it("says so when all it has for a card cardIQ doesn't know is a fee", async () => {
+    world.mails = [mail({ id: "dec" }, { rows: [...head("0.00", "118.00", "9999"), ["06/12/2026", "MARKUP FEE", "118.00 Dr"]] })];
+    await check();
+    expect(added()).toEqual([]);
+    expect(record().dec.concerns.map((c) => c.kind)).toEqual(["unknown_card"]);
+  });
+  it("saves everything a statement adds in one go, so a failure can't strand half of it", async () => {
+    const rows = Array.from({ length: 250 }, (_, i) => ["01/12/2026", `KIOSK ${i},PUNE`, "MISC", "10.00 Dr"]);
+    world.mails = [mail({ id: "dec" }, { rows: [...head("0.00", "2,500.00"), ...rows] })];
+    await check();
+    expect(world.log.filter((l) => l.startsWith("insert"))).toEqual(["insert 250"]);
+  });
+  it("says so when the card a bank never prints is one cardIQ doesn't know", async () => {
+    world.defaults = { indusind: "9999" };
+    world.mails = [mail({ id: "ind", from: "creditcard.estatements@indusind.com", subject: "Your IndusInd Bank Credit Card statement for period 24-Nov-26 to 23-Dec-26" },
+      { rows: [["Previous Balance"], ["100.00", "600.00"], ["05/12/2026", "CORNER CAFE", "500.00", "DR"]] })];
+    await check("indusind");
+    expect(record().ind.concerns.map((c) => c.text)).toEqual(["The IndusInd ••9999 statement has charges on card ••9999, which cardIQ doesn't know, so they weren't compared."]);
   });
 });
 

@@ -4,6 +4,7 @@
 
 import { fmtDate, fmtNum } from "@/lib/format";
 import { readStatementDates, type StatementCard, type StatementMail } from "@/lib/statements/email-dates";
+import { bankOf } from "@/lib/statements/families";
 import { readAxisPoints, readHdfcPoints } from "./statement-points";
 
 const DAY = 86400000;
@@ -17,7 +18,6 @@ const OLDEST_START_DAYS = 700;
 const MOST_AT_ONCE = 6;
 
 export const POINTS_PROGRAM: Record<string, string> = { axis: "EDGE Rewards", hdfc: "HDFC Reward Points" };
-const bankOf = (productKey: string) => productKey.split("_")[0];
 
 /** What a card's statement PDF gives:
  *   read    the balance, in a layout cardIQ knows and checks

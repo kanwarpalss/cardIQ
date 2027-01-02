@@ -18,16 +18,7 @@
  * --place without --apply looks the place up and prints the result, saving
  * nothing. It costs a few cents on the saved Anthropic key.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "fs";
-import { homedir } from "os";
-import { join } from "path";
-const envPath = join(process.cwd(), ".env.local");
-if (existsSync(envPath)) {
-  for (const line of readFileSync(envPath, "utf8").split("\n")) {
-    const m = /^\s*([A-Z_]+)\s*=\s*(.*)\s*$/.exec(line);
-    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
-  }
-}
+import { writeFileSync } from "fs";
 import Anthropic from "@anthropic-ai/sdk";
 import { createClient } from "@supabase/supabase-js";
 import { decrypt } from "../src/lib/crypto";
@@ -36,7 +27,7 @@ import { lookUpPrices } from "../src/lib/award-prices/lookup";
 import { placeName } from "../src/lib/award-prices/places";
 import { isRunning, loadRuns, placesDue, refreshPlace, type Place } from "../src/lib/award-prices/refresh";
 import { pricesDidNotRun, pricesReport, type Checked } from "../src/lib/award-prices/report";
-import type { CheckReport } from "../src/lib/gmail/charge-watch";
+import { lastGood, saveReport } from "./check-job";
 
 const args = process.argv.slice(2);
 const APPLY = args.includes("--apply");
@@ -44,18 +35,6 @@ const value = (flag: string) => { const i = args.indexOf(flag); return i >= 0 ? 
 const MOST = Math.max(1, Math.min(20, Number(value("--most")) || 4));
 const CHECK_TIMEOUT_MS = 5 * 60000;
 const log = (...m: unknown[]) => console.log(`[prices ${new Date().toISOString()}]`, ...m);
-
-const reportDir = process.env.CHECK_REPORTS_DIR || join(homedir(), ".check-reports");
-const reportFile = join(reportDir, "cardiq-prices.json");
-function lastGood(): string | null {
-  try { return (JSON.parse(readFileSync(reportFile, "utf8")) as CheckReport).last_good ?? null; }
-  catch { return null; } // first run, or an unreadable report
-}
-function saveReport(report: CheckReport) {
-  mkdirSync(reportDir, { recursive: true });
-  writeFileSync(`${reportFile}.tmp`, JSON.stringify(report, null, 2));
-  renameSync(`${reportFile}.tmp`, reportFile);
-}
 
 function placeArg(): Place | null {
   const raw = value("--place");
@@ -106,7 +85,7 @@ async function main() {
     checked.push({ name: `${place.kind === "hotel" ? "hotels in " : ""}${placeName(place.place)}`, ok: r.ok, summary: r.summary });
     log(`${r.ok ? "ok" : "FAILED"} ${place.kind} ${placeName(place.place)}: ${r.summary}`);
   }
-  const report = pricesReport(checked, due.length - batch.length, lastGood(), new Date());
+  const report = pricesReport(checked, due.length - batch.length, lastGood("cardiq-prices"), new Date());
   log(`${report.summary} About $${cost.toFixed(3)}.`);
   if (!only) saveReport(report);
   if (!report.ok) process.exitCode = 1;
@@ -115,6 +94,6 @@ async function main() {
 main().catch((e) => {
   const message = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e);
   log("FAILED:", message);
-  if (APPLY && !value("--place")) saveReport(pricesDidNotRun(message, lastGood(), new Date()));
+  if (APPLY && !value("--place")) saveReport(pricesDidNotRun(message, lastGood("cardiq-prices"), new Date()));
   process.exit(1);
 });
