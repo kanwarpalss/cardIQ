@@ -54,7 +54,7 @@ export default function SyncPanel({ status, onSyncComplete }: Props) {
     setProgress(lookbackDays ? `Starting the last ${lookbackDays} days…` : "Requesting Gmail refresh…");
 
     try {
-      if (lookbackDays === undefined && await queueBrowserRefresh()) {
+      if (lookbackDays === undefined && status?.hasCursor !== false && await queueBrowserRefresh()) {
         setResultOk(true);
         setResult("Refresh requested. You can keep using cardIQ.");
         return;
