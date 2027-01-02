@@ -12,6 +12,7 @@ describe("what a shop is called", () => {
     // The last word belongs to the name.
     ["THE DOG", "The Dog"],
     ["BURGER KING", "Burger King"],
+    ["THE OAK CLUB", "The Oak Club"],
     ["PAPER AND PIE", "Paper And Pie"],
     // The last word is a city, a code or a cut-off company ending.
     ["OAK TRAY FOODS BANGALORE", "Oak Tray Foods"],
@@ -28,6 +29,8 @@ describe("what a shop is called", () => {
     ["SWIGGY", "Swiggy"],
     ["UBER *EATS", "Uber Eats"],
     ["UBER INDIA", "Uber"],
+    ["BKG*Hotel a", "Booking.com"],
+    ["LIFE INSURANCE CORPORA", "LIC"],
     // The gateway's half of "X*Y" says more than a bare web ending.
     ["TARGET*COM", "Target"],
     ["RAZ*OAKTRAY FOODS", "Oaktray Foods"],
@@ -85,6 +88,15 @@ describe("where a shop is filed", () => {
     ["Uber Eats", "Dining", "Food Delivery"],
     ["Uber", "Transport", "Cabs"],
     ["Bangalore Pet Hospital", "Pets", "Vet & Grooming"],
+    ["Cessna Lifeline", "Pets", "Vet & Grooming"],
+    ["Indian Railways", "Transport", "Metro & Rail"],
+    ["Booking.com", "Travel", "Hotels"],
+    ["Fittr", "Sports & Fitness", "Gym & Fitness"],
+    ["MyGate", "Home & Bills", null],
+    ["The Rameshwaram Cafe", "Dining", null],
+    ["Lotte Duty Free", "Shopping", null],
+    ["Boltix Hardware", "Uncategorized", null],
+    ["Foreign Travel Books", "Uncategorized", null],
   ])("%s → %s / %s", (name, category, subcategory) => expect(categorizeFull(name)).toEqual({ category, subcategory }));
 });
 

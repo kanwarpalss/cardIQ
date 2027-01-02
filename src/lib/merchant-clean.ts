@@ -51,6 +51,14 @@ const KNOWN_MERCHANTS: { match: RegExp; name: string }[] = [
   { match: /^ethos(?:\s|$|lim|watch)/i, name: "Ethos" },
   { match: /^hdfc\s+ergo/i,            name: "HDFC Ergo" },
   { match: /^nikepos/i,                name: "Nike" },
+  { match: /^bkg\*|^hotel\s+at\s+bo/i, name: "Booking.com" },
+  { match: /^schloss\s+ban/i,          name: "The Leela" },
+  { match: /^the\s+indian\s+hotels/i,  name: "Taj Hotels" },
+  { match: /^db\s+vertrieb/i,          name: "Deutsche Bahn" },
+  { match: /^sia[\s_]+sgp/i,           name: "Singapore Airlines" },
+  { match: /^lhr\b.*\bwdf\b/i,         name: "World Duty Free" },
+  { match: /^tnf\b/i,                  name: "The North Face" },
+  { match: /^polo\/rl|^\d+\s+polo\s+fa/i, name: "Ralph Lauren" },
 
   // Cut short, run together, or spelt several ways by the bank.
   { match: /^eazy\s*di|^eazydiner/i,   name: "EazyDiner" },
@@ -58,6 +66,24 @@ const KNOWN_MERCHANTS: { match: RegExp; name: string }[] = [
   { match: /^book\s*my\s*sh|^in\.bookmysh|^paybookmysh/i, name: "BookMyShow" },
   { match: /^book\s*my\s*fo/i,         name: "BookMyForex" },
   { match: /^heads\s+u(?:p(?:\s+f.*)?)?$/i, name: "Heads Up for Tails" },
+  { match: /^cessna\s+life/i,          name: "Cessna Lifeline" },
+  { match: /^indian\s+rail/i,          name: "Indian Railways" },
+  { match: /^my\s*gate(?:\s|$)/i,      name: "MyGate" },
+  { match: /^samsoni/i,                name: "Samsonite" },
+  { match: /^harvey\s+norm/i,          name: "Harvey Norman" },
+  { match: /^ticketm/i,                name: "Ticketmaster" },
+  { match: /^iherb/i,                  name: "iHerb" },
+  { match: /^lovevery/i,               name: "Lovevery" },
+  { match: /^lotte\s+duty/i,           name: "Lotte Duty Free" },
+  { match: /^michael\s+kor/i,          name: "Michael Kors" },
+  { match: /^sunglass\s+hu/i,          name: "Sunglass Hut" },
+  { match: /^inmarwa/i,                name: "Inmarwar" },
+  { match: /^max\s*life/i,             name: "Max Life Insurance" },
+  { match: /^life\s+insura/i,          name: "LIC" },
+  { match: /^the\s+rameshw/i,          name: "The Rameshwaram Cafe" },
+  { match: /^accor\b/i,                name: "Accor" },
+  { match: /^enterprise(?:\s+rent.*)?$/i, name: "Enterprise Rent-A-Car" },
+  { match: /^mother\s+spar/i,          name: "Mother Sparsh" },
   { match: /^urban\s*cl|^urban\s+compa/i, name: "Urbanclap" },
   { match: /^ikea/i,                   name: "IKEA" },
   { match: /^(?:get\s*)?simpl(?:\s|$)|^get\s+sim$/i, name: "Simpl" },
@@ -69,7 +95,7 @@ const KNOWN_MERCHANTS: { match: RegExp; name: string }[] = [
   { match: /^nik\s+bakers/i,           name: "Nik Bakers" },
   { match: /^volkswag[ei]n/i,          name: "Volkswagen" },
   { match: /^bharat\s+petr/i,          name: "Bharat Petroleum" },
-  { match: /^wal-?mart/i,              name: "Walmart" },
+  { match: /^wal-?mart|^wm\s+superc/i,              name: "Walmart" },
   { match: /^target(?:\s+(?:t-|\d|com).*|\*com)?$/i, name: "Target" },
   { match: /^life\s*style(?:\s+inter.*|\.)?$/i, name: "Lifestyle" },
   { match: /^marks?\s*(?:(?:and|&|n)\s*)?spencer|^m&s(?:\s|$)/i, name: "Marks and Spencer" },
@@ -123,7 +149,7 @@ const KNOWN_MERCHANTS: { match: RegExp; name: string }[] = [
   { match: /^starbucks/i,              name: "Starbucks" },
   { match: /^huddle/i,                 name: "Huddle" },
   { match: /^playo/i,                  name: "Playo" },
-  { match: /^decathlon/i,              name: "Decathlon" },
+  { match: /^(?:\d+\s+)?decath/i,            name: "Decathlon" },
   { match: /^gyftr|gyfter/i,           name: "Gyftr" },
   { match: /^smartbuy|gyftr\s+smartbuy/i, name: "SmartBuy" },
   // The company behind Zomato, not Zepto.
@@ -140,7 +166,7 @@ const KNOWN_MERCHANTS: { match: RegExp; name: string }[] = [
   { match: /^blinkit/i,                name: "Blinkit" },
   { match: /^zepto/i,                  name: "Zepto" },
   { match: /^dmart|^d-mart/i,          name: "DMart" },
-  { match: /^nature.?s\s+basket/i,     name: "Nature's Basket" },
+  { match: /^nature.?s\s+bas/i,        name: "Nature's Basket" },
   { match: /^netflix/i,                name: "Netflix" },
   { match: /^hotstar|^disney/i,        name: "Disney+ Hotstar" },
   { match: /^spotify/i,                name: "Spotify" },
@@ -163,7 +189,7 @@ const KNOWN_MERCHANTS: { match: RegExp; name: string }[] = [
   { match: /^marriott/i,               name: "Marriott" },
   { match: /^taj\s+(hotels|group)?/i,  name: "Taj Hotels" },
   { match: /^oyo/i,                    name: "OYO" },
-  { match: /^airbnb/i,                 name: "Airbnb" },
+  { match: /^airbn/i,                  name: "Airbnb" },
   // "FACEBK *PAYMENT": the star rule below would keep only "Payment".
   { match: /^facebk\b/i,               name: "Facebook" },
 ];
@@ -198,7 +224,7 @@ function trimTail(s: string, complete: boolean): string {
   const coded = s.replace(CODE_RE, "").trim() || s;
   if (coded !== s || complete) return coded;
   const short = s.replace(TRAILING_NOISE_RE, "").trim();
-  const half = !/\s/.test(short) && (short.length <= 3 || SECOND_WORD_RE.test(s));
+  const half = /^(?:the\s+)?\S+$/i.test(short) && (short.length <= 3 || SECOND_WORD_RE.test(s));
   return half || UNFINISHED_RE.test(short) ? s : short;
 }
 
@@ -218,7 +244,7 @@ function capitalize(s: string): string {
 const CHAINS = [
   "Nike", "Puma", "Adidas", "Crocs", "Skechers", "Zudio", "Zara", "Uniqlo", "Westside", "Lacoste", "Bata", "Theobroma",
   "Under Armour", "Tommy Hilfiger", "Calvin Klein", "Ralph Lauren", "Michael Kors", "Vero Moda", "Chaayos", "Costa Coffee",
-  "Krispy Kreme", "Costco", "Safeway", "Flemingo",
+  "Krispy Kreme", "Costco", "Safeway", "Flemingo", "Da Milano", "Foot Locker", "Chumbak", "Mokobar", "Snitch", "Marshalls",
 ].map((name) => ({ name, match: new RegExp(`^${name}(?![a-z])`, "i") }));
 
 const NAMES = [...KNOWN_MERCHANTS, ...CHAINS];
@@ -242,10 +268,11 @@ export function cleanMerchant(raw: string | null | undefined): string | null {
   let s = whole.replace(/^(?:A\s+)?(.{3,}?)\s+Date Time:.*$/i, "$1");
   s = s.replace(RUN_ON_RE, "").trim() || s;
 
-  const shop = afterStar(s.replace(PREFIX_RE, "").trim());
+  const sold = s.replace(PREFIX_RE, "").trim();
+  const shop = afterStar(sold);
   const web = shop.replace(WALLET_RE, "").replace(WEB_RE, "");
   const bare = (web === shop ? shop : web.replace(WEB_END_RE, "")).replace(/_/g, " ").trim();
-  const name = known(s) ?? known(shop) ?? known(bare);
+  const name = known(s) ?? known(sold) ?? known(shop) ?? known(bare);
   if (name) return name;
 
   s = (bare.length > 2 ? bare : shop).replace(/\s+-\s+\w{1,4}$/, " -");
