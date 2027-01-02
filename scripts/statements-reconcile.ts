@@ -32,10 +32,7 @@ import { config } from "dotenv";
 config({ path: ".env.local" });
 
 import { createClient } from "@supabase/supabase-js";
-import { categorizeFull } from "../src/lib/categorize";
-import { resolveTxnCategory } from "../src/lib/category-taxonomy";
-import { loadCategoryAliases } from "../src/lib/category-taxonomy-store";
-import { cleanMerchant } from "../src/lib/merchant-clean";
+import { loadMerchantFiler } from "../src/lib/merchant-filer";
 import type { ParsedStatement, StatementLine } from "../src/lib/statements/parse";
 import { BANK_EMAIL_SENDERS } from "../src/lib/cards/registry";
 import { privateDetails, reissuedCards } from "../src/lib/private-details";
@@ -413,26 +410,19 @@ async function main() {
   }
 
   // ── Apply ──────────────────────────────────────────────────────────────
-  const mappingsRes = await sb.from("merchant_mappings").select("raw_name, normalized_name, category, subcategory").eq("user_id", uid);
-  if (mappingsRes.error) throw new Error(mappingsRes.error.message);
+  const fileMerchant = await loadMerchantFiler(sb, uid);
   const cardByLast4 = new Map((cardsRes.data ?? []).map((c) => [c.last4 as string, c.id as string]));
-  const merchantMap = new Map((mappingsRes.data ?? []).map((m) => [String(m.raw_name).toLowerCase(), m]));
-  const categoryAliases = await loadCategoryAliases(sb, uid);
 
   const alerts = rows.filter((r) => !String(r.gmail_message_id).startsWith("stmt:")).map((r) => ({
     merchant: r.merchant as string | null, day: istDay(r.txn_at as string), category: r.category as string | null, subcategory: r.subcategory as string | null,
   }));
   const payload = missing.map((l) => {
-    const rawKey = l.merchant.toLowerCase();
-    const cleaned = cleanMerchant(statementMerchant(l.merchant));
-    const familiar = familiarMerchant(l.merchant, l.date, alerts);
-    const mapping = merchantMap.get(rawKey) ?? (cleaned ? merchantMap.get(cleaned.toLowerCase()) : undefined);
-    const merchant = (mapping?.normalized_name as string | undefined) ?? familiar?.merchant ?? cleaned ?? l.merchant;
-    const resolved = !mapping && familiar?.category ? { category: familiar.category, subcategory: familiar.subcategory } : resolveTxnCategory(
-      mapping as { category?: string | null; subcategory?: string | null } | undefined,
-      categorizeFull(merchant),
-      categoryAliases,
-    );
+    const printed = statementMerchant(l.merchant);
+    const ruled = [l.merchant, printed].find(fileMerchant.hasRule);
+    // Failing a rule of his own, file it as this shop's earlier alerts were filed.
+    const familiar = ruled ? null : familiarMerchant(l.merchant, l.date, alerts);
+    const filed = fileMerchant(ruled ?? (familiar?.merchant ? null : printed), familiar?.merchant ?? l.merchant);
+    const known = familiar?.category && familiar.category !== "Uncategorized" ? { category: familiar.category, subcategory: familiar.subcategory } : {};
     return {
       user_id: uid,
       card_id: cardByLast4.get(l.cardLast4) ?? null,
@@ -441,9 +431,8 @@ async function main() {
       original_currency: l.foreign?.currency ?? "INR",
       original_amount: l.foreign?.amount ?? l.amount,
       low_confidence: false,
-      merchant,
-      category: resolved.category,
-      subcategory: resolved.subcategory,
+      ...filed,
+      ...known,
       txn_type: l.direction,
       // Statements give a day, not a time: noon IST keeps it on the right day in every view.
       txn_at: new Date(`${l.date}T12:00:00+05:30`).toISOString(),
@@ -454,11 +443,10 @@ async function main() {
   });
 
   for (const f of fees) {
-    const resolved = resolveTxnCategory(merchantMap.get(f.merchant.toLowerCase()) as { category?: string | null; subcategory?: string | null } | undefined, categorizeFull(f.merchant), categoryAliases);
     payload.push({
       user_id: uid, card_id: cardByLast4.get(f.cardLast4) ?? null, card_last4: f.cardLast4,
       amount_inr: f.amount, original_currency: "INR", original_amount: f.amount, low_confidence: false,
-      merchant: f.merchant, category: resolved.category, subcategory: resolved.subcategory, txn_type: f.direction,
+      ...fileMerchant(null, f.merchant), txn_type: f.direction,
       txn_at: new Date(`${f.day}T12:00:00+05:30`).toISOString(),
       gmail_message_id: f.key,
       raw_subject: `Card statement: ${f.statement.subject}`,

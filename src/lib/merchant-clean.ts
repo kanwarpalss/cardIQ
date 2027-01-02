@@ -7,21 +7,99 @@
 //   "BIG CHILL CAFE"     → "Big Chill"
 //   "MAKEMYTRIP"         → "MakeMyTrip"
 
-// Known merchants — exact match after preprocessing. User can override via merchant_mappings.
+// Known merchants, tried on the bank's text with and without its gateway prefix.
+// First match wins. User can override via merchant_mappings.
 const KNOWN_MERCHANTS: { match: RegExp; name: string }[] = [
-  { match: /^pyu\*?swiggy/i,           name: "Swiggy" },
+  // One company, several businesses: the specific one goes first.
+  { match: /^swiggy\s*dine/i,          name: "Swiggy Dineout" },
+  { match: /^swiggy[\s_]*(?:inst|groc)|^instam/i, name: "Instamart" },
+  { match: /^uber\s*(?:\*\s*ea|eats)/i, name: "Uber Eats" },
+  { match: /^apollo\s+phar/i,          name: "Apollo Pharmacy" },
+  { match: /^jio\s*mart/i,             name: "JioMart" },
+  { match: /^district?\s+(?:di|pay)/i, name: "District Dining" },
+  { match: /^distric$|^district(?:\s+(?:by\s+zomato|ev.*))?$/i, name: "District" },
+
+  // Billed under the registered company's name.
+  { match: /^bundl(?:\s*t.*)?$/i,      name: "Swiggy" },
+  { match: /^dreamplug/i,              name: "CRED" },
+  { match: /^ani\s+technol/i,          name: "Ola" },
+  { match: /^blink\s+c(?:ommerce.*)?$/i, name: "Blinkit" },
+  { match: /^geddit\s+conv|^kiranakart/i, name: "Zepto" },
+  { match: /^innovative\s+retail/i,    name: "BigBasket" },
+  { match: /^vernost/i,                name: "Travel Edge" },
+  { match: /^i\s?shop(?:\s|$)/i,       name: "iShop" },
+  { match: /^bigtree\s+ent|^bigtree$/i, name: "BookMyShow" },
+  { match: /^wasteland\s*e|^paytm\s*insider/i, name: "Paytm Insider" },
+  { match: /^earth\s+paws/i,           name: "Heads Up for Tails" },
+  { match: /^pets\s+ce/i,              name: "Supertails" },
+  { match: /^fitshit|^the\s+whole\s+t/i, name: "The Whole Truth" },
+  { match: /^tata\s*unisto|^tata\s*cliq/i, name: "Tata CLiQ" },
+  { match: /^tata\s+sia/i,             name: "Vistara" },
+  { match: /^snv\s+aviatio/i,          name: "Akasa Air" },
+  { match: /^tata\s+starb|^starb|^star\s+bucks|^sbux/i, name: "Starbucks" },
+  { match: /^brewbay|^abcoff/i,        name: "abCoffee" },
+  { match: /^tw\s+coffee/i,            name: "Third Wave Coffee" },
+  { match: /^idisha|^quick\s+r(?:ide)?$/i, name: "Quick Ride" },
+  { match: /^zappit\s*ind|^zappit$|^shoffr/i, name: "Shoffr" },
+  { match: /^hsquare|^hudle/i,         name: "Hudle" },
+  { match: /^intermesh\s+shop/i,       name: "IGP" },
+  { match: /^vouchagram/i,             name: "Gyftr" },
+  { match: /^lifestyle\s*36/i,         name: "Three Sixty" },
+  { match: /^ethos\s*(?:lim|watch)/i,  name: "Ethos" },
+
+  // Cut short, run together, or spelt several ways by the bank.
+  { match: /^eazy\s*di|^eazydiner/i,   name: "EazyDiner" },
+  { match: /^dineout/i,                name: "Dineout" },
+  { match: /^book\s*my\s*sh|^in\.bookmysh|^paybookmysh/i, name: "BookMyShow" },
+  { match: /^book\s*my\s*fo/i,         name: "BookMyForex" },
+  { match: /^heads\s+u(?:p(?:\s+f.*)?)?$/i, name: "Heads Up for Tails" },
+  { match: /^urban\s*cl|^urban\s+compa/i, name: "Urbanclap" },
+  { match: /^ikea/i,                   name: "IKEA" },
+  { match: /^life\s*style(?:\s+inter.*|\.)?$/i, name: "Lifestyle" },
+  { match: /^marks?\s*(?:(?:and|&|n)\s*)?spencer/i, name: "Marks and Spencer" },
+  { match: /^levi(?:'?s)?(?:\s+str.*)?$/i, name: "Levi's" },
+  { match: /^hennes\s+n/i,             name: "H&M" },
+  { match: /^red\s*gir/i,              name: "Redgirraffe" },
+  { match: /^renten\s*p/i,             name: "Rentenpe" },
+  { match: /^paper\s+and\s+p/i,        name: "Paper And Pie" },
+  { match: /^sleepy\s+owl/i,           name: "Sleepy Owl Coffee" },
+  { match: /^damensc?/i,               name: "Damensch" },
+  { match: /^ultrahu/i,                name: "Ultrahuman" },
+  { match: /^first\s*cry|^(?:cybs|fss)\d+first/i, name: "FirstCry" },
+  { match: /^aster\s+d/i,              name: "Aster Hospital" },
+  { match: /^manipal\s+h/i,            name: "Manipal Hospital" },
+  { match: /^rainbow\s+chi/i,          name: "Rainbow Children's Hospital" },
+  { match: /^cloudni|^c\s+loudnine/i,  name: "Cloudnine Hospital" },
+  { match: /^sakra/i,                  name: "Sakra World Hospital" },
+  { match: /^(?:m\s+s\s+)?bangalore\s+pet/i, name: "Bangalore Pet Hospital" },
+  { match: /^(?:dr\.?\s+)?lal\s*path/i, name: "Dr Lal PathLabs" },
+  { match: /^thyroca/i,                name: "Thyrocare" },
+  { match: /^pharmeasy\s+via\s+sm/i,   name: "Pharmeasy Via Smartbuy" },
+  { match: /^google\s*play/i,          name: "Google Play" },
+  { match: /^playstation/i,            name: "PlayStation" },
+  { match: /^best\s*buy/i,             name: "Best Buy" },
+  { match: /^adani\s*total/i,          name: "Adani TotalEnergies" },
+  { match: /^tata\s*(?:sky|play)/i,    name: "Tata Play" },
+  { match: /^hathway/i,                name: "Hathway" },
+  { match: /^(?:razorpay\s+|bharti\s+)airtel|^spay.*\bairte/i, name: "Airtel" },
+  { match: /^travel\s+club/i,          name: "Travel Club Lounge" },
+  { match: /^earth\s+loung/i,          name: "Earth Lounge" },
+  { match: /^members\.ch/i,            name: "Chandigarh Club" },
+
+  // Charges the bank itself adds.
+  { match: /^[\d.]+%\s+on\s+all\s+dcc|^consolidated\s+fcy/i, name: "Foreign currency fee" },
+  { match: /^mer\s+emi\b/i,            name: "EMI interest" },
+
   { match: /^swiggy/i,                 name: "Swiggy" },
   { match: /^zomato/i,                 name: "Zomato" },
   { match: /^amazon/i,                 name: "Amazon" },
   { match: /^amzn/i,                   name: "Amazon" },
-  { match: /^flipkart/i,               name: "Flipkart" },
+  { match: /^flipk/i,                  name: "Flipkart" },
   { match: /^myntra/i,                 name: "Myntra" },
-  { match: /^cred\s+(store|ecom|club|cash)?/i, name: "CRED" },
-  { match: /^red\s+giraffe/i,          name: "Red Giraffe" },
+  { match: /^cred(?:\s|$)/i,           name: "CRED" },
   { match: /^nobroker/i,               name: "NoBroker" },
   { match: /^makemytrip|^mmt/i,        name: "MakeMyTrip" },
   { match: /^goibibo/i,                name: "Goibibo" },
-  { match: /^heads\s+up\s+for\s+tails/i, name: "Heads Up For Tails" },
   { match: /^supertails/i,             name: "Supertails" },
   { match: /^big\s+chill/i,            name: "Big Chill" },
   { match: /^third\s+wave/i,           name: "Third Wave Coffee" },
@@ -33,14 +111,14 @@ const KNOWN_MERCHANTS: { match: RegExp; name: string }[] = [
   { match: /^gyftr|gyfter/i,           name: "Gyftr" },
   { match: /^smartbuy|gyftr\s+smartbuy/i, name: "SmartBuy" },
   // The company behind Zomato, not Zepto.
-  { match: /^eternal\s+limited/i,      name: "Zomato" },
+  { match: /^eternal(?:\s+l(?:i.*|td.*)?)?$/i, name: "Zomato" },
   { match: /^gorally|raz\*gorally/i,   name: "GoRally" },
-  { match: /^reward\s+360/i,           name: "ICICI Reward Points" },
+  // The company behind ICICI's iShop.
+  { match: /^reward\s*360/i,           name: "iShop" },
   { match: /^malabar\s+gold/i,         name: "Malabar Gold" },
-  { match: /^heistasse\s+bev|heistasse/i, name: "Third Wave Coffee" },
-  { match: /^wernost/i,                name: "Travel Edge" },
+  { match: /^heise?tasse/i,            name: "Third Wave Coffee" },
   { match: /^uber/i,                   name: "Uber" },
-  { match: /^ola\s+(cabs|electric)?/i, name: "Ola" },
+  { match: /^ola(?:\s|cabs|$)/i,       name: "Ola" },
   { match: /^rapido/i,                 name: "Rapido" },
   { match: /^bigbasket/i,              name: "BigBasket" },
   { match: /^blinkit/i,                name: "Blinkit" },
@@ -77,55 +155,112 @@ const KNOWN_MERCHANTS: { match: RegExp; name: string }[] = [
 // Strip leading payment processor prefixes
 const PREFIX_RE = /^(pyu\*|bbps\*|ind\*|pos\s+|upi-?|paytm\*|payu\*|razp?\*|razorpay\*|raz\*|ccave\*|ccavenue\*)/i;
 
+// "CRED_Zepto", "Paytm_UBER", "PAYU-www.zomato.com": a wallet or gateway, then the shop.
+const WALLET_RE = /^(?:cred|paytm)_|^payu-/i;
+const WEB_RE = /^(?:https?:\/\/)?(?:www[.\s]+)?/i;
+const WEB_END_RE = /\.(?:com|co|in|co\.in)$/i;
+
+// Sentences and references some banks run on after the name.
+const RUN_ON_RE = /\s+(?:was processed|without PIN\/OTP)\b.*$|\s*\(Ref#.*$|(?<=[^*\s,-])[\s,]*https?:\/\/.*$/i;
+
+// Company endings, whole or cut short: "Private Limi", "Pvt Lt", "P", "LLP".
+const COMPANY_RE = /\s+(?:p|pr|pri|priv|priva|privat|private|pvt)?\.?(?:\s+(?:l|li|lim|limi|limit|limite|limited|lt|ltd)\.?)?$|\s+(?:limited|limite|limit|limi|ltd|lt|llp)\.?$/i;
+
 // Trim trailing location codes / 4-digit IDs / store numbers
 const TRAILING_NOISE_RE = /\s+(?:[A-Z]{2,4}|[A-Z]{2,4}\s+IN|\d{2,6}|IND|MUMBAI|DELHI|BLR|BANGALORE|GURGAON|HYD|HYDERABAD|CHENNAI|NOIDA|PUNE)\s*$/i;
+// Of those, the ones that are never part of a name.
+const CODE_RE = /\s+(?:COM|CO|CO\s+IN|IN|IND|IMM|SG|RBI|CYBS|\d{2,6}|MUMBAI|DELHI|BLR|BANGALORE|GURGAON|HYD|HYDERABAD|CHENNAI|NOIDA|PUNE)\s*$/i;
+// A name can't end here: "THE DOG" is not "The", "PAPER AND PIE" is not "Paper And".
+const UNFINISHED_RE = /(?:^|\s)(?:the|and|of|by|in|to|my|&|-)$/i;
+// Short words that are half of a two-word name: "QUICK RIDE", "BURGER KING".
+const SECOND_WORD_RE = /\s(?:air|art|bank|bar|beer|cafe|care|city|club|cuts|dog|dose|fees|gate|home|hood|ice|inn|king|life|mall|mart|news|park|play|pub|rail|ride|shop|sons|stop|time|toys|tree|wine)$/i;
+
+/** Drop a short last word, which is usually a city or a cut-off word, unless
+ *  what is left would no longer say who was paid. */
+function trimTail(s: string): string {
+  const coded = s.replace(CODE_RE, "").trim() || s;
+  if (coded !== s) return coded;
+  const short = s.replace(TRAILING_NOISE_RE, "").trim();
+  const half = !/\s/.test(short) && (short.length <= 3 || SECOND_WORD_RE.test(s));
+  return half || UNFINISHED_RE.test(short) ? s : short;
+}
 
 function titleCaseIfAllCaps(s: string): string {
   if (!/^[A-Z0-9\s&.,'\-]+$/.test(s)) return s;
   // Short strings are likely acronyms (e.g. EPM, PVR) — keep them uppercase.
   const letters = s.replace(/[^A-Za-z]/g, "");
   if (letters.length <= 4) return s;
-  return s.toLowerCase().replace(/\b([a-z])/g, (_, c) => c.toUpperCase());
+  return s.toLowerCase().replace(/(^|[^a-z0-9'])([a-z])/g, (_, before, c) => before + c.toUpperCase());
 }
 
 function capitalize(s: string): string {
   return s.length ? s[0].toUpperCase() + s.slice(1) : s;
 }
 
+const known = (s: string) => KNOWN_MERCHANTS.find(({ match }) => match.test(s))?.name;
+
+/** X*Y: use Y if it's substantive, otherwise the brand X. "RSP*bloonT" → "bloonT",
+ *  "EPM*I" → "EPM", "TARGET*COM" → "TARGET". */
+function afterStar(s: string): string {
+  const star = s.indexOf("*");
+  if (star === -1) return s;
+  const before = s.slice(0, star).trim(), after = s.slice(star + 1).trim();
+  return after.length > 2 && !/^(?:com|https?:\/?\/?)$/i.test(after) ? after : before || s;
+}
+
 export function cleanMerchant(raw: string | null | undefined): string | null {
   if (!raw) return null;
-  let s = raw.trim().replace(/\s+/g, " ");
-  if (!s) return null;
+  const whole = raw.trim().replace(/\s+/g, " ");
+  if (!whole) return null;
 
-  // Stage 1: known merchants first (exact match handles all variations)
-  for (const { match, name } of KNOWN_MERCHANTS) {
-    if (match.test(s)) return name;
+  // "A <shop> Date Time: …" is how one bank words a reversal.
+  let s = whole.replace(/^(?:A\s+)?(.{3,}?)\s+Date Time:.*$/i, "$1");
+  s = s.replace(RUN_ON_RE, "").trim() || s;
+
+  const shop = afterStar(s.replace(PREFIX_RE, "").trim());
+  const web = shop.replace(WALLET_RE, "").replace(WEB_RE, "");
+  const bare = (web === shop ? shop : web.replace(WEB_END_RE, "")).replace(/_/g, " ").trim();
+  const name = known(s) ?? known(shop) ?? known(bare);
+  if (name) return name;
+
+  s = bare.length > 2 ? bare : shop;
+  s = s.replace(/[\s.,:;\\/-]+$/, "") || s;
+  // A company ending can hide behind a city and the other way round.
+  for (let before = ""; before !== s;) {
+    before = s;
+    const short = s.replace(COMPANY_RE, "").trim();
+    if (short.length > 2 && !UNFINISHED_RE.test(short)) s = short;
+    s = trimTail(s).replace(/[\s.,:;\\/-]+$/, "") || s;
+    if (known(s)) return known(s)!;
+    if (!CODE_RE.test(s) && !COMPANY_RE.test(s)) break;
   }
 
-  // Stage 2: strip known payment-processor prefixes (e.g. pyu*, raz*)
-  s = s.replace(PREFIX_RE, "").trim();
-
-  // Stage 3: X*Y format — use Y if it's substantive (> 2 chars); otherwise
-  // fall back to X (the prefix brand). E.g. "RSP*bloonT" → "bloonT",
-  // "EPM*I" → "EPM" (Y is just one char so we keep the brand).
-  const starIdx = s.indexOf("*");
-  if (starIdx !== -1) {
-    const before = s.slice(0, starIdx).trim();
-    const after  = s.slice(starIdx + 1).trim();
-    s = after.length > 2 ? after : (before || s);
-  }
-
-  // Stage 4: strip trailing location / noise codes
-  s = s.replace(TRAILING_NOISE_RE, "").trim();
-
-  // Stage 5: title-case all-caps strings; ensure first letter is capitalised
   s = capitalize(titleCaseIfAllCaps(s));
 
   // Safety: never emit a 1–2 char result — it almost certainly means over-stripping.
   // Fall back to the original trimmed string with light capitalisation.
-  if (s.length <= 2) {
-    s = capitalize(titleCaseIfAllCaps(raw.trim().replace(/\s+/g, " ")));
-  }
+  return s.length <= 2 ? capitalize(titleCaseIfAllCaps(whole)) : s;
+}
 
-  return s || null;
+/** For a charge whose original text is gone: correct a saved name only where the
+ *  shop is known, since cleaning a name twice can eat part of it. */
+export function recleanName(saved: string | null | undefined): string | null {
+  if (!saved) return null;
+  const cleaned = cleanMerchant(saved);
+  return KNOWN_MERCHANTS.some(({ name }) => name === cleaned) ? cleaned : saved.replace(RUN_ON_RE, "").trim() || saved;
+}
+
+/**
+ * The name cleanMerchant() gave before 2027-01-02. Rules the user saved are
+ * filed under the name they saw at the time, so lookups still try it.
+ */
+export function earlierName(raw: string | null | undefined): string | null {
+  let s = raw?.trim().replace(/\s+/g, " ").replace(PREFIX_RE, "").trim() ?? "";
+  if (!s) return null;
+  const star = s.indexOf("*");
+  if (star !== -1) {
+    const before = s.slice(0, star).trim(), after = s.slice(star + 1).trim();
+    s = after.length > 2 ? after : before || s;
+  }
+  return s.replace(TRAILING_NOISE_RE, "").trim() || null;
 }

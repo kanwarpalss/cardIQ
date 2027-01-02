@@ -29,10 +29,7 @@ import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import { parseTxnEmailWithFallback } from "../src/lib/parsers/registry";
 import { loadExcludedMessageIds } from "../src/lib/excluded-messages";
-import { categorizeFull } from "../src/lib/categorize";
-import { resolveTxnCategory } from "../src/lib/category-taxonomy";
-import { loadCategoryAliases } from "../src/lib/category-taxonomy-store";
-import { cleanMerchant } from "../src/lib/merchant-clean";
+import { loadMerchantFiler } from "../src/lib/merchant-filer";
 import { enrichAmount } from "../src/lib/txn-enrich";
 import { decrypt } from "../src/lib/crypto";
 import { ImapSource, normalizeMojibake, redactOtp } from "../src/lib/gmail/mail-source";
@@ -102,16 +99,13 @@ async function main() {
   const imapUser = s.gmail_user as string;
   const imapPass = decrypt(s.gmail_app_password_encrypted as string);
 
-  const [cardsRes, mappingsRes] = await Promise.all([
+  const [cardsRes, fileMerchant] = await Promise.all([
     sb.from("cards").select("id, last4").eq("user_id", uid),
-    sb.from("merchant_mappings").select("raw_name, normalized_name, category, subcategory").eq("user_id", uid),
+    loadMerchantFiler(sb, uid),
   ]);
   if (cardsRes.error) throw new Error(cardsRes.error.message);
-  if (mappingsRes.error) throw new Error(mappingsRes.error.message);
 
   const cardByLast4 = new Map((cardsRes.data || []).map((c) => [c.last4 as string, c.id as string]));
-  const merchantMap = new Map((mappingsRes.data || []).map((m) => [(m.raw_name as string).toLowerCase(), m]));
-  const categoryAliases = await loadCategoryAliases(sb, uid);
 
   for (const c of CARD_ROWS) {
     if (cardByLast4.has(c.last4)) {
@@ -172,19 +166,10 @@ async function main() {
       console.log(`  NOTE ${mail.id}: email is dated ${istDay(txnAt)}, its text says ${istDay(parsed.txn_at)}. Using the email date, as the sync does.`);
     }
 
-    const rawKey = parsed.merchant_raw?.toLowerCase() ?? "";
-    const cleaned = cleanMerchant(parsed.merchant_raw);
-    const cleanedKey = cleaned?.toLowerCase() ?? "";
-    const mapping = (rawKey ? merchantMap.get(rawKey) : undefined) ?? (cleanedKey ? merchantMap.get(cleanedKey) : undefined);
-    const merchant = (mapping?.normalized_name as string | undefined) ?? cleaned ?? null;
-    const { category, subcategory } = resolveTxnCategory(
-      mapping as { category?: string | null; subcategory?: string | null } | undefined,
-      categorizeFull(merchant),
-      categoryAliases,
-    );
+    const filed = fileMerchant(parsed.merchant_raw);
 
     const money = parsed.currency ? `${parsed.currency} ${parsed.amount_original}` : `INR ${parsed.amount_inr}`;
-    const line = `${istDay(txnAt)}  ...${parsed.card_last4}  ${parsed.txn_type.padEnd(6)}  ${money.padEnd(14)}  ${merchant ?? "(no merchant)"}  [${category}]${parsed.low_confidence ? "  LOW-CONFIDENCE" : ""}`;
+    const line = `${istDay(txnAt)}  ...${parsed.card_last4}  ${parsed.txn_type.padEnd(6)}  ${money.padEnd(14)}  ${filed.merchant ?? "(no merchant)"}  [${filed.category}]${parsed.low_confidence ? "  LOW-CONFIDENCE" : ""}`;
 
     if (fromDump) {
       // Same purchase already stored under another id: a forwarded copy.
@@ -226,9 +211,7 @@ async function main() {
           original_currency: enriched.original_currency,
           original_amount: enriched.original_amount,
           low_confidence: parsed.low_confidence ?? false,
-          merchant,
-          category,
-          subcategory,
+          ...filed,
           txn_type: parsed.txn_type,
           txn_at: txnAt.toISOString(),
           gmail_message_id: mail.id,

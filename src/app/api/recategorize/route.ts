@@ -1,17 +1,16 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { categorizeFull } from "@/lib/categorize";
-import { resolveTxnCategory } from "@/lib/category-taxonomy";
-import { loadCategoryAliases } from "@/lib/category-taxonomy-store";
-import { cleanMerchant } from "@/lib/merchant-clean";
+import { loadMerchantFiler } from "@/lib/merchant-filer";
+import { isInstamartReceipt, SWIGGY, type ReceiptLink } from "@/lib/merchant-file";
 import { tryAllParsers } from "@/lib/parsers/registry";
+import { fetchAllPaginated } from "@/lib/paginate";
 import { isMissingColumnError } from "@/lib/supabase/errors";
 
 // Re-process all stored transactions:
 //   1. Re-parse from raw_subject + raw_body (in case parser improved)
-//   2. Apply user-defined merchant mappings
-//   3. Apply latest cleanMerchant + categorize rules (category + subcategory),
-//      then the user's category renames/deletes (migration 025)
+//   2. Name and file it with loadMerchantFiler(): the user's own rules, then
+//      the latest built-in ones, then their category renames/deletes
+//   3. Call a Swiggy charge Instamart where its confirmed receipt says so
 //
 // A transaction whose category the user picked by hand (category_manual,
 // migration 025) keeps that category — only its merchant name is refreshed.
@@ -29,31 +28,15 @@ export async function POST() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  // Probe for migration 012 once; degrade to category-only if not applied.
-  type MappingRow = { raw_name: string; normalized_name: string; category: string; subcategory?: string | null };
-  let mappingsRaw: MappingRow[] = [];
-  let hasSubcategory = true;
-  {
-    const res = await supabase
-      .from("merchant_mappings")
-      .select("raw_name, normalized_name, category, subcategory")
-      .eq("user_id", user.id);
-    if (res.error && isMissingColumnError(res.error, "subcategory")) {
-      hasSubcategory = false;
-      const legacy = await supabase
-        .from("merchant_mappings")
-        .select("raw_name, normalized_name, category")
-        .eq("user_id", user.id);
-      mappingsRaw = (legacy.data ?? []) as MappingRow[];
-    } else {
-      mappingsRaw = (res.data ?? []) as MappingRow[];
-    }
-  }
+  const fileMerchant = await loadMerchantFiler(supabase, user.id);
+  // Left out on a pre-012 database, so these updates stay category-only there.
+  const hasSubcategory = "subcategory" in fileMerchant(null);
 
-  const merchantMap = new Map(
-    mappingsRaw.map((m) => [m.raw_name.toLowerCase(), m])
-  );
-  const categoryAliases = await loadCategoryAliases(supabase, user.id);
+  const receipts = await fetchAllPaginated<ReceiptLink>(async (from, size) =>
+    supabase.from("orders").select("merchant_name, txn_id, duplicate_of, review_status", from === 0 ? { count: "exact" } : undefined)
+      .eq("user_id", user.id).ilike("merchant_name", "%instamart%").order("id").range(from, from + size - 1));
+  if (receipts.error) return NextResponse.json({ error: receipts.error.message }, { status: 500 });
+  const groceries = new Set(receipts.rows.filter(isInstamartReceipt).map((o) => o.txn_id));
 
   const PAGE = 500;
   let from = 0;
@@ -86,14 +69,14 @@ export async function POST() {
       const reparsed = tryAllParsers(t.raw_subject || "", t.raw_body || "", "");
       const rawMerchant = reparsed?.merchant_raw ?? null;
 
-      const mapping = rawMerchant ? merchantMap.get(rawMerchant.toLowerCase()) : undefined;
-      const cleaned = cleanMerchant(rawMerchant);
-      const newMerchant = mapping?.normalized_name ?? cleaned ?? t.merchant;
+      const named = fileMerchant(rawMerchant, t.merchant);
+      const filed = named.merchant === SWIGGY && groceries.has(t.id) ? fileMerchant("Instamart") : named;
+      const newMerchant = filed.merchant ?? t.merchant;
 
       const manual = t.category_manual === true;
       const resolved = manual
         ? { category: t.category, subcategory: t.subcategory ?? null }
-        : resolveTxnCategory(mapping, categorizeFull(newMerchant), categoryAliases);
+        : { category: filed.category, subcategory: filed.subcategory ?? null };
       if (manual) keptManual++;
 
       const subChanged = hasSubcategory && resolved.subcategory !== (t.subcategory ?? null);

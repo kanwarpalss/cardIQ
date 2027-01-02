@@ -7,7 +7,7 @@
  *
  * Exists so a parser fix can be verified against real synced data (TEST-02)
  * and backfilled without needing an authenticated HTTP request — reuses the
- * shared enrichAmount/categorize/cleanMerchant chokepoints so it can never
+ * shared enrichAmount/loadMerchantFiler chokepoints so it can never
  * disagree with the live write paths (see txn-enrich.ts's header comment
  * for why that file exists).
  *
@@ -22,10 +22,7 @@ for (const line of readFileSync(join(process.cwd(), ".env.local"), "utf8").split
 import { createClient } from "@supabase/supabase-js";
 import { parseTxnEmailWithFallback, type ParsedTxn } from "../src/lib/parsers/registry";
 import { loadExcludedMessageIds } from "../src/lib/excluded-messages";
-import { categorizeFull } from "../src/lib/categorize";
-import { resolveTxnCategory } from "../src/lib/category-taxonomy";
-import { loadCategoryAliases } from "../src/lib/category-taxonomy-store";
-import { cleanMerchant } from "../src/lib/merchant-clean";
+import { loadMerchantFiler } from "../src/lib/merchant-filer";
 import { enrichAmount } from "../src/lib/txn-enrich";
 import { normalizeMojibake } from "../src/lib/gmail/mail-source";
 
@@ -37,15 +34,13 @@ async function main() {
   const { data: s } = await sb.from("user_settings").select("user_id").limit(1).single();
   const uid = s!.user_id as string;
 
-  const [cardsRes, mappingsRes] = await Promise.all([
+  const [cardsRes, fileMerchant] = await Promise.all([
     sb.from("cards").select("id, last4").eq("user_id", uid),
-    sb.from("merchant_mappings").select("raw_name, normalized_name, category").eq("user_id", uid),
+    loadMerchantFiler(sb, uid),
   ]);
   const cardByLast4 = new Map((cardsRes.data || []).map((c) => [c.last4, c.id]));
   const knownLast4s = new Set((cardsRes.data || []).map((c) => c.last4));
   const excludedIds = await loadExcludedMessageIds(sb, uid);
-  const merchantMap = new Map((mappingsRes.data || []).map((m) => [m.raw_name.toLowerCase(), m]));
-  const categoryAliases = await loadCategoryAliases(sb, uid);
 
   type Row = { gmail_message_id: string; raw_subject: string; raw_body: string; raw_from: string; internal_date: number | null };
   const rows: Row[] = [];
@@ -79,16 +74,11 @@ async function main() {
     newlyParsed++;
 
     const cardId = cardByLast4.get(parsed.card_last4) ?? null;
-    const rawKey = parsed.merchant_raw?.toLowerCase() ?? "";
-    const cleaned = cleanMerchant(parsed.merchant_raw);
-    const cleanedK = cleaned?.toLowerCase() ?? "";
-    const mapping = (rawKey && merchantMap.get(rawKey)) || (cleanedK && merchantMap.get(cleanedK)) || null;
-    const merchant = mapping?.normalized_name ?? cleaned ?? null;
-    const { category } = resolveTxnCategory(mapping, categorizeFull(merchant), categoryAliases);
+    const filed = fileMerchant(parsed.merchant_raw);
     const txnAt = row.internal_date ? new Date(row.internal_date) : parsed.txn_at;
 
     if (samples.length < 20) {
-      samples.push(`  [${txnAt.toISOString().slice(0, 10)}] ${parsed.txn_type} ₹${parsed.amount_inr} ${merchant ?? "(no merchant)"} — card ...${parsed.card_last4}${parsed.low_confidence ? " [low-confidence]" : ""}`);
+      samples.push(`  [${txnAt.toISOString().slice(0, 10)}] ${parsed.txn_type} ₹${parsed.amount_inr} ${filed.merchant ?? "(no merchant)"} — card ...${parsed.card_last4}${parsed.low_confidence ? " [low-confidence]" : ""}`);
     }
 
     if (!APPLY) continue;
@@ -105,8 +95,7 @@ async function main() {
           original_currency: enriched.original_currency,
           original_amount: enriched.original_amount,
           low_confidence: parsed.low_confidence ?? false,
-          merchant,
-          category,
+          ...filed,
           txn_type: parsed.txn_type,
           txn_at: txnAt.toISOString(),
           gmail_message_id: row.gmail_message_id,

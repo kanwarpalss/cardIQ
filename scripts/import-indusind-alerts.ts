@@ -18,14 +18,11 @@ import { config } from "dotenv";
 config({ path: ".env.local", quiet: true });
 
 import { createClient } from "@supabase/supabase-js";
-import { categorizeFull } from "../src/lib/categorize";
-import { resolveTxnCategory } from "../src/lib/category-taxonomy";
-import { loadCategoryAliases } from "../src/lib/category-taxonomy-store";
 import { decrypt } from "../src/lib/crypto";
 import { loadExcludedMessageIds } from "../src/lib/excluded-messages";
 import { ImapSource } from "../src/lib/gmail/mail-source";
 import { stripHtml } from "../src/lib/gmail/strip";
-import { cleanMerchant } from "../src/lib/merchant-clean";
+import { loadMerchantFiler } from "../src/lib/merchant-filer";
 import { parseTxnEmail } from "../src/lib/parsers/registry";
 import { matchLines, type DbTxn, type StmtLineRef } from "../src/lib/statements/reconcile";
 
@@ -110,19 +107,13 @@ async function main() {
       detail: `${m.line.cardLast4} ${m.line.date} debit ${m.line.amount}`,
     })), { onConflict: "user_id,gmail_message_id" }).select("gmail_message_id"));
   }
-  const mappings = must(await sb.from("merchant_mappings").select("raw_name, normalized_name, category, subcategory").eq("user_id", uid).limit(1000));
-  const byName = new Map(mappings.map((m) => [String(m.raw_name).toLowerCase(), m]));
-  const aliases = await loadCategoryAliases(sb, uid);
+  const fileMerchant = await loadMerchantFiler(sb, uid);
   let added = 0;
   for (const a of missing) {
-    const cleaned = cleanMerchant(a.parsed.merchant_raw);
-    const mapping = byName.get((a.parsed.merchant_raw ?? "").toLowerCase()) ?? byName.get((cleaned ?? "").toLowerCase());
-    const merchant = (mapping?.normalized_name as string | undefined) ?? cleaned ?? null;
-    const filed = resolveTxnCategory(mapping as { category?: string | null; subcategory?: string | null } | undefined, categorizeFull(merchant), aliases);
     const row = must(await sb.from("transactions").upsert({
       user_id: uid, card_id: cardIds.get(a.parsed.card_last4) ?? null, card_last4: a.parsed.card_last4,
       amount_inr: a.parsed.amount_inr, original_currency: "INR", original_amount: a.parsed.amount_inr, low_confidence: false,
-      merchant, category: filed.category, subcategory: filed.subcategory, txn_type: a.parsed.txn_type, txn_at: a.parsed.txn_at.toISOString(),
+      ...fileMerchant(a.parsed.merchant_raw), txn_type: a.parsed.txn_type, txn_at: a.parsed.txn_at.toISOString(),
       gmail_message_id: a.mail.id, raw_subject: a.mail.subject, raw_body: a.body,
     }, { onConflict: "user_id,gmail_message_id", ignoreDuplicates: true }).select("id"));
     added += row!.length;

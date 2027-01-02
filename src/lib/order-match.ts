@@ -83,7 +83,7 @@ const WINDOW_DAYS_WITH_AMOUNT = 5;
 // D2C sources (shopify/generic) have no fixed hint — their affinity comes from
 // the brand name in the order email overlapping the bank descriptor.
 const SOURCE_HINTS: Partial<Record<OrderSource, string[]>> = {
-  swiggy:    ["swiggy", "bundl", "bundltechnologie"],
+  swiggy:    ["swiggy", "bundl", "bundltechnologie", "instamart"],
   zomato:    ["zomato", "eternal"],
   bigbasket: ["bigbasket", "big basket", "bbnow", "bb now", "innovative retail"],
   amazon:    ["amazon", "amzn"],

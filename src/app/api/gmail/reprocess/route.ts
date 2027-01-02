@@ -3,10 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { decrypt } from "@/lib/crypto";
 import { parseTxnEmailWithFallback, type ParsedTxn } from "@/lib/parsers/registry";
 import { loadExcludedMessageIds } from "@/lib/excluded-messages";
-import { categorizeFull } from "@/lib/categorize";
-import { resolveTxnCategory } from "@/lib/category-taxonomy";
-import { loadCategoryAliases } from "@/lib/category-taxonomy-store";
-import { cleanMerchant } from "@/lib/merchant-clean";
+import { loadMerchantFiler } from "@/lib/merchant-filer";
 import { enrichAmount } from "@/lib/txn-enrich";
 
 /**
@@ -94,16 +91,14 @@ export async function POST(req: Request) {
   const online = body?.online === true;
   const limit  = Math.min(parseInt(body?.limit ?? "5000", 10), 10000);
 
-  // Cards & merchant mappings (mirrors sync route).
-  const [cardsRes, mappingsRes] = await Promise.all([
+  // Cards & merchant rules (mirrors sync route).
+  const [cardsRes, fileMerchant] = await Promise.all([
     supabase.from("cards").select("id, last4").eq("user_id", user.id),
-    supabase.from("merchant_mappings").select("raw_name, normalized_name, category").eq("user_id", user.id),
+    loadMerchantFiler(supabase, user.id),
   ]);
   const cardByLast4 = new Map((cardsRes.data || []).map((c) => [c.last4, c.id]));
   const knownLast4s = new Set((cardsRes.data || []).map((c) => c.last4));
   const excludedIds = await loadExcludedMessageIds(supabase, user.id);
-  const merchantMap = new Map((mappingsRes.data || []).map((m) => [m.raw_name.toLowerCase(), m]));
-  const categoryAliases = await loadCategoryAliases(supabase, user.id);
 
   const stream = new ReadableStream({
     async start(controller) {
@@ -231,13 +226,6 @@ export async function POST(req: Request) {
         if (!parsed) return;
         const cardId = cardByLast4.get(parsed.card_last4) ?? null;
 
-        const rawKey   = parsed.merchant_raw?.toLowerCase() ?? "";
-        const cleaned  = cleanMerchant(parsed.merchant_raw);
-        const cleanedK = cleaned?.toLowerCase() ?? "";
-        const mapping  = (rawKey && merchantMap.get(rawKey)) || (cleanedK && merchantMap.get(cleanedK)) || null;
-        const merchant = mapping?.normalized_name ?? cleaned ?? null;
-        const { category } = resolveTxnCategory(mapping, categorizeFull(merchant), categoryAliases);
-
         const txnAt = internalDate > 0 ? new Date(internalDate) : parsed.txn_at;
 
         const enriched = await enrichAmount(supabase, parsed, txnAt);
@@ -253,8 +241,7 @@ export async function POST(req: Request) {
               original_currency: enriched.original_currency,
               original_amount:   enriched.original_amount,
               low_confidence: parsed.low_confidence ?? false,
-              merchant,
-              category,
+              ...fileMerchant(parsed.merchant_raw),
               txn_type: parsed.txn_type,
               txn_at: txnAt.toISOString(),
               gmail_message_id: msgId,

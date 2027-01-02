@@ -7,6 +7,11 @@
 //
 // Rules without a subcategory leave it null — the txn renders as just the
 // category. Every keyword lives in exactly ONE rule (ARCH-04).
+//
+// A keyword matches whole words (a plural "s" is fine). Matching letters inside
+// a word filed Licious under insurance ("lic"), Froyo under hotels ("oyo") and
+// every "… Hospitality" restaurant under hospitals. Keywords banks run together
+// with other text are listed in RUN_TOGETHER.
 
 export const CATEGORY_RULES: readonly { category: string; subcategory?: string; keywords: string[] }[] = [
   {
@@ -15,12 +20,32 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
     keywords: ["red giraffe", "nobroker", "no broker", "magicbricks", "rent payment", "housingedge"],
   },
   {
+    // Bought through a card portal: file it by what it is, above the portal rule.
+    category: "Travel",
+    subcategory: "Flights",
+    keywords: ["flight via", "ct flight", "emt flight", "yatra flight", "twp flight"],
+  },
+  {
+    category: "Healthcare",
+    subcategory: "Pharmacy",
+    keywords: ["pharmeasy"],
+  },
+  {
+    category: "Shopping",
+    keywords: ["igp", "igp com"],
+  },
+  {
     category: "Vouchers & Rewards",
-    keywords: ["gyftr", "gyfter", "smartbuy", "voucher", "wogo"],
+    keywords: ["gyftr", "gyfter", "smartbuy", "voucher", "wogo", "ishop", "qwikcilver"],
   },
   {
     category: "Pets",
-    keywords: ["heads up for tails", "huft", "supertails", "petsworld", "dogspot", "wiggles"],
+    subcategory: "Vet & Grooming",
+    keywords: ["pet hospital", "pet clinic"],
+  },
+  {
+    category: "Pets",
+    keywords: ["petcart", "pet solutions", "heads up for tails", "huft", "supertails", "petsworld", "dogspot", "wiggles"],
   },
   {
     category: "Sports & Fitness",
@@ -39,7 +64,7 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
   {
     category: "Financial",
     subcategory: "CRED Payments",
-    keywords: ["cred ", "cred store", "cred ecom", "cred club", "cred cash"],
+    keywords: ["cred"],
   },
   {
     // Quick commerce BEFORE the food-delivery rule: "Swiggy Instamart"
@@ -54,9 +79,15 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
     keywords: ["starbucks", "third wave", "blue tokai", "chaayos", "cafe", "coffee", "barista"],
   },
   {
+    // A table booked through Swiggy is not a delivery, and a pizzeria named
+    // "… Bakery" is not a dessert shop.
+    category: "Dining",
+    keywords: ["swiggy dineout", "dineout", "district dining", "eazydiner", "pizza bakery", "foods and hospital", "fried heads"],
+  },
+  {
     category: "Dining",
     subcategory: "Food Delivery",
-    keywords: ["swiggy", "zomato", "eatsure", "foodpanda"],
+    keywords: ["swiggy", "zomato", "uber eats", "eatsure", "foodpanda"],
   },
   {
     category: "Dining",
@@ -66,7 +97,7 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
   {
     category: "Dining",
     keywords: [
-      "domino", "mcdonald", "kfc",
+      "domino", "mcdonald", "mc donald", "kfc", "chipotle", "panera", "krispy kreme", "chai point", "jubilant foodworks",
       "subway", "pizza", "burger", "bistro", "dhaba",
       "barbeque", "big chill", "social offline", "punjab grill", "wendy", "haldiram",
       "restaurant", "kitchen", "eatery", "diner",
@@ -78,49 +109,65 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
     keywords: [
       "bigbasket", "dmart", "d-mart", "d mart",
       "nature's basket", "natures basket", "reliance smart", "reliance fresh",
-      "spencer", "jiomart", "more supermarket", "star bazaar",
+      "spencer", "jiomart", "more supermarket", "star bazaar", "supermarket", "super market",
+      "super store", "superstore", "hypermarket", "nilgiris", "safeway", "costco", "migros",
     ],
   },
   {
     category: "Groceries",
-    keywords: ["freshmenu"],
+    subcategory: "Fruits & Vegetables",
+    keywords: ["pazhamudir", "pazhamudhir"],
+  },
+  {
+    category: "Groceries",
+    keywords: ["freshmenu", "licious", "meatigo", "freshtohome", "fipola", "the whole truth"],
   },
   {
     category: "Travel",
     subcategory: "Flights",
     keywords: [
-      "indigo", "interglobe", "air india", "vistara", "spicejet", "akasa", "go first",
-      "airlines", "airways",
+      "indigo", "interglobe", "air india", "vistara", "spicejet", "akasa", "go first", "ryanair",
+      "airline", "airways", "turkish air",
     ],
   },
   {
     category: "Travel",
     subcategory: "Hotels",
-    keywords: ["marriott", "taj hotels", "ihg", "hyatt", "hilton", "oyo", "airbnb"],
+    keywords: [
+      "marriott", "taj hotels", "ihg", "hyatt", "hilton", "oyo", "airbnb", "sheraton", "mercure", "sarovar",
+      "novotel", "sofitel", "fairfield", "holiday inn", "hampton inn", "intercontinental", "shangri-la", "conrad",
+      "howard johnson", "itc grand chola", "crown plaza", "crowne plaza",
+    ],
   },
   {
     category: "Travel",
     subcategory: "Lounges",
-    keywords: ["lounge"],
+    keywords: ["lounge", "dreamfolks", "plaza premium", "080 international", "blr international"],
   },
   {
     category: "Travel",
-    keywords: ["makemytrip", "mmt", "goibibo", "yatra", "cleartrip", "airport", "travel edge", "wernost"],
+    subcategory: "Visa Fees",
+    keywords: ["vfs", "vfs global", "ukvi"],
+  },
+  {
+    category: "Travel",
+    keywords: ["makemytrip", "mmt", "goibibo", "yatra", "cleartrip", "airport", "travel edge",
+      "hertz", "sixt", "europcar", "rent-a-car", "rent a car"],
   },
   {
     category: "Transport",
     subcategory: "Cabs",
-    keywords: ["uber", "ola ", "rapido", "meru", "blablacar", "namma yatri"],
+    keywords: ["uber", "ola", "rapido", "meru", "blablacar", "namma yatri", "gojek", "grabtax", "tada ride", "blusmar", "quick ride", "goa miles"],
   },
   {
     category: "Transport",
     subcategory: "Metro & Rail",
-    keywords: ["metro", "irctc"],
+    keywords: ["metro rail", "namma metro", "irctc", "indian railway", "bus/mrt", "tfl", "lner", "sbb"],
   },
   {
     category: "Transport",
     subcategory: "Bus",
-    keywords: ["redbus"],
+    keywords: ["redbus", "roadways"],
   },
   {
     category: "Transport",
@@ -142,13 +189,13 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
   {
     category: "Entertainment",
     subcategory: "Movies & Events",
-    keywords: ["bookmyshow", "bms", "pvr", "inox"],
+    keywords: ["bookmyshow", "bms", "pvr", "inox", "cinema", "cinepolis", "paytm insider"],
   },
   {
     category: "Transport",
     subcategory: "Fuel",
     keywords: [
-      "petrol", "hpcl", "indian oil", "iocl", "bpcl", "bharat petroleum",
+      "petrol", "petroleum", "fuel", "service station", "adani totalenergies", "hpcl", "indian oil", "iocl", "bpcl", "bharat petroleum",
       "shell", "essar oil", "reliance petrol",
     ],
   },
@@ -157,12 +204,12 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
     // and "pharmacy" and must land in Pharmacy.
     category: "Healthcare",
     subcategory: "Pharmacy",
-    keywords: ["medplus", "netmeds", "1mg", "tata 1mg", "pharmacy", "chemist"],
+    keywords: ["medplus", "netmeds", "1mg", "tata 1mg", "pharmacy", "chemist", "medicos"],
   },
   {
     category: "Healthcare",
     subcategory: "Diagnostics",
-    keywords: ["thyrocare", "lal path", "metropolis"],
+    keywords: ["thyrocare", "lal pathlabs", "metropolis"],
   },
   {
     category: "Healthcare",
@@ -182,8 +229,10 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
     category: "Shopping",
     subcategory: "Fashion",
     keywords: [
-      "myntra", "ajio", "h&m", "zara", "uniqlo", "westside",
-      "lifestyle", "shoppers stop", "pantaloons", "max fashion",
+      "myntra", "ajio", "h&m", "zara", "uniqlo", "westside", "zudio", "marks and spencer", "levi's", "nike",
+      "puma", "adidas", "skechers", "crocs", "under armour", "tommy hilfiger", "calvin klein", "ralph lauren",
+      "brooks brothers", "michael kors", "lacoste", "birkenstock", "bata", "metro brand", "damensch", "vero moda",
+      "manyavar", "nykaa fashion", "lifestyle", "shoppers stop", "pantaloons", "max fashion",
     ],
   },
   {
@@ -193,12 +242,27 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
   },
   {
     category: "Shopping",
-    subcategory: "Electronics",
-    keywords: ["boat", "samsung", "apple", "croma", "reliance digital"],
+    subcategory: "Home",
+    keywords: ["ikea"],
   },
   {
     category: "Shopping",
-    keywords: ["decathlon"],
+    subcategory: "Watches",
+    keywords: ["ethos"],
+  },
+  {
+    category: "Shopping",
+    subcategory: "Cars",
+    keywords: ["apple auto", "volkswagen"],
+  },
+  {
+    category: "Shopping",
+    subcategory: "Electronics",
+    keywords: ["boat", "samsung", "apple", "appleindia", "croma", "reliance digital"],
+  },
+  {
+    category: "Shopping",
+    keywords: ["decathlon", "duty free", "flemingo", "three sixty"],
   },
   {
     // FASTag above the bills rule: "Airtel FASTag recharge" is a toll, not a
@@ -212,7 +276,7 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
     category: "Home & Bills",
     keywords: [
       "electricity", "bescom", "tata power", "adani electric",
-      "airtel", "jio", "vi ", "vodafone", "bsnl", "tata sky",
+      "airtel", "jio", "vi", "vodafone", "hathway", "tata play", "bsnl", "tata sky",
       "dish tv", "d2h", "recharge", "broadband",
     ],
   },
@@ -226,12 +290,12 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
   {
     category: "Financial",
     subcategory: "Bank Fees",
-    keywords: ["bank fees"],
+    keywords: ["bank fees", "foreign currency fee"],
   },
   {
     category: "Financial",
     subcategory: "Insurance",
-    keywords: ["insurance", "lic", "hdfc life", "icici pru", "sbi life"],
+    keywords: ["insurance", "lic", "hdfc ergo", "tata aig", "acko", "go digit", "bajaj general", "royal sundaram", "max life", "hdfc life", "icici pru", "sbi life"],
   },
   {
     category: "Financial",
@@ -246,26 +310,40 @@ export const CATEGORY_RULES: readonly { category: string; subcategory?: string; 
   },
   {
     category: "Financial",
+    subcategory: "EMI",
     keywords: ["emi"],
   },
   {
     category: "Vouchers & Rewards",
     subcategory: "Reward Credits",
     keywords: [
-      "icici reward", "reward 360", "reward points",
+      "icici reward", "reward points",
     ],
   },
 ];
+
+// Names banks run together with a city, a company ending or a gateway.
+const RUN_TOGETHER = new Set([
+  "smartbuy", "gyftr", "bookmyshow", "bigbasket", "instamart", "swiggy", "zomato", "flipkart", "eazydiner",
+  "insurance", "restaurant", "broadband", "lounge", "theobroma", "cafe", "pizza",
+]);
+
+const MATCHERS = CATEGORY_RULES.map((rule) => ({
+  rule,
+  // No \\b: it would stop at the "&" in "H&M" and the "'" in "Levi's".
+  test: new RegExp(rule.keywords.map((k) => {
+    const text = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return RUN_TOGETHER.has(k) ? text : `(?<![a-z0-9])${text}s?(?![a-z0-9])`;
+  }).join("|")),
+}));
 
 export type CategoryResult = { category: string; subcategory: string | null };
 
 export function categorizeFull(merchant: string | null | undefined): CategoryResult {
   if (!merchant) return { category: "Uncategorized", subcategory: null };
   const lower = merchant.toLowerCase();
-  for (const rule of CATEGORY_RULES) {
-    if (rule.keywords.some((k) => lower.includes(k))) {
-      return { category: rule.category, subcategory: rule.subcategory ?? null };
-    }
+  for (const { rule, test } of MATCHERS) {
+    if (test.test(lower)) return { category: rule.category, subcategory: rule.subcategory ?? null };
   }
   return { category: "Uncategorized", subcategory: null };
 }

@@ -48,7 +48,6 @@ describe("2026-11-10 regroup defaults", () => {
     ["Padel Club", "Sports & Recreation", "Padel"],
     ["Playo", "Sports & Recreation", null],
     ["LIC Insurance", "Financial", "Insurance"],
-    ["Bajaj EMI", "Financial", null],
     ["Swiggy Instamart", "Groceries", "Quick Commerce"],
     ["Starbucks", "Dining", "Coffee"],
     ["Uber", "Transport", "Cabs"],

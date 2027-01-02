@@ -38,9 +38,9 @@ export type KnownCategory = (typeof CATEGORIES)[number];
 export const SUBCATEGORIES: Record<KnownCategory, readonly string[]> = {
   "Dining":             ["Coffee", "Food Delivery", "Restaurants", "Desserts", "Bars & Pubs"],
   "Groceries":          ["Quick Commerce", "Supermarket", "Fruits & Vegetables"],
-  "Shopping":           ["Marketplace", "Fashion", "Electronics", "Beauty", "Home", "Jewellery"],
+  "Shopping":           ["Marketplace", "Fashion", "Electronics", "Beauty", "Home", "Jewellery", "Watches", "Cars"],
   "Transport":          ["Cabs", "Auto", "Metro & Rail", "Bus", "Fuel", "FASTag"],
-  "Travel":             ["Flights", "Hotels", "Packages", "Lounges"],
+  "Travel":             ["Flights", "Hotels", "Packages", "Lounges", "Visa Fees"],
   "Home & Bills":       ["Rent", "Electricity", "Mobile & Broadband", "DTH"],
   "Entertainment":      ["Streaming", "Movies & Events", "Music"],
   "Sports & Fitness":   ["Pickleball", "Padel", "Gym & Fitness", "Equipment"],

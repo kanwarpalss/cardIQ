@@ -2,10 +2,10 @@ import { readdirSync, readFileSync, statSync } from "fs";
 import { join } from "path";
 import { describe, expect, it } from "vitest";
 
-// Every path that assigns a category to a transaction must go through
-// resolveTxnCategory(), which applies the user's renames/deletes (migration
-// 025). A path that calls the keyword rules directly would quietly bring a
-// renamed or deleted category back on the next sync/backfill/reprocess.
+// A charge is named and filed in one place: fileMerchant() in merchant-file.ts,
+// loaded with the user's rules and renames by loadMerchantFiler(). Eight copies
+// of that logic had drifted: most dropped the subcategory, one ignored the
+// user's rules, and any of them could bring a renamed category back (migration 025).
 const root = join(__dirname, "..", "..");
 const files = (dir: string): string[] =>
   readdirSync(dir).flatMap((n) => {
@@ -14,29 +14,29 @@ const files = (dir: string): string[] =>
     return /\.tsx?$/.test(n) && !/\.test\.tsx?$/.test(n) ? [p] : [];
   });
 
-const RULE_CALL = /\bcategorize(Full)?\(/;
-const OWNERS = ["src/lib/categorize.ts", "src/lib/category-taxonomy.ts"];
+const OWNERS = ["src/lib/categorize.ts", "src/lib/category-taxonomy.ts", "src/lib/merchant-clean.ts", "src/lib/merchant-file.ts"];
+const sources = [...files(join(root, "src")), ...files(join(root, "scripts"))]
+  .map((path) => ({ rel: path.slice(root.length + 1), text: readFileSync(path, "utf8") }));
 
-describe("category renames apply on every ingest path", () => {
-  const callers = [...files(join(root, "src")), ...files(join(root, "scripts"))]
-    .map((path) => ({ rel: path.slice(root.length + 1), text: readFileSync(path, "utf8") }))
-    .filter(({ rel, text }) => !OWNERS.includes(rel) && RULE_CALL.test(text));
+// Turning a bank email into a charge, or filing a stored one again.
+const SAVES_CHARGES = /parseTxnEmail(?:WithFallback)?\(|tryAllParsers\(/;
+const WRITES_CHARGES = /from\("transactions"\)\s*\.(?:upsert|insert|update)\(/;
 
-  it("finds the known ingest paths", () => {
-    expect(callers.length).toBeGreaterThanOrEqual(7);
+describe("every path that saves a charge names and files it the same way", () => {
+  const savers = sources.filter(({ text }) => SAVES_CHARGES.test(text) && WRITES_CHARGES.test(text));
+
+  it("finds the known paths", () => {
+    expect(savers.length).toBeGreaterThanOrEqual(7);
   });
 
-  it("each one resolves through resolveTxnCategory with the user's aliases", () => {
-    const unguarded = callers
-      .filter(({ text }) => !text.includes("resolveTxnCategory(") || !text.includes("loadCategoryAliases("))
-      .map(({ rel }) => rel);
-    expect(unguarded).toEqual([]);
+  it("each one uses loadMerchantFiler()", () => {
+    expect(savers.filter(({ text }) => !text.includes("loadMerchantFiler(")).map(({ rel }) => rel)).toEqual([]);
   });
 
-  it("no path still reads a mapping's category directly in front of the rules", () => {
-    const stale = callers
-      .filter(({ text }) => /mapping\??\.category[^;\n]*\?\?\s*(ruled\.category|categorize)/.test(text))
+  it("nothing else reaches for the naming or category rules directly", () => {
+    const direct = sources
+      .filter(({ rel, text }) => !OWNERS.includes(rel) && /\b(?:categorize(?:Full)?|cleanMerchant|resolveTxnCategory)\(/.test(text))
       .map(({ rel }) => rel);
-    expect(stale).toEqual([]);
+    expect(direct).toEqual([]);
   });
 });

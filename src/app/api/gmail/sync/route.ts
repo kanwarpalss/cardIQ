@@ -5,11 +5,7 @@ import { friendlyGmailSyncError } from "@/lib/gmail/errors";
 import { unseenGmailCandidates } from "@/lib/gmail/seen-candidates";
 import { parseTxnEmailWithFallback } from "@/lib/parsers/registry";
 import { loadExcludedMessageIds } from "@/lib/excluded-messages";
-import { categorizeFull } from "@/lib/categorize";
-import { resolveTxnCategory } from "@/lib/category-taxonomy";
-import { loadCategoryAliases } from "@/lib/category-taxonomy-store";
-import { isMissingColumnError } from "@/lib/supabase/errors";
-import { cleanMerchant } from "@/lib/merchant-clean";
+import { loadMerchantFiler } from "@/lib/merchant-filer";
 import { enrichAmount } from "@/lib/txn-enrich";
 import { BANK_EMAIL_SENDERS } from "@/lib/cards/registry";
 
@@ -205,19 +201,13 @@ export async function POST(req: Request) {
         }
 
         // Parsing data is only needed once Gmail has an unseen message.
-        const [{ data: cards }, excludedIds, categoryAliases, mappings] = await Promise.all([
+        const [{ data: cards }, excludedIds, fileMerchant] = await Promise.all([
           supabase.from("cards").select("id, last4").eq("user_id", user.id),
           loadExcludedMessageIds(supabase, user.id),
-          loadCategoryAliases(supabase, user.id),
-          supabase.from("merchant_mappings").select("raw_name, normalized_name, category, subcategory").eq("user_id", user.id),
+          loadMerchantFiler(supabase, user.id),
         ]);
         const cardByLast4 = new Map((cards ?? []).map(c => [c.last4, c.id]));
         const knownLast4s = new Set(cardByLast4.keys());
-        // A pre-012 database can still categorize without subcategories.
-        const hasSubcategory = !isMissingColumnError(mappings.error, "subcategory");
-        const mappingsRaw = hasSubcategory ? mappings.data : (await supabase.from("merchant_mappings")
-          .select("raw_name, normalized_name, category").eq("user_id", user.id)).data;
-        const merchantMap = new Map((mappingsRaw ?? []).map(m => [m.raw_name.toLowerCase(), m]));
 
         send(controller, {
           status: "syncing",
@@ -325,19 +315,6 @@ export async function POST(req: Request) {
             const txnAt = dateHeader ? new Date(dateHeader) : parsed.txn_at;
             const cardId = cardByLast4.get(parsed.card_last4) ?? null;
 
-            const rawKey = parsed.merchant_raw?.toLowerCase() ?? "";
-            const cleaned = cleanMerchant(parsed.merchant_raw);
-            const cleanedKey = cleaned?.toLowerCase() ?? "";
-            const mapping =
-              (rawKey ? merchantMap.get(rawKey) : undefined) ??
-              (cleanedKey ? merchantMap.get(cleanedKey) : undefined);
-
-            const merchant = mapping?.normalized_name ?? cleaned ?? null;
-            // A mapping is the user's explicit choice and wins wholesale —
-            // including its subcategory (or deliberate lack of one). Keyword
-            // rules only apply when no mapping exists.
-            const { category, subcategory } = resolveTxnCategory(mapping, categorizeFull(merchant), categoryAliases);
-
             // Centralized foreign-currency handling. enrichAmount looks up the
             // historical FX rate for the txn date when needed, so foreign
             // amounts are stored in INR using the rate that was in effect AT
@@ -358,9 +335,7 @@ export async function POST(req: Request) {
                   // they didn't match a bank-specific parser — amount/merchant
                   // could be a hair off vs. the canonical format.
                   low_confidence: parsed.low_confidence ?? false,
-                  merchant,
-                  category,
-                  ...(hasSubcategory ? { subcategory } : {}),
+                  ...fileMerchant(parsed.merchant_raw),
                   txn_type: parsed.txn_type,
                   txn_at: txnAt.toISOString(),
                   gmail_message_id: msgId,

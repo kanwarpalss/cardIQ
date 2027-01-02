@@ -3,10 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { decrypt } from "@/lib/crypto";
 import { parseTxnEmailWithFallback } from "@/lib/parsers/registry";
 import { loadExcludedMessageIds } from "@/lib/excluded-messages";
-import { categorizeFull } from "@/lib/categorize";
-import { resolveTxnCategory } from "@/lib/category-taxonomy";
-import { loadCategoryAliases } from "@/lib/category-taxonomy-store";
-import { cleanMerchant } from "@/lib/merchant-clean";
+import { loadMerchantFiler } from "@/lib/merchant-filer";
 import { enrichAmount } from "@/lib/txn-enrich";
 import { CARD_REGISTRY } from "@/lib/cards/registry";
 
@@ -98,10 +95,10 @@ export async function POST(req: Request) {
   const years = Math.min(Math.max(parseInt(body?.years ?? DEFAULT_YEARS, 10), 1), MAX_YEARS);
 
   // ── Settings + cards + mappings (load once) ────────────────────────────────
-  const [settingsRes, cardsRes, mappingsRes] = await Promise.all([
+  const [settingsRes, cardsRes, fileMerchant] = await Promise.all([
     supabase.from("user_settings").select("google_refresh_token_encrypted").eq("user_id", user.id).single(),
     supabase.from("cards").select("id, last4").eq("user_id", user.id),
-    supabase.from("merchant_mappings").select("raw_name, normalized_name, category").eq("user_id", user.id),
+    loadMerchantFiler(supabase, user.id),
   ]);
 
   if (!settingsRes.data?.google_refresh_token_encrypted) {
@@ -115,8 +112,6 @@ export async function POST(req: Request) {
   const knownLast4s = new Set((cardsRes.data || []).map((c) => c.last4));
   // Kept in its own table, so it survives the wipe below.
   const excludedIds = await loadExcludedMessageIds(supabase, user.id);
-  const merchantMap = new Map((mappingsRes.data || []).map((m) => [m.raw_name.toLowerCase(), m]));
-  const categoryAliases = await loadCategoryAliases(supabase, user.id);
 
   const gmail = createGmailApi(decrypt(settingsRes.data.google_refresh_token_encrypted));
 
@@ -246,13 +241,6 @@ export async function POST(req: Request) {
               result.parsed++;
 
               const cardId = cardByLast4.get(parsed.card_last4) ?? null;
-              const rawKey = parsed.merchant_raw?.toLowerCase() ?? "";
-              const cleaned = cleanMerchant(parsed.merchant_raw);
-              const cleanedK = cleaned?.toLowerCase() ?? "";
-              const mapping = (rawKey && merchantMap.get(rawKey)) || (cleanedK && merchantMap.get(cleanedK)) || null;
-              const merchant = mapping?.normalized_name ?? cleaned ?? null;
-              const { category } = resolveTxnCategory(mapping, categorizeFull(merchant), categoryAliases);
-
               const txnAt = internalDate > 0 ? new Date(internalDate) : parsed.txn_at;
               const enriched = await enrichAmount(supabase, parsed, txnAt);
 
@@ -267,8 +255,7 @@ export async function POST(req: Request) {
                     original_currency: enriched.original_currency,
                     original_amount:   enriched.original_amount,
                     low_confidence: parsed.low_confidence ?? false,
-                    merchant,
-                    category,
+                    ...fileMerchant(parsed.merchant_raw),
                     txn_type: parsed.txn_type,
                     txn_at: txnAt.toISOString(),
                     gmail_message_id: msgId,

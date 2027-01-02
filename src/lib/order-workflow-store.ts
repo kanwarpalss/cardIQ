@@ -6,6 +6,7 @@ import type { TxnLite } from "./order-match";
 import { voucherIssuer } from "./voucher-match";
 import { parseIshopBooking, type PortalBooking } from "./voucher-limits/limits";
 import { fetchAllPaginated, type PageResult } from "./paginate";
+import { nameInstamartCharges } from "./merchant-filer";
 import { isMissingColumnError } from "./supabase/errors";
 
 /** Always read all pages, in stable order, and fail closed on any read error. */
@@ -76,7 +77,11 @@ export async function reconcileOrderWorkflow(client: SupabaseClient, userId: str
   if (expectedFingerprint && plan.fingerprint !== expectedFingerprint) throw new Error("Order data changed since the preview. Run a fresh dry run before applying.");
   // The atomic RPC protects actual writes. Sending it an empty plan would
   // resend the entire ledger and lock all three tables without saving anything.
-  if (!apply || (plan.orderWrites.length === 0 && plan.voucherWrites.length === 0)) return plan;
+  if (!apply) return plan;
+  if (plan.orderWrites.length === 0 && plan.voucherWrites.length === 0) {
+    await nameInstamartCharges(client, userId, plan.orders, snapshot.txns);
+    return plan;
+  }
   const { error } = await client.rpc("apply_order_workflow", {
     p_user_id: userId,
     p_snapshot: snapshot.databaseSnapshot,
@@ -84,5 +89,6 @@ export async function reconcileOrderWorkflow(client: SupabaseClient, userId: str
     p_voucher_changes: plan.voucherWrites.map(({ id, patch }) => ({ id, patch })),
   });
   if (error) throw new Error(`Payment matching wasn't saved: ${error.message}. Refresh and retry.`);
+  await nameInstamartCharges(client, userId, plan.orders, snapshot.txns);
   return plan;
 }
