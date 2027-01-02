@@ -23,7 +23,7 @@ vi.mock("../gmail/mailbox", () => ({
   }) },
 }));
 vi.mock("../statements/statement-mail", () => ({ cardStatementMails: async () => { if (!world.statements) throw new Error("timed out"); return world.statements; } }));
-vi.mock("../statements/checks", () => ({ loadStatementChecks: async () => { if (!world.checks) throw new Error("damaged"); return { version: 1, user_id: UID, checks: world.checks }; } }));
+vi.mock("../statements/checks", async (original) => ({ ...await original<typeof import("../statements/checks")>(), loadStatementChecks: async () => { if (!world.checks) throw new Error("damaged"); return { version: 1, user_id: UID, checks: world.checks }; } }));
 
 import { controlsFailure, controlsReport, missingStatements, runControls, saveControls } from "./run";
 
@@ -33,7 +33,7 @@ const sb = {
     const t = world.tables[table] ?? { rows: [], error: null };
     const error = t.error ? { message: t.error } : null;
     const q: Record<string, unknown> = {};
-    for (const k of ["select", "eq", "not", "gte", "in", "order", "limit"]) q[k] = () => q;
+    for (const k of ["select", "eq", "not", "gte", "in", "order", "limit", "like"]) q[k] = () => q;
     q.range = async (from: number, to: number) => ({ data: error ? null : t.rows.slice(from, to + 1), count: t.rows.length, error });
     q.single = async () => ({ data: t.rows[0] ?? null, error });
     q.then = (done: (v: unknown) => void) => done({ data: error ? null : t.rows, error });

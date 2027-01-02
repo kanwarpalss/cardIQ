@@ -31,6 +31,19 @@ async function read(user: string, pass: string, query = STATEMENT_MAIL_QUERY): P
 /** Every bank's statement emails since checking began, read fresh. Throws if Gmail fails. */
 export const cardStatementMails = (user: string, pass: string) => read(user, pass, statementQuery(CHECKED_SINCE));
 
+const SCREEN_KEEP_MS = 10 * 60_000;
+const forScreen = new Map<string, { at: number; mails: Promise<StatementMail[]> }>();
+/** The same list for the Statements screen, looked up at most once in ten minutes. */
+export function recentCardStatementMails(user: string, pass: string, now = Date.now()): Promise<StatementMail[]> {
+  const last = forScreen.get(user);
+  if (last && now - last.at < SCREEN_KEEP_MS) return last.mails;
+  const mails = cardStatementMails(user, pass);
+  forScreen.set(user, { at: now, mails });
+  // A failed look isn't kept, so the next one asks again.
+  mails.catch(() => { if (forScreen.get(user)?.mails === mails) forScreen.delete(user); });
+  return mails;
+}
+
 /** Statement emails' senders, subjects, times and file names. Falls back to the last good look if Gmail fails. */
 export async function statementMails(user: string, pass: string, now = Date.now()): Promise<StatementMail[]> {
   const last = kept.get(user);

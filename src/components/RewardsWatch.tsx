@@ -5,6 +5,8 @@ import type { RewardAlert, RewardsReport } from "@/lib/rewards/types";
 import type { NoticeDecision, RewardNotice } from "@/lib/rewards/alert-decisions";
 import { expiryDays } from "@/lib/rewards/dates";
 import { voucherChangeEvent } from "@/lib/vouchers-cache";
+import { hideAlerts, REWARDS_ALERTS, showAlerts, useHiddenAlerts } from "@/lib/hidden-alerts";
+import { HideButton } from "./HideAlert";
 
 type WatchData = {
   report: RewardsReport;
@@ -15,7 +17,6 @@ type WatchData = {
 type SetDecision = (notice: RewardNotice, decision: NoticeDecision | null) => void;
 const link = "min-h-9 inline-flex items-center px-1 text-xs text-gold underline disabled:opacity-50";
 const deliveryKey = "cardiq-rewards:browser-muted";
-const visibilityKey = "cardiq-rewards:in-app-hidden";
 const watchPanel = "mx-4 sm:mx-6 mt-4 rounded-xl border border-amber/30 bg-surface px-4 py-3 text-sm";
 const visibilityButton = "min-h-11 px-2 rounded-lg text-sm font-medium text-teal hover:bg-raised";
 
@@ -34,7 +35,7 @@ export function RewardsWatchView({
 }) {
   if (inAppHidden) return expanded ? (
     <section aria-label="Automatic rewards updates" className={`${watchPanel} flex flex-wrap items-center justify-between gap-2`}>
-      <span className="font-medium">In-app rewards alerts are hidden</span>
+      <span className="font-medium">Rewards alerts are hidden until you next sign in</span>
       <button type="button" className={visibilityButton} onClick={() => onVisibilityChange?.(false)}>Show in-app alerts</button>
     </section>
   ) : null;
@@ -130,10 +131,10 @@ export default function RewardsWatch({ expanded = false, quiet = false, onOpen, 
 }) {
   const [data, setData] = useState<WatchData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [hiddenError, setHiddenError] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [inAppHidden, setInAppHidden] = useState(false);
+  const hidden = useHiddenAlerts();
+  const inAppHidden = hidden.has(REWARDS_ALERTS);
   const [muted, setMuted] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission | null>(null);
   const generation = useRef(0);
@@ -151,7 +152,7 @@ export default function RewardsWatch({ expanded = false, quiet = false, onOpen, 
       if (!res.ok) throw new Error("Rewards updates could not be checked. Please retry.");
       const next = await res.json() as WatchData;
       if (!signal?.aborted && version === generation.current) {
-        setData(next); setError(null); setHiddenError(false);
+        setData(next); setError(null);
       }
     } catch (e) {
       if (!signal?.aborted && version === generation.current) setError((e as Error).message);
@@ -163,7 +164,6 @@ export default function RewardsWatch({ expanded = false, quiet = false, onOpen, 
     if ("Notification" in window) setPermission(Notification.permission);
     try {
       setMuted(localStorage.getItem(deliveryKey) === "1");
-      setInAppHidden(localStorage.getItem(visibilityKey) === "1");
     } catch { /* browser storage unavailable */ }
     const onVisible = () => { void refresh(abort.signal); };
     onVisible();
@@ -221,22 +221,18 @@ export default function RewardsWatch({ expanded = false, quiet = false, onOpen, 
     try { localStorage.setItem(deliveryKey, next ? "1" : "0"); } catch { /* session preference still applies */ }
   }
 
-  function setAlertVisibility(hidden: boolean) {
-    setInAppHidden(hidden);
-    try { localStorage.setItem(visibilityKey, hidden ? "1" : "0"); } catch { /* session preference still applies */ }
-  }
+  const setAlertVisibility = (hide: boolean) => hide ? hideAlerts(REWARDS_ALERTS) : showAlerts(REWARDS_ALERTS);
 
   if (quiet) return null;
   return <>
     <RewardsWatchView data={data} expanded={expanded} inAppHidden={inAppHidden} onVisibilityChange={setAlertVisibility}
       onDecision={(notice, decision) => void decide(notice, decision)} busy={busy} saveError={saveError}
       onDismissError={() => setSaveError(null)} onVouchers={onVouchers} />
-    {!inAppHidden && error && !hiddenError && <div role="alert" className="mx-4 sm:mx-6 mt-3 rounded-xl border border-amber/30 px-4 py-2 text-xs text-amber">
+    {!inAppHidden && error && !hidden.has("rewards-refresh") && <div role="alert" className="mx-4 sm:mx-6 mt-3 rounded-xl border border-amber/30 px-4 py-2 text-xs text-amber">
       <p>{error}</p>
       <div className="flex flex-wrap gap-3">
         <button type="button" className={link} onClick={() => void refresh()}>Retry</button>
-        <button type="button" className={link} onClick={() => setHiddenError(true)}>Dismiss</button>
-        {!data && <button type="button" className={visibilityButton} onClick={() => setAlertVisibility(true)}>Hide in-app alerts</button>}
+        <HideButton ids={["rewards-refresh"]} what="rewards updates couldn’t be checked" />
       </div>
     </div>}
     {expanded && permission === "default" ? <button className={`mx-4 sm:mx-6 ${link}`} onClick={async () => {

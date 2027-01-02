@@ -107,7 +107,7 @@ function CheckEmail({ email, now, onDone, onAdd }: { email: EmailState; now: Dat
       </div>
     </div>
     {error && <Warn action="Try again" onAction={check} busy={busy}>{error}</Warn>}
-    {!error && email?.problem && <Warn>{email.problem}</Warn>}
+    {!error && email?.problem && <Warn hide="points-email">{email.problem}</Warn>}
   </>;
 }
 

@@ -12,6 +12,7 @@ import {
   groupWalletPurchases, VOUCHER_BULK_LIMIT, VOUCHER_REVIEW_LIMIT, voucherWalletItems, walletItemCanSetUsage, walletItemIsUsed,
   walletItemKey, walletItemNeedsReview, walletReviewShortlist, walletUsageReason, type SavedVoucher, type VoucherUse, type WalletItem,
 } from "@/lib/voucher-wallet";
+import { Alert } from "./HideAlert";
 
 const PAGE = 12;
 const walletViewKey = "cardiq:voucher-wallet:view";
@@ -511,10 +512,11 @@ function VoucherWallet({ onChanged, onViewChange }: {
         {retryBulk && selectedItems.length > 0 && <button type="button" className={button} disabled={busy} onClick={() => void saveSelection(retryBulk)}>Retry remaining</button>}
       </div>}
       {loading && !data ? <p role="status" className="text-sm">Loading vouchers…</p> : loadError ? (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ruby/30 bg-surface p-3 text-sm">
-          {loadError === "missing_vouchers_table" ? "The voucher ledger still needs to be set up." : loadError}
+        <Alert id="vouchers-load" what="vouchers couldn’t load" className="flex flex-wrap items-center gap-2 rounded-xl border border-ruby/30 bg-surface p-3 text-sm"
+          quiet={<>Your vouchers aren’t loaded. <button type="button" onClick={() => void refreshVouchersAll()}>Try again</button></>}>
+          <span className="flex-1">{loadError === "missing_vouchers_table" ? "The voucher ledger still needs to be set up." : loadError}</span>
           <button type="button" className={button} onClick={() => void refreshVouchersAll()}>Retry</button>
-        </div>
+        </Alert>
       ) : filtered.length === 0 ? <p className="rounded-xl border border-rim bg-surface p-5 text-sm">No vouchers match this view.</p> : (
         <>
           <div className="space-y-2">

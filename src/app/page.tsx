@@ -36,6 +36,9 @@ const DiningTab      = dynamic(() => import("@/components/DiningTab"), { loading
 const ChatTab        = dynamic(() => import("@/components/ChatTab"), { loading: TAB_LOADING });
 const CardsTab       = dynamic(() => import("@/components/CardsTab"), { loading: TAB_LOADING });
 
+/** Sections of Cards that keep their place in the address. */
+const cardsUrl = (section?: string) => section === "year-spend" ? "card-year" : section === "statements" ? "statements" : null;
+
 export default function Home() {
   const [tab, setTab] = useState<Tab>("Overview");
   const [pointsRoute, setPointsRoute] = useState<PointsRoute>(START);
@@ -62,6 +65,7 @@ export default function Home() {
       setSpendFocus(null);
       setVoucherOpenCurrent(false);
       if (view === "card-year") { setTab("Cards"); setCardsSection("year-spend"); }
+      else if (view === "statements") { setTab("Cards"); setCardsSection("statements"); }
       else if (view === "spend") { setTab("Spend"); setSpendView("transactions"); }
       else if (view === "spend-by-card") { setTab("Spend"); setSpendView("cards"); }
       else if (view === "vouchers" || view === "voucher-limits") {
@@ -70,7 +74,7 @@ export default function Home() {
       else if (points) { setTab("Redemptions"); setPointsRoute(points); }
       else {
         setTab(current => current === "Spend" || current === "Vouchers" || current === "Redemptions" ? "Overview" : current);
-        setCardsSection(current => current === "year-spend" ? "wallet" : current);
+        setCardsSection(current => current === "year-spend" || current === "statements" ? "wallet" : current);
       }
     }
     restoreView();
@@ -78,7 +82,7 @@ export default function Home() {
     return () => window.removeEventListener("popstate", restoreView);
   }, []);
 
-  function setViewUrl(view: "card-year" | "spend" | "spend-by-card" | "vouchers" | "voucher-limits" | PointsRoute | null, bonusRoom = false) {
+  function setViewUrl(view: "card-year" | "statements" | "spend" | "spend-by-card" | "vouchers" | "voucher-limits" | PointsRoute | null, bonusRoom = false) {
     const url = new URL(window.location.href);
     if (typeof view === "string") url.searchParams.set("view", view);
     else url.searchParams.delete("view");
@@ -125,7 +129,7 @@ export default function Home() {
       return;
     }
     if (!(TABS as readonly string[]).includes(t)) return;
-    if (t === "Cards") setCardsSection(sub === "year-spend" || sub === "settings" ? sub : "wallet");
+    if (t === "Cards") setCardsSection(sub === "year-spend" || sub === "statements" || sub === "settings" ? sub : "wallet");
     if (t === "Spend") setSpendView(sub === "cards" ? "cards" : "transactions");
     if (t === "Vouchers") {
       setVoucherView(sub === "limits" ? "limits" : "wallet");
@@ -135,7 +139,7 @@ export default function Home() {
     setSpendFocus(null);
     setViewUrl(t === "Spend" ? (sub === "cards" ? "spend-by-card" : "spend")
       : t === "Vouchers" ? (sub === "limits" ? "voucher-limits" : "vouchers")
-      : t === "Cards" && sub === "year-spend" ? "card-year" : null);
+      : t === "Cards" ? cardsUrl(sub) : null);
     setTab(t as Tab);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
@@ -185,7 +189,7 @@ export default function Home() {
         {tab === "Dining"   && <DiningTab />}
         {tab === "Chat"     && <ChatTab />}
         {tab === "Cards"    && <CardsTab section={cardsSection} onSectionChange={section => {
-          setCardsSection(section); setViewUrl(section === "year-spend" ? "card-year" : null);
+          setCardsSection(section); setViewUrl(cardsUrl(section));
         }} />}
       </main>
     </div>

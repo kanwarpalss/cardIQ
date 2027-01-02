@@ -6,6 +6,7 @@ import { refreshTransactionsAll } from "@/lib/transactions-cache";
 import OrderCoverage from "./OrderCoverage";
 import { paymentPortions } from "@/lib/payment-portions";
 import { orderSourceLabel } from "@/lib/order-source-label";
+import { Alert } from "./HideAlert";
 
 // Orders tab (V2 feature C) — the standalone ledger: EVERYTHING you've bought,
 // with item detail, cost and merchant, independent of how you paid. Card-matched
@@ -395,14 +396,14 @@ export default function OrdersTab({ onReview }: { onReview?: (focus: import("./R
   if (error === "migration") {
     return (
       <div className="max-w-3xl mx-auto px-4 lg:px-8 py-10">
-        <div className="rounded-2xl border border-amber/40 bg-amber/5 p-5 text-sm leading-relaxed">
+        <Alert id="setup:Orders" what="setup needed for Orders" quiet="Orders isn’t set up yet." className="rounded-2xl border border-amber/40 bg-amber/5 p-5 text-sm leading-relaxed">
           <div className="font-semibold text-amber mb-1.5">One-time setup needed for Orders</div>
           <p className="text-mist/75">
             Open Supabase → <span className="text-mist font-medium">SQL Editor</span>, run{" "}
             <code className="text-amber/90 bg-ink px-1.5 py-0.5 rounded text-xs">supabase/migrations/011_orders.sql</code>{" "}
             (and 013, 014), then run an order sync.
           </p>
-        </div>
+        </Alert>
       </div>
     );
   }
@@ -491,7 +492,7 @@ export default function OrdersTab({ onReview }: { onReview?: (focus: import("./R
       {loading ? (
         <div className="flex items-center justify-center py-20 text-mist/55 text-sm">Loading…</div>
       ) : error ? (
-        <div className="rounded-2xl border border-ruby/30 bg-ruby/5 p-4 text-sm text-ruby">{error}</div>
+        <Alert id="orders-load" what="orders couldn’t load" quiet="Your orders aren’t loaded." className="rounded-2xl border border-ruby/30 bg-ruby/5 p-4 text-sm text-ruby">{error}</Alert>
       ) : filtered.length === 0 ? (
         <div className="rounded-2xl border border-rim bg-surface p-10 text-center text-sm text-mist/70">
           {orders.length === 0

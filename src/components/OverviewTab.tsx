@@ -14,6 +14,7 @@ import {
 import { CardFace } from "./CardVisual";
 import MissingTableNotice from "./MissingTableNotice";
 import { VoucherRoomLine } from "./VoucherRoom";
+import LookLine from "./LookLine";
 import { loadDeals } from "@/lib/deals/load";
 import { scoreCards, sortOffers } from "@/lib/points/offers";
 import { figureOf, kindLine, timeLeft } from "@/lib/deals/display";
@@ -119,6 +120,7 @@ export default function OverviewTab({
           </div>
         </section>
 
+      <LookLine onOpen={() => onNavigate("Cards", "statements")} />
       <VoucherRoomLine onOpen={() => onNavigate("Vouchers", "limits")} />
 
       {/* ── Card tiles ──────────────────────────────────────────────────── */}

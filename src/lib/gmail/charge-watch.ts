@@ -22,7 +22,7 @@ import {
 } from "../parsers/format-watch";
 import { archivedWatchSource, MAILBOX_WINDOW_DAYS, runMailboxWatch } from "./mailbox-watch";
 import { pickMailSource } from "./mail-source";
-import { loadStatementChecks, waitingStatements } from "../statements/checks";
+import { loadStatementChecks, statementRowIds, waitingStatements } from "../statements/checks";
 import { cardStatementMails } from "../statements/statement-mail";
 
 const PAGE = 1000;
@@ -69,18 +69,6 @@ export function windowFor(lastGoodRun: string | null | undefined, now: number): 
   const t = lastGoodRun ? Date.parse(lastGoodRun) : NaN;
   if (!Number.isFinite(t) || t > now) return MAILBOX_WINDOW_DAYS;
   return Math.max(MAILBOX_WINDOW_DAYS, Math.ceil((now - t) / DAY_MS) + 7);
-}
-
-/** Ids of every row that came from a statement since the cycle before last. */
-export async function statementRowIds(sb: SupabaseClient, uid: string): Promise<string[]> {
-  const ids: string[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await sb.from("transactions").select("gmail_message_id")
-      .eq("user_id", uid).like("gmail_message_id", "stmt:%").order("gmail_message_id").range(from, from + PAGE - 1);
-    if (error) throw new Error(error.message);
-    ids.push(...(data ?? []).map((r) => r.gmail_message_id as string));
-    if (!data || data.length < PAGE) return ids;
-  }
 }
 
 export async function runChargeWatch(sb: SupabaseClient, windowDays = MAILBOX_WINDOW_DAYS): Promise<WatchResult> {

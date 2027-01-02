@@ -150,10 +150,10 @@ export default function PointsTab({ route, onRoute, onNavigate, onExpiringChange
         ))}</nav>
       </header>
 
-      {coreFailed && <Warn action="Try again" onAction={reloadCore}>{core ? "Your balances couldn’t be refreshed, so these may be out of date." : "Your balances couldn’t load."}</Warn>}
-      {core?.expiriesFailed && route.view === "accounts" && <Warn action="Try again" onAction={reloadCore}>Expiry details from your emails couldn’t load.</Warn>}
-      {prices?.failed && route.view === "plan" && <Warn action="Try again" onAction={reloadPrices}>The latest prices couldn’t load, so these are older ones.</Warn>}
-      {deals?.error && route.view === "deals" && <Warn action="Try again" onAction={reloadDeals}>Deals couldn’t load.</Warn>}
+      {coreFailed && <Warn hide={core ? "points-stale" : undefined} action="Try again" onAction={reloadCore}>{core ? "Your balances couldn’t be refreshed, so these may be out of date." : "Your balances couldn’t load."}</Warn>}
+      {core?.expiriesFailed && route.view === "accounts" && <Warn hide="points-expiries" action="Try again" onAction={reloadCore}>Expiry details from your emails couldn’t load.</Warn>}
+      {prices?.failed && route.view === "plan" && <Warn hide="points-prices" action="Try again" onAction={reloadPrices}>The latest prices couldn’t load, so these are older ones.</Warn>}
+      {deals?.error && route.view === "deals" && <Warn hide={deals.deals.length ? "deals-stale" : undefined} action="Try again" onAction={reloadDeals}>Deals couldn’t load.</Warn>}
 
       {!core || !ready || !shown ? !coreFailed && <p className="soft loading" role="status"><i className="spin" aria-hidden="true" />Loading your points…</p> : <>
         {route.view === "plan" && <Plan book={book} wallet={ready.wallet} now={core.now} trip={route.trip} onTrip={toTrip} home={home} setHome={setHome}

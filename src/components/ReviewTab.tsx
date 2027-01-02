@@ -6,6 +6,7 @@ import { reviewGap, reviewMerchant, reviewReason } from "@/lib/review-presentati
 import { orderSourceLabel } from "@/lib/order-source-label";
 import type { OrderSource } from "@/lib/parsers/orders/types";
 import OrderCoverage, { type ImportCoverage } from "./OrderCoverage";
+import { Alert } from "./HideAlert";
 
 type Item = { name: string; qty?: number | null; price?: number | null };
 type Txn = { id: string; card_last4: string; amount_inr: number | string; txn_at: string; merchant: string | null; category: string | null };
@@ -31,7 +32,6 @@ export default function ReviewTab({ onChanged, focus }: { onChanged?: () => void
   const [orders, setOrders] = useState<ReviewOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [errorDismissed, setErrorDismissed] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -48,7 +48,7 @@ export default function ReviewTab({ onChanged, focus }: { onChanged?: () => void
 
   const load = useCallback(async (s: Status, signal?: AbortSignal) => {
     const version = ++request.current;
-    setLoading(true); setError(null); setErrorDismissed(false);
+    setLoading(true); setError(null);
     try {
       const res = await fetch(`/api/orders/review?status=${s}`, { signal });
       const json = await res.json();
@@ -114,11 +114,11 @@ export default function ReviewTab({ onChanged, focus }: { onChanged?: () => void
     {actionError && <div role="alert" className="rounded-xl border border-ruby/30 bg-ruby/5 p-3 text-sm text-ruby">{actionError}
       <button type="button" className="underline min-h-10 px-2" onClick={() => setActionError(null)}>Dismiss</button>
     </div>}
-    {hiddenInvalid > 0 && !loading && <p className="text-xs text-amber">{hiddenInvalid} stale or conflicting link{hiddenInvalid === 1 ? " is" : "s are"} excluded from decisions. The orders remain in Orders.</p>}
-    {error ? (errorDismissed ? null : <div role="alert" className="rounded-xl border border-ruby/30 p-4 text-sm text-ruby">{error}
+    {hiddenInvalid > 0 && !loading && <Alert id="review-stale-links" what="excluded links" className="text-xs text-amber">{hiddenInvalid} stale or conflicting link{hiddenInvalid === 1 ? " is" : "s are"} excluded from decisions. The orders remain in Orders.</Alert>}
+    {error ? <Alert id="review-load" what="matches couldn’t load" className="rounded-xl border border-ruby/30 p-4 text-sm text-ruby"
+      quiet={<>Matches aren’t loaded. <button type="button" onClick={() => void load(status)}>Try again</button></>}>{error}
       <button type="button" className="underline min-h-10 px-2" onClick={() => void load(status)}>Retry</button>
-      <button type="button" className="underline min-h-10 px-2" onClick={() => setErrorDismissed(true)}>Dismiss</button>
-    </div>)
+    </Alert>
       : loading ? <div className="py-16 text-center text-sm text-mist/55" role="status">Loading matches…</div>
       : kindOrders.length === 0 ? <p className="rounded-2xl border border-rim bg-surface p-8 text-center text-sm text-mist/70">
         {status === "pending" ? `No ${kind === "order" ? "purchase" : "refund"} matches need a decision.` : status === "confirmed" ? "No confirmed matches yet." : "No rejected matches."}

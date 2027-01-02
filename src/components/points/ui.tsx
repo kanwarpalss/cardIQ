@@ -10,6 +10,8 @@ import { getCardArt } from "@/lib/card-art";
 import { ALL_PROGRAMS, progGroup, progName, type Group } from "@/lib/points/labels";
 import type { ProgramKey } from "@/lib/transfer-partners/programs";
 import { PROGRAM_GROUPS } from "@/lib/transfer-partners/programs";
+import { HideButton } from "@/components/HideAlert";
+import { useHiddenAlerts } from "@/lib/hidden-alerts";
 
 // ── Marks and names ─────────────────────────────────────────────────────────
 
@@ -172,11 +174,15 @@ export function Sheet({ label, onClose, children }: { label: string; onClose: ()
   );
 }
 
-/** One plain line saying what went wrong, with the button that fixes it. */
-export function Warn({ children, action, onAction, busy }: { children: React.ReactNode; action?: string; onAction?: () => void; busy?: boolean }) {
+/** One plain line saying what went wrong, with the button that fixes it. Trouble that
+ *  stands until it is fixed takes `hide`, the name it is hidden under until the next sign-in. */
+export function Warn({ children, action, onAction, busy, hide }: { children: React.ReactNode; action?: string; onAction?: () => void; busy?: boolean; hide?: string }) {
+  const hidden = useHiddenAlerts();
+  if (hide && hidden.has(hide)) return null;
   return (
     <div className="warn" role="alert"><span>{children}</span>
       {action && <button type="button" className="link" onClick={onAction} disabled={busy}>{action}</button>}
+      {hide && <HideButton ids={[hide]} what="this alert" />}
     </div>
   );
 }

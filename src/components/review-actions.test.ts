@@ -19,8 +19,8 @@ beforeEach(()=>{hooks.values=[];hooks.refs=[];hooks.values[2]=[seed];hooks.value
 it("a failed save leaves the match visible and shows a retryable error",async()=>{
   vi.stubGlobal("fetch",vi.fn(async()=>({ok:false,status:500,json:async()=>({})})));
   (button("Approve").props.onClick as ()=>void)();
-  await vi.waitFor(()=>expect(hooks.values[6]).toBeNull());
-  expect(hooks.values[2]).toEqual([seed]);expect(hooks.values[12]).toContain("Couldn't save");
+  await vi.waitFor(()=>expect(hooks.values[5]).toBeNull());
+  expect(hooks.values[2]).toEqual([seed]);expect(hooks.values[11]).toContain("Couldn't save");
   vi.unstubAllGlobals();
 });
 it("double clicks submit only once and success refreshes both ledgers",async()=>{
@@ -28,7 +28,7 @@ it("double clicks submit only once and success refreshes both ledgers",async()=>
   const fetch=vi.fn(()=>new Promise(resolve=>{finish=resolve;}));vi.stubGlobal("fetch",fetch);
   const click=button("Approve").props.onClick as ()=>void;click();click();expect(fetch).toHaveBeenCalledTimes(1);
   finish!({ok:true,json:async()=>({ok:true})});
-  await vi.waitFor(()=>expect(hooks.values[6]).toBeNull());
+  await vi.waitFor(()=>expect(hooks.values[5]).toBeNull());
   expect(hooks.values[2]).toEqual([]);expect(refresh.orders).toHaveBeenCalledTimes(1);expect(refresh.transactions).toHaveBeenCalledTimes(1);
   vi.unstubAllGlobals();
 });

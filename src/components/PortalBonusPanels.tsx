@@ -10,6 +10,7 @@ import type { LimitCard } from "@/lib/voucher-limits/load";
 import type { VoucherLimitSpec } from "@/lib/voucher-limits/rules";
 import { refreshVouchersAll, useVouchersAll } from "@/lib/vouchers-cache";
 import { voucherWalletItems } from "@/lib/voucher-wallet";
+import { Alert } from "./HideAlert";
 
 // "This month" and "Room left" are the same picture twice: one headline, then
 // one table whose rows are vouchers, flights and hotels, in rupees and bonus
@@ -100,10 +101,11 @@ function ChargeLines({ charges }: { charges: Charge[] }) {
 function VoucherRedemptions({ ids, today, onOpenWallet }: { ids: string[]; today: string; onOpenWallet?: () => void }) {
   const { data, loading, error } = useVouchersAll();
   const strip = "flex flex-wrap items-center justify-between gap-x-4 border-t border-wire px-3 py-2 text-sm sm:px-4";
-  if (data?.error || error) return <div role="alert" className={strip}>
-    Couldn’t check your Wallet.
+  if (data?.error || error) return <Alert id="vouchers-load" what="Wallet couldn’t be checked" className={strip}
+    quiet={<>Your Wallet isn’t loaded. <button type="button" onClick={() => void refreshVouchersAll()}>Try again</button></>}>
+    <span className="flex-1">Couldn’t check your Wallet.</span>
     <button type="button" className="min-h-11 rounded-lg border border-rim px-3 text-teal" onClick={() => void refreshVouchersAll()}>Retry</button>
-  </div>;
+  </Alert>;
   if (loading || !data) return <p role="status" className={strip}>Checking your Wallet…</p>;
   const matched = new Set(ids);
   const rows = voucherWalletItems(data.vouchers.filter(voucher => matched.has(voucher.id)), [], today);

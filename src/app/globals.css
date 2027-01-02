@@ -450,8 +450,20 @@ body:has(.more-drawer[open]) { overflow: hidden; }
   .home-month-support button { margin-left: auto; }
   .home-wallet-row { padding: 12px 14px; }
   .home-wallet-spend { font-size: 16px; }
-  .cards-view-switch { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .cards-view-switch { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
 }
+
+/* ── Alerts: one Hide button everywhere, and Home's "worth a look" line ──── */
+.hide-alert { flex: none; min-height: 44px; padding: 0 12px; border-radius: 10px; font-size: 14px; font-weight: 500; color: #3f564f; }
+.hide-alert:hover { background: #174e4b12; color: #174e4b; }
+.alert-quiet { padding: 10px 2px; font-size: 14px; color: #4d635d; }
+.alert-quiet button { min-height: 44px; padding: 0 6px; font-weight: 600; color: #174e4b; text-decoration: underline; text-underline-offset: 3px; }
+.look-line { display: flex; align-items: center; justify-content: space-between; gap: 4px 18px; padding: 8px 10px 8px 16px; border: 1px solid #ecd0a6; border-radius: 16px; background: #fdf5e6; font-size: 15px; line-height: 1.45; color: #203d39; }
+.look-line strong { margin-right: 6px; font-weight: 600; }
+.look-line > div { display: flex; flex: none; align-items: center; }
+.look-line-open { min-height: 44px; padding: 0 10px; font-size: 14px; font-weight: 600; color: #174e4b; text-align: left; }
+.look-line-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 767px) { .look-line { display: block; padding: 12px 8px 4px 14px; } .look-line > p { padding-right: 6px; } .look-line > div { justify-content: space-between; margin-left: -10px; } .look-line-open { padding-right: 2px; } .look-line .hide-alert { padding: 0 8px; } }
 
 /* ── Categories: picker, same-merchant review, manager (2026-11-10) ─────── */
 .spend-view-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
