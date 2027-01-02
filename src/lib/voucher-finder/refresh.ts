@@ -1,6 +1,6 @@
 import { gunzipSync } from "node:zlib";
 import { setTimeout as wait } from "node:timers/promises";
-import { STOREFRONTS, voucherMatches, voucherSlug, type StoreCatalogue, type Storefront, type VoucherCatalogue, type VoucherDetails, type VoucherListing } from "./catalog";
+import { pageRead, READERS, STOREFRONTS, voucherMatches, voucherSlug, type StoreCatalogue, type Storefront, type VoucherCatalogue, type VoucherDetails, type VoucherListing } from "./catalog";
 import { ishopProductUrl, parseGyftrOffers, parseIshopFaq, parseIshopList, parseSitemap, parseSmartbuy, parseWoohoo, readVoucherDetail, URLS } from "./sources";
 
 const MAX_BYTES = 3 * 1024 * 1024;
@@ -47,6 +47,17 @@ function currentRates(details: VoucherDetails): VoucherDetails {
   const agrees = amounts.some(({ value, rate }) => rate && listed.rate && (listed.amount === undefined || listed.amount === value) &&
     rate.points === listed.rate.points && rate.iCash === listed.rate.iCash);
   return agrees ? details : { ...details, stale: true, amounts: amounts.map(({ value, stock }) => ({ value, stock })) };
+}
+
+const bestDiscount = (row?: VoucherListing) => Math.max(0, ...(row?.details?.offers ?? []).map(offer => Number(/([\d.]+)%/.exec(offer.label)?.[1] ?? 0)));
+/** Gyftr's nightly list names only the best discount. The page's discount for each way to pay stands until that best one moves. */
+function gyftrDetails(row: VoucherListing, before?: VoucherListing): VoucherDetails {
+  const details = { ...before?.details, ...row.details };
+  // It was on the list and no longer is, so the saved discount is over.
+  if (row.evidence !== "catalogue" && before?.evidence === "catalogue") return { ...details, offers: undefined, stale: true };
+  if (!before?.details?.offers?.some(offer => offer.pay)) return details;
+  if (row.evidence === "catalogue" && bestDiscount(row) !== bestDiscount(before)) return { ...details, stale: true };
+  return { ...details, offers: before.details.offers };
 }
 
 function retryAfter(value: string | null, now: number) {
@@ -144,12 +155,14 @@ export function catalogueCrawler(state: RefreshState, fetchPage = fetch, delayMs
     const prior = new Map(old?.rows.map(row => [row.id, row]));
     // A partially successful scan can add evidence but cannot remove listings.
     const merged = errors.length && !full ? new Map(prior) : new Map<string, VoucherListing>();
-    for (const [id, row] of rows) {
+    for (const [id, found] of rows) {
       const before = prior.get(id);
+      // After a failed read, missing from tonight's list proves nothing.
+      const row: VoucherListing = store === "gyftr" && errors.length && found.evidence !== "catalogue" && before?.evidence === "catalogue" ? { ...found, evidence: "catalogue", details: before.details } : found;
       const checked = before?.details?.checkedAt;
       merged.set(id, { ...row, name: checked && row.evidence === "index" && before ? before.name : row.name,
         url: row.store === "ishop" ? ishopProductUrl(before?.url ?? null) ?? row.url : row.url,
-        details: currentRates({ ...before?.details, ...row.details,
+        details: row.store === "gyftr" ? gyftrDetails(row, before) : currentRates({ ...before?.details, ...row.details,
           ...(row.store === "smartbuy" && before?.details?.accelerated !== undefined ? { offers: before.details.offers } : {}) }) });
     }
     return { rows: [...merged.values()], checkedAt: errors.length ? old?.checkedAt : new Date(now()).toISOString(),
@@ -166,7 +179,7 @@ export function catalogueCrawler(state: RefreshState, fetchPage = fetch, delayMs
         if (store === "ishop" ? row.evidence !== "catalogue" : voucherSlug(store, row.url) !== row.id) return false;
         if (brand) return voucherMatches(row, brand);
         const due = now() - (Date.parse(row.details?.checkedAt ?? "") || 0) > DAY * DETAIL_DAYS ||
-          (store === "smartbuy" && row.details?.accelerated === undefined) || row.details?.stale === true;
+          (store === "smartbuy" && row.details?.accelerated === undefined) || row.details?.stale === true || !pageRead(row);
         return due && now() - (state.attempted[`${store}/${row.id}`] ?? 0) > DAY;
       });
       // Featured items from the bulk listing come first. Then put never-attempted URLs ahead of failed ones.
@@ -182,7 +195,7 @@ export function catalogueCrawler(state: RefreshState, fetchPage = fetch, delayMs
           const result = readVoucherDetail(row, await readBody(response));
           if (store === "ishop") row.url = ishopProductUrl(response.headers.get("content-location")) ?? URLS.ishop;
           row.name = result.name;
-          row.details = { ...row.details, ...result.details, checkedAt: new Date(now()).toISOString() };
+          row.details = { ...row.details, ...result.details, reader: READERS[store], checkedAt: new Date(now()).toISOString() };
           details += 1;
           consecutiveFailures = 0;
         } catch (error) {

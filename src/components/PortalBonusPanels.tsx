@@ -36,7 +36,7 @@ const dayLabel = (day: string) =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 const plural = (n: number, noun: string) => `${fmtNum(n)} ${noun}${n === 1 ? "" : "s"}`;
 
-function Arrow({ className = "" }: { className?: string }) {
+export function Arrow({ className = "" }: { className?: string }) {
   return <svg aria-hidden="true" viewBox="0 0 16 16" className={`size-4 shrink-0 text-teal ${className}`} fill="none"
     stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="m4 6 4 4 4-4" /></svg>;
 }

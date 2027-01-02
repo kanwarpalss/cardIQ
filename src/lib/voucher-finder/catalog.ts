@@ -16,15 +16,19 @@ export type VoucherOffer = {
   endsAt?: string;
   amounts?: number[];
   checkout?: "instadeal" | "accelerated";
+  /** The ways to pay that get this offer, in the shop's own words. */
+  pay?: string[];
 };
 /** What iShop pays on one voucher amount: points on a card, or iCash by ICICI Net Banking. Empty means it shows neither. */
 export type IshopRate = { points?: number; iCash?: number };
 export type VoucherDetails = {
   checkedAt?: string;
+  /** Which version of the shop's page reader read this. See READERS. */
+  reader?: number;
   amounts?: { value: number; stock?: "available" | "sold out"; rate?: IshopRate }[];
   /** iShop's list shows the rate of one amount only. Other amounts can differ. */
   listed?: { amount?: number; rate?: IshopRate };
-  /** The listed rate moved after the amounts were read, so their rates were dropped until the next read. */
+  /** The shop's list moved after this page was read, so what the list contradicts was dropped until the next read. */
   stale?: true;
   range?: { min: number; max: number };
   offer?: string;
@@ -37,6 +41,8 @@ export type VoucherDetails = {
   redemption?: string;
   monthlyLimit?: number;
   restrictions?: string;
+  /** Posted as a plastic card, not sent by email. */
+  plastic?: true;
 };
 export type VoucherListing = {
   id: string;
@@ -52,6 +58,11 @@ export type VoucherListing = {
   unlisted?: true;
   details?: VoucherDetails;
 };
+
+/** Raise a shop's number when its page reader learns something new. Pages read by an older one are then read again, a few a night. */
+export const READERS: Partial<Record<Storefront, number>> = { gyftr: 3, woohoo: 3, smartbuyWoohoo: 3 };
+/** Whether the current reader has been through this voucher's own page, so a missing fact means the shop doesn't state it. */
+export const pageRead = (row: VoucherListing) => Boolean(row.details?.checkedAt) && row.details?.reader === READERS[row.store];
 
 export type StoreCatalogue = {
   rows: VoucherListing[];
@@ -76,22 +87,12 @@ export function voucherMatches(row: VoucherListing, input: string): boolean {
   return brandSearch(input).split(" ").every(part => name.includes(part) || name.replaceAll(" ", "").includes(part));
 }
 
-export const sortChoices = { store: "Storefront", brand: "Voucher A–Z", recent: "Recently checked" } as const;
-export type VoucherSort = keyof typeof sortChoices;
-
-export function findVouchers(catalogue: VoucherCatalogue, query: string, store: Storefront | undefined, sort: VoucherSort) {
-  const rows = (store ? [store] : storefronts).flatMap(key => catalogue.stores[key]?.rows ?? []);
-  return rows.filter(row => voucherMatches(row, query)).sort((a, b) => {
-    const byName = a.name.localeCompare(b.name, "en-IN");
-    if (sort === "brand") return byName || storefronts.indexOf(a.store) - storefronts.indexOf(b.store);
-    if (sort === "recent") {
-      const aDate = a.details?.checkedAt ?? catalogue.stores[a.store]?.checkedAt ?? "";
-      const bDate = b.details?.checkedAt ?? catalogue.stores[b.store]?.checkedAt ?? "";
-      return bDate.localeCompare(aDate) || byName;
-    }
-    return storefronts.indexOf(a.store) - storefronts.indexOf(b.store) || byName;
-  });
+export function findVouchers(catalogue: VoucherCatalogue, query: string, store?: Storefront) {
+  return (store ? [store] : storefronts).flatMap(key => catalogue.stores[key]?.rows ?? []).filter(row => voucherMatches(row, query));
 }
+
+/** Terms without what they rule out, so "not valid on EMI" never reads as "EMI only". */
+export const allowed = (terms = "") => terms.replace(/\bnon-?\s?EMI\b/gi, "").replace(/\b(?:not|cannot|can't|except|exclud(?:es?|ing))\b.*?(?=[.;](?:\s|$)|\n|$)/gi, "");
 
 export function voucherSlug(store: Storefront, href: string): string | undefined {
   const url = URL.parse(href);

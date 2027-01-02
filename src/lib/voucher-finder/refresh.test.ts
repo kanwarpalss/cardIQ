@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { brandSearch, emptyCatalogue, findVouchers, voucherListing, voucherSlug } from "./catalog";
+import { brandSearch, emptyCatalogue, findVouchers, voucherListing, voucherSlug, type VoucherListing } from "./catalog";
 import { catalogueCrawler, emptyRefresh } from "./refresh";
 import { parseIshopFaq, parseSitemap, parseWoohoo, readVoucherDetail, URLS } from "./sources";
-import { activeVoucherOffers, voucherRewards } from "./comparison";
+import { activeVoucherOffers, voucherFacts } from "./comparison";
 
 const start = Date.UTC(2026, 11, 20, 10), day = 86_400_000;
+const rewards = (row: VoucherListing, on = "2027-01-02") => voucherFacts(row, Date.parse(`${on}T12:00:00+05:30`)).rewards;
 const page = (props: unknown) => `<html><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: props } })}</script></html>`;
 const cataloguePage = (total: number) => page({ reduxState: { vchGlbInfo: { allBrandStore: Array.from({ length: total }, (_, i) => ({ name: `Voucher ${i}`, slug: `voucher-${i}` })) } } });
 
@@ -76,8 +77,9 @@ describe("voucher identity and terms", () => {
     catalogue.stores.smartbuy = { rows: [voucherListing("smartbuy", "amazon-pay", "Amazon Pay", "catalogue"), voucherListing("smartbuy", "amazon-shopping", "Amazon Shopping", "catalogue")] };
     catalogue.stores.woohoo = { rows: [voucherListing("woohoo", "amazon-pay", "Amazon Pay", "catalogue")] };
     expect(brandSearch(" Ａｍａｚｏｎ\t")).toBe("amazon");
-    expect(findVouchers(catalogue, " Ａｍａｚｏｎ\t", undefined, "brand")).toHaveLength(3);
-    expect(findVouchers(catalogue, "Amazon Pay", undefined, "store").map(row => row.store)).toEqual(["smartbuy", "woohoo"]);
+    expect(findVouchers(catalogue, " Ａｍａｚｏｎ\t")).toHaveLength(3);
+    expect(findVouchers(catalogue, "Amazon Pay").map(row => row.store)).toEqual(["smartbuy", "woohoo"]);
+    expect(findVouchers(catalogue, "Amazon Pay", "woohoo")).toHaveLength(1);
   });
 
   it("only indexes links on the named storefront and rejects truncated sitemaps", () => {
@@ -132,11 +134,11 @@ describe("voucher identity and terms", () => {
     for (const variant of [{ ...detail, relativeUrl: "sample-wallet" }, { ...detail, price: { ...detail.price, currency: { code: "USD" } } }]) {
       expect(() => readVoucherDetail(row, productPage(variant))).toThrow(/requested voucher/);
     }
-    expect(voucherRewards(row, "2027-01-02")).toEqual(["Regular card rewards if eligible"]);
+    expect(rewards(row).value).toBe("None");
     const [partner] = parseWoohoo(html({ appReducer: { blocks: [{ products: [product, sku] }] } }), "smartbuyWoohoo");
     expect(partner.details).toMatchObject({ range: { min: 50, max: 5000 } });
     expect(partner.url).toBe("https://instantvouchers.woohoo.in/en-in/sample-lamp");
-    expect(voucherRewards(partner, "2027-01-02")[0]).toMatch(/^5X Infinia/);
+    expect(rewards(partner)).toMatchObject({ value: "5X", how: "Infinia" });
   });
 
   it("keeps SmartBuy's 1X Insta Deal separate from 5X and tags eligible denominations", () => {
@@ -150,18 +152,20 @@ describe("voucher identity and terms", () => {
     const listing = { ...row, ...readVoucherDetail(row, product) };
     expect(listing.details.offers).toEqual([{ kind: "upfront", checkout: "instadeal", label: "4% off", terms: "Use UPI.", amounts: [500] }]);
     expect(listing.details.acceleratedAmounts).toEqual([1000]);
-    expect(voucherRewards(listing, "2027-01-02")).toEqual([expect.stringMatching(/^5X/), expect.stringMatching(/^1X/)]);
+    // 5X covers one amount and the discount the other, so each says which.
+    expect(rewards(listing)).toMatchObject({ value: "5X", how: "Infinia · ₹1,000 only" });
+    expect(voucherFacts(listing, Date.parse("2027-01-02")).money).toMatchObject({ value: "4% off", how: "Insta Deals · UPI · ₹500 only" });
     const onlyDeal = { ...row, ...readVoucherDetail(row, product.replace('"active_spc":"SPC"', '"active_spc":"NOSPC"')) };
-    expect(voucherRewards(onlyDeal, "2027-01-02").join(" ")).not.toMatch(/5X/);
+    expect(rewards(onlyDeal).value).toBe("None");
   });
 
   it("does not borrow Amazon Shopping’s rate for Amazon Pay or assume a variant from plain Amazon", () => {
     const pay = voucherListing("ishop", "amazon-pay", "Amazon Pay", "bank terms");
     const shopping = voucherListing("ishop", "amazon-shopping", "Amazon Shopping", "bank terms");
     const ambiguous = voucherListing("ishop", "amazon", "Amazon", "bank terms");
-    expect(voucherRewards(pay, "2026-01-31")[0]).toMatch(/^6X/);
-    expect(voucherRewards(pay, "2026-02-01")[0]).toMatch(/^1X.*no iShop bonus/);
-    expect(voucherRewards(shopping, "2026-02-01")[0]).toMatch(/^6X/);
-    expect(voucherRewards(ambiguous, "2026-02-01")[0]).toContain("exact Amazon voucher type");
+    expect(rewards(pay, "2026-01-31").value).toBe("6X");
+    expect(rewards(pay, "2026-02-01").value).toBe("None");
+    expect(rewards(shopping, "2026-02-01").value).toBe("6X");
+    expect(rewards(ambiguous, "2026-02-01").value).toBe("Not checked");
   });
 });

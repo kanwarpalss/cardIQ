@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { emptyCatalogue, findVouchers, voucherListing, type VoucherListing } from "./catalog";
-import { ishopCash, voucherRewards } from "./comparison";
+import { voucherFacts } from "./comparison";
 import { withIshopHistory } from "./ishop-history";
 import { catalogueCrawler, emptyRefresh } from "./refresh";
 import { ishopProductUrl, parseIshopList, readVoucherDetail, URLS } from "./sources";
 
-const start = Date.UTC(2027, 0, 2, 10), day = 86_400_000, today = "2027-01-02";
+const start = Date.UTC(2027, 0, 2, 10), day = 86_400_000;
+const rewards = (row: VoucherListing, on = start) => voucherFacts(row, on).rewards.value;
+const money = (row: VoucherListing) => voucherFacts(row, start).money.value;
 
 // The same wording and layout as iShop's own pages, with made-up brands.
 const card = (heading: string, product: string, rate: string) => `<div class="cursor col each-card-column"><div class="brand-card d-flex">
@@ -39,24 +41,22 @@ describe("iShop's voucher list", () => {
       { amount: 500, rate: { points: 6, iCash: 0.25 } }, { amount: 1000, rate: { iCash: 1 } }, { amount: 100000, rate: { points: 6 } }, { amount: 500, rate: {} },
     ]);
     expect(rows.every(row => row.evidence === "catalogue" && !row.alias)).toBe(true);
-    expect(voucherRewards(rows[1], today)[0]).toMatch(/^No iShop points bonus/);
-    expect(voucherRewards(rows[3], today).join()).not.toMatch(/6X/);
-    expect(ishopCash(rows[3])).toEqual([]);
+    expect(rows.map(row => [rewards(row), money(row)])).toEqual([["6X", "0.25% iCash"], ["None", "1% iCash"], ["6X", "None"], ["None", "None"]]);
   });
 
   it("trusts the rate iShop shows today over the dated no-bonus list", () => {
-    expect(voucherRewards(one(card("Zomato", "Zomato E-Voucher INR 500", "6X Points")), today)[0]).toMatch(/^6X/);
-    expect(voucherRewards(one(card("Zomato", "Zomato E-Voucher INR 500", "")), today)[0]).toMatch(/^No iShop points bonus/);
+    expect(rewards(one(card("Zomato", "Zomato E-Voucher INR 500", "6X Points")))).toBe("6X");
+    expect(rewards(one(card("Zomato", "Zomato E-Voucher INR 500", "")))).toBe("None");
     // With no rate to read, the dated list still stops a 6X guess.
-    expect(voucherRewards(voucherListing("ishop", "zomato", "Zomato", "bank terms"), today)[0]).toMatch(/^1X.*no iShop bonus/);
-    expect(voucherRewards(voucherListing("ishop", "zomato", "Zomato", "bank terms"), "2027-01-01")[0]).toMatch(/^6X/);
+    expect(rewards(voucherListing("ishop", "zomato", "Zomato", "bank terms"))).toBe("None");
+    expect(rewards(voucherListing("ishop", "zomato", "Zomato", "bank terms"), start - day)).toBe("6X");
   });
 
   it("surfaces an offer it can't read and refuses to guess its rate", () => {
     const row = one(card("Sample Shop", "Sample Shop E-Voucher INR 500", "Flat 10% off"));
     expect(row.details).toMatchObject({ offer: "Advertised: Flat 10% off", listed: { rate: undefined } });
     for (const label of ["Flat 10% off", "3X Reward Points"]) {
-      expect(voucherRewards(one(card("Sample Shop", "Sample Shop E-Voucher INR 500", label)), today).join()).not.toMatch(/\dX/);
+      expect(rewards(one(card("Sample Shop", "Sample Shop E-Voucher INR 500", label)))).toBe("Not checked");
     }
   });
 
@@ -70,7 +70,7 @@ describe("iShop's voucher list", () => {
     const rows = parseIshopList(list(card("Swiggy", "Swiggy Money E-Voucher INR 1000", "3% iCash"), card("Indian Terrrain", "Indian Terrain E-Voucher INR 500", "6X Points")));
     expect(rows[0]).toMatchObject({ id: "swiggy-money", name: "Swiggy Money", alias: "Swiggy" });
     const catalogue = { ...emptyCatalogue(), stores: { ishop: { rows } } };
-    expect(findVouchers(catalogue, "indian terrain", undefined, "brand")).toHaveLength(1);
+    expect(findVouchers(catalogue, "indian terrain")).toHaveLength(1);
     expect(() => parseIshopList(list(card("Twin", "Twin E-Voucher INR 500", ""), card("Twin", "Twin E-Voucher INR 900", "")))).toThrow(/can't tell apart/);
   });
 });
@@ -86,9 +86,8 @@ describe("iShop's rate for each amount", () => {
     expect(details.amounts).toEqual([{ value: 500, rate: { points: 6, iCash: 0.25 } }, { value: 1000, rate: {} }, { value: 1500, rate: { points: 6, iCash: 5 } }]);
     expect(details).toMatchObject({ validity: "365 days", redemption: "Online", restrictions: "Only one E-Voucher can be redeemed on a single order." });
     const checked = { ...row, details: { ...row.details, ...details } };
-    expect(voucherRewards(checked, today)).toEqual([
-      expect.stringMatching(/^6X Emeralde Private on ₹500, ₹1,500 ·/), expect.stringMatching(/^No iShop points bonus on ₹1,000 ·/)]);
-    expect(ishopCash(checked)).toEqual(["5% iCash on ₹1,500", "0.25% iCash on ₹500"]);
+    expect([rewards(checked), money(checked)]).toEqual(["Up to 6X", "Up to 5% iCash"]);
+    expect(voucherFacts(checked, start).notes[0]).toEqual({ label: "Amounts", text: "₹500: 6X or 0.25% iCash · ₹1,000: no benefit · ₹1,500: 6X or 5% iCash" });
   });
 
   it.each(["Online <!----> In-Store", "In-Store <!----> Online"])("says a voucher works both ways whichever iShop lists first: %s", (label) => {
@@ -167,7 +166,7 @@ describe("keeping the iShop catalogue current", () => {
       await before.refreshDetails(catalogue, 1, async () => {}, "ishop", "sample shop");
       const next = await catalogueCrawler(state, pages(() => new Response(list(card("Sample Shop", product, rate), filler(130)))), 0, () => start + 2 * day)
         .refreshStore("ishop", catalogue.stores.ishop);
-      expect(voucherRewards(find(next.rows), today).join()).not.toMatch(/6X/);
+      expect(rewards(find(next.rows))).not.toMatch(/6X/);
     });
 
   it("doesn't reopen a voucher every night because one label can't be read or the list names no amount", async () => {
@@ -196,7 +195,7 @@ describe("keeping the iShop catalogue current", () => {
     const moved = find(catalogue.stores.ishop.rows);
     expect(moved.details).toMatchObject({ stale: true, amounts: [{ value: 500 }, { value: 1000 }] });
     expect(moved.details?.amounts?.some(amount => amount.rate)).toBe(false);
-    expect(voucherRewards(moved, today).join()).not.toMatch(/6X/);
+    expect(rewards(moved)).not.toMatch(/6X/);
     await later.refreshDetails(catalogue, 1, save, "ishop");
     expect(fetchPage.mock.calls.at(-1)?.[0]).toBe(`${URLS.ishop}#sample-shop`);
     expect(find(catalogue.stores.ishop.rows).details?.amounts).toEqual([{ value: 500, rate: { iCash: 1 } }]);

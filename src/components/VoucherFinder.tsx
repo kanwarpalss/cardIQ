@@ -1,111 +1,142 @@
 "use client";
 
-import { useEffect, useState, type ComponentProps } from "react";
-import { fmtDate, fmtRupees } from "@/lib/format";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { fmtDate, fmtShortDay } from "@/lib/format";
 import { istDay } from "@/lib/rewards/dates";
-import { findVouchers, sortChoices, STOREFRONTS, storefrontOf, storefronts, type VoucherCatalogue, type VoucherListing, type VoucherSort } from "@/lib/voucher-finder/catalog";
-import { activeVoucherOffers, ishopCash, voucherRewards } from "@/lib/voucher-finder/comparison";
+import { STOREFRONTS, storefrontOf, storefronts, type Storefront, type VoucherCatalogue } from "@/lib/voucher-finder/catalog";
+import { compareVouchers, sortChoices, type Benefit, type BrandGroup, type ShopRow, type VoucherSort } from "@/lib/voucher-finder/comparison";
 import { Alert } from "./HideAlert";
+import { Arrow, PortalFold, PortalFolds, PortalSelect } from "./PortalBonusPanels";
 
-const PAGE = 24;
-const field = "min-h-11 w-full min-w-0 rounded-lg border border-rim bg-ink px-3 py-2 text-sm text-mist";
+const PAGE = 6;
+const link = "inline-flex min-h-11 items-center gap-1 font-semibold text-teal underline-offset-2 hover:underline xl:min-h-6";
+/** Every row and the header share these columns, so each fact lines up under its name. On a phone a row becomes a card. */
+const columns = "xl:grid xl:grid-cols-[10.25rem_minmax(0,1fr)_1.25rem_minmax(0,1.5fr)_5.9rem_7.4rem_5.4rem_3.5rem_4.6rem] xl:gap-x-2.5 xl:px-3.5";
 const userSettings = "cardiq:voucher-finder";
 const scrollKey = `${userSettings}:scroll`;
 type Settings = { query: string; store: string; sort: VoucherSort };
 
+const MARKS: Record<Storefront, [string, string]> = {
+  ishop: ["i", "bg-plum"], smartbuy: ["SG", "bg-sapphire"], woohoo: ["W", "bg-gold"], gyftr: ["G", "bg-amber"], smartbuyWoohoo: ["SW", "bg-teal"],
+};
+
 function restore(): Settings {
-  const defaults: Settings = { query: "", store: "", sort: "store" };
+  const defaults: Settings = { query: "", store: "", sort: "rewards" };
   if (typeof window === "undefined") return defaults;
   try {
     const saved: Partial<Settings> = JSON.parse(window.sessionStorage.getItem(userSettings) ?? "{}");
     return { query: typeof saved.query === "string" ? saved.query : "", store: storefrontOf(saved.store ?? null) ?? "",
-      sort: saved.sort && Object.hasOwn(sortChoices, saved.sort) ? saved.sort : "store" };
+      sort: saved.sort && Object.hasOwn(sortChoices, saved.sort) ? saved.sort : "rewards" };
   } catch {
     return defaults;
   }
 }
 
-const checked = (value?: string) => value ? fmtDate(istDay(new Date(value))) : "";
+const plural = (n: number, noun: string) => `${n.toLocaleString("en-IN")} ${noun}${n === 1 ? "" : "s"}`;
 
-function FinderSelect({ label, id, children, ...props }: ComponentProps<"select"> & { label: string; id: string }) {
-  return <div className="min-w-0 space-y-1 text-sm font-semibold">
-    <label className="block" htmlFor={id}>{label}</label>
-    <div className="relative">
-      <select {...props} id={id} className={`${field} h-11 appearance-none pr-9`}>{children}</select>
-      <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 grid place-items-center">⌄</span>
-    </div>
+function BenefitCell({ name, benefit, best, tint }: { name: string; benefit: Benefit; best: boolean; tint: [phone: string, laptop: string] }) {
+  return <div className={`min-w-0 rounded-lg px-2.5 py-2 xl:rounded-none xl:bg-transparent xl:p-0 ${best ? tint[0] : "bg-ink"}`}>
+    <dt className="text-xs font-semibold xl:sr-only">{name}</dt>
+    <dd>
+      <span className={benefit.rank > 0 ? `inline-block text-lg font-bold leading-snug xl:text-base ${best ? `${tint[1]} xl:-ml-2 xl:rounded-md xl:px-2` : ""}` : "text-sm"}>
+        {benefit.value}</span>{best && <span className="sr-only"> (best here)</span>}
+      {benefit.how && <span className="block break-words text-[0.8125rem] leading-snug">{benefit.how}</span>}
+    </dd>
   </div>;
 }
 
-function VoucherResult({ row, listedAt, now }: { row: VoucherListing; listedAt?: string; now: number }) {
-  const details = row.details;
-  const range = details?.range;
-  const amounts = details?.amounts ?? [];
-  const checkedAt = details?.checkedAt;
-  const stock = amounts.some(amount => amount.stock);
-  const offers = activeVoucherOffers(row, now);
-  const rewards = voucherRewards(row, istDay(new Date(now)));
-  const cash = ishopCash(row);
-  const detailLines = [
-    details?.validity ? `Validity ${details.validity}` : undefined, details?.redemption, details?.restrictions].filter(Boolean);
-  return <li className="grid gap-2 rounded-xl border border-rim bg-surface p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)_auto] sm:gap-4 sm:p-4">
-    <div className="min-w-0">
-      <h3 className="break-words font-semibold text-mist">{row.name}</h3>
-      <p className="mt-1 text-sm font-medium text-teal">{STOREFRONTS[row.store].name}</p>
-      <p className="mt-1 text-xs text-mist">{row.evidence === "purchase history" ? `Seen in your receipts · ${row.unlisted ? "Not on iShop’s list now" : "Stock unchecked"}` :
-        row.evidence === "bank terms" ? "Bank-published listing · Stock unchecked" :
-        checkedAt && stock ? `Stock checked ${checked(checkedAt)}` : row.evidence === "index" ? "Product link found · Stock unchecked" : "Listed · Stock unchecked"}</p>
-      {row.previouslyBoughtAt && <p className="mt-1 text-xs">Last bought {checked(row.previouslyBoughtAt)}</p>}
-    </div>
-    <div className="min-w-0 space-y-1 text-sm text-mist">
-      {range && <p className="font-medium">{fmtRupees(range.min)}–{fmtRupees(range.max)} voucher value</p>}
-      {amounts.length > 0 && <ul className="flex flex-wrap gap-x-3 gap-y-1" aria-label="Voucher amounts">
-        {amounts.slice().sort((a, b) => a.value - b.value).map((amount, index) => <li key={`${amount.value}-${index}`}>
-          {fmtRupees(amount.value)}{amount.stock === "sold out" ? " · sold out when checked" : ""}
-        </li>)}
-      </ul>}
-      <div className="rounded-lg bg-ink px-3 py-2">
-        <p className="font-semibold">Upfront offers and fees</p>
-        {offers.length > 0 ? <ul className="space-y-1.5">{offers.map((offer, index) => {
-          const type = offer.kind === "upfront" ? "Upfront discount" : offer.kind === "cashback" ? "Cashback later" : "Advertised offer";
-          return <li key={index} className="break-words">
-            <span className="font-medium">{type} · {offer.label}</span>
-            {offer.checkout === "instadeal" && <span> · Insta Deals</span>}
-            {offer.checkout === "accelerated" && <span> · Accelerated Rewards</span>}
-            {!!offer.amounts?.length && <span> · {offer.amounts.slice().sort((a, b) => a - b).map(fmtRupees).join(", ")} vouchers</span>}
-            {offer.terms && <span className="block">{offer.terms}</span>}
-          </li>;
-        })}</ul> : details?.offer ? <p className="break-words">{details.offer}</p> :
-          <p>{checkedAt ? "No upfront discount published on this product page" : "Upfront discount unchecked"}</p>}
-        {details?.fee && <p className="font-medium">Processing fee · {details.fee}</p>}
+function Fact({ name, children }: { name: string; children: ReactNode }) {
+  return <div className="min-w-0 text-sm"><dt className="text-xs font-semibold xl:sr-only">{name}</dt><dd className="break-words">{children}</dd></div>;
+}
+
+const Note = ({ name, children }: { name: string; children: ReactNode }) => <div className={`grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 ${columns}`}>
+  <dt className="font-semibold">{name}</dt><dd className="break-words xl:col-span-8">{children}</dd></div>;
+
+const OpenLink = ({ url, what, className = "" }: { url: string; what: string; className?: string }) =>
+  <a className={`${link} ${className}`} href={url} target="_blank" rel="noopener noreferrer">Open<span aria-hidden="true">↗</span><span className="sr-only"> {what}</span></a>;
+
+function Shop({ shop: { facts, more }, group }: { shop: ShopRow; group: BrandGroup }) {
+  const [open, setOpen] = useState(false);
+  const panel = useId(), { row } = facts, store = STOREFRONTS[row.store].name, [initial, colour] = MARKS[row.store];
+  const extra = more.length + facts.notes.length + (row.source ? 1 : 0);
+  const best = (side: "rewards" | "money", top: number) => !facts.soldOut && facts[side].rank > 0 && facts[side].rank === top;
+  return <li className="rounded-xl border border-rim bg-surface p-3 xl:rounded-none xl:border-0 xl:border-t xl:border-wire xl:p-0">
+    <div className={`${columns} xl:items-center xl:py-3`}>
+      <div className="flex items-center justify-between gap-2 xl:col-start-1 xl:row-span-2 xl:row-start-1">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span aria-hidden="true" className={`grid size-[1.875rem] shrink-0 place-items-center rounded-lg text-[0.8125rem] font-bold text-white ${colour}`}>{initial}</span>
+          <div className="min-w-0">
+            <h4 className="break-words text-[0.9375rem] font-bold leading-tight">{store}</h4>
+            {facts.tags.length > 0 && <p className="mt-1 flex flex-wrap gap-1">{facts.tags.map(tag =>
+              <span key={tag} className={`rounded-md px-1.5 py-0.5 text-xs font-semibold ${tag === "Sold out" ? "bg-ruby/15" : "bg-raised"}`}>{tag}</span>)}</p>}
+          </div>
+        </div>
+        <OpenLink url={row.url} what={`${row.name} on ${store}`} className="xl:hidden" />
       </div>
-      <div className="rounded-lg bg-sage px-3 py-2">
-        <p className="font-semibold">Card rewards</p>
-        <ul>{rewards.map(reward => <li key={reward}>{reward}</li>)}</ul>
-        {!!details?.acceleratedAmounts?.length && details.acceleratedAmounts.length !== amounts.filter(amount => amount.stock === "available").length &&
-          <p>Accelerated amounts checked · {details.acceleratedAmounts.slice().sort((a, b) => a - b).map(fmtRupees).join(", ")}</p>}
-      </div>
-      {cash.length > 0 && <div className="rounded-lg bg-sage px-3 py-2">
-        <p className="font-semibold">Or pay by ICICI Net Banking</p>
-        <ul>{cash.map(line => <li key={line}>{line}</li>)}</ul>
-        <p>Replaces card points. iCash is spent on iShop.</p>
-      </div>}
-      {details?.monthlyLimit && <p>{fmtRupees(details.monthlyLimit)} monthly voucher limit{row.store === "ishop" && " in ICICI’s FAQ"}
-        {row.store === "ishop" && amounts.some(amount => amount.value > details.monthlyLimit!) && " · iShop sells bigger vouchers, so confirm at checkout"}</p>}
-      {detailLines.length > 0 && <details>
-        <summary className="min-h-11 py-2 font-medium text-teal">Voucher terms</summary>
-        <ul className="space-y-1">{detailLines.map(line => <li key={line} className="break-words">{line}</li>)}</ul>
-      </details>}
-      {checkedAt && !stock && <p className="text-xs">Product page checked {checked(checkedAt)}</p>}
-      {!checkedAt && listedAt && row.evidence !== "purchase history" && <p className="text-xs">{row.evidence === "bank terms" ? "Bank source" : "Storefront"} checked {checked(listedAt)}</p>}
+      <dl className="mt-2 xl:contents">
+        <div className="grid grid-cols-[minmax(0,1fr)_1.25rem_minmax(0,1fr)] items-stretch gap-1 xl:contents">
+          <div className="grid xl:row-span-2"><BenefitCell name="Accelerated Rewards" benefit={facts.rewards} best={best("rewards", group.bestRewards)} tint={["bg-emerald/20", "xl:bg-emerald/20"]} /></div>
+          <div className="grid place-items-center text-[0.8125rem] font-semibold xl:row-span-2">{facts.rewards.rank > 0 && facts.money.rank > 0 ? "or" : ""}</div>
+          <div className="grid xl:row-span-2"><BenefitCell name="Money Off" benefit={facts.money} best={best("money", group.bestMoney)} tint={["bg-gold/20", "xl:bg-gold/20"]} /></div>
+        </div>
+        <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 min-[480px]:grid-cols-4 xl:contents">
+          <div className="xl:row-span-2"><Fact name="Works">{facts.works}</Fact></div>
+          <div className="xl:row-span-2"><Fact name="Amounts">{facts.amounts}</Fact></div>
+          <div className="xl:row-span-2"><Fact name="Valid">{facts.valid}</Fact></div>
+          <div className="xl:row-span-2"><Fact name="Checked">{facts.checkedAt ? fmtShortDay(istDay(new Date(facts.checkedAt))) : "Not yet"}</Fact></div>
+        </div>
+      </dl>
+      <OpenLink url={row.url} what={`${row.name} on ${store}`} className={`hidden text-sm xl:col-start-9 xl:row-start-1 xl:inline-flex ${extra ? "" : "xl:row-span-2"}`} />
+      {extra > 0 && <button type="button" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)} className={`${link} -mb-2 mt-1 text-sm xl:col-start-9 xl:row-start-2 xl:m-0`}>
+        {more.length ? `${more.length} more` : "Details"}<span className="sr-only"> from {store}</span><Arrow className={open ? "rotate-180" : ""} /></button>}
     </div>
-    <div className="flex flex-wrap gap-x-3 sm:flex-col">
-      <a className="inline-flex min-h-11 items-center font-medium text-teal underline underline-offset-2" href={row.url} target="_blank" rel="noopener noreferrer">
-        {row.store === "ishop" ? "Open iShop" : "View voucher"}<span className="sr-only"> for {row.name} on {STOREFRONTS[row.store].name}</span>
-      </a>
-      {row.source && <a className="inline-flex min-h-11 items-center text-sm text-teal underline underline-offset-2" href={row.source} target="_blank" rel="noopener noreferrer">Bank source</a>}
-    </div>
+    {open && <div id={panel} className="mt-2 space-y-3 rounded-lg bg-ink p-3 text-sm xl:mt-0 xl:space-y-2 xl:rounded-none xl:border-t xl:border-wire xl:px-0 xl:py-2.5">
+      {more.length > 0 && <ul className="divide-y divide-wire">{more.map(line =>
+        <li key={line.id} className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 py-1.5 xl:py-1 ${columns}`}>
+          <b>{line.value}</b>
+          <span className="col-start-1 break-words xl:col-span-4 xl:col-start-2">{line.how}</span>
+          <span className="col-start-1 xl:col-span-3 xl:col-start-6">{line.amounts}</span>
+          <OpenLink url={line.url} what={`${line.value} ${line.how} on ${store}`} className="col-start-2 row-span-3 row-start-1 xl:col-start-9 xl:row-span-1" />
+        </li>)}</ul>}
+      {(facts.notes.length > 0 || row.source) && <dl className="space-y-1.5">
+        {facts.notes.map(note => <Note key={note.label} name={note.label}>{note.text}</Note>)}
+        {row.source && <Note name="Source"><a className="text-teal underline underline-offset-2" href={row.source} target="_blank" rel="noopener noreferrer">ICICI’s iShop page</a></Note>}
+      </dl>}
+    </div>}
   </li>;
+}
+
+function Results({ groups, found, query }: { groups: BrandGroup[]; found: number; query: string }) {
+  const single = groups.length === 1 ? groups[0] : undefined;
+  return <>
+    <h2 aria-live="polite" className="flex flex-wrap items-baseline gap-x-2.5 font-serif text-2xl font-bold">{single ? single.brand : `“${query}”`}
+      <span className="font-sans text-sm font-medium">{single ? plural(single.shops.length, "shop") : plural(found, "voucher")}</span></h2>
+    <div className="xl:overflow-hidden xl:rounded-xl xl:border xl:border-rim xl:bg-surface">
+      <div aria-hidden="true" className={`hidden items-end bg-raised py-2.5 text-[0.8125rem] font-semibold leading-tight ${columns}`}>
+        <span>Shop</span><span>Accelerated Rewards</span><span className="text-center">or</span><span>Money Off</span><span>Works</span><span>Amounts</span><span>Valid</span><span>Checked</span><span />
+      </div>
+      <div className="space-y-5 xl:space-y-0">{groups.map(group => <section key={group.id} aria-label={group.brand}>
+        {!single && <h3 className="mb-2 flex items-baseline gap-2 font-serif text-lg font-bold xl:mb-0 xl:border-t xl:border-rim xl:bg-sage xl:px-3.5 xl:py-2">{group.brand}
+          <span className="font-sans text-sm font-medium">{plural(group.shops.length, "shop")}</span></h3>}
+        <ul className="space-y-2 xl:space-y-0">{group.shops.map(shop => <Shop key={`${shop.facts.row.store}/${shop.facts.row.id}`} shop={shop} group={group} />)}</ul>
+      </section>)}</div>
+    </div>
+  </>;
+}
+
+function Coverage({ catalogue, stores }: { catalogue: VoucherCatalogue; stores: readonly Storefront[] }) {
+  return <PortalFolds><PortalFold title="Where these come from">
+    <ul className="divide-y divide-wire">{stores.map(store => {
+      const entry = catalogue.stores[store], partial = store === "ishop" && !entry?.rows.some(row => row.evidence === "catalogue");
+      return <li key={store} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 py-1 sm:grid-cols-[11rem_8rem_minmax(0,1fr)]">
+        <a className="font-semibold text-teal underline underline-offset-2" href={STOREFRONTS[store].url} target="_blank" rel="noopener noreferrer">{STOREFRONTS[store].name}</a>
+        <span>{entry ? plural(entry.rows.length, "voucher") : "None yet"}</span>
+        <span className="col-span-full sm:col-span-1">{[entry?.checkedAt ? `List checked ${fmtDate(istDay(new Date(entry.checkedAt)))}` : "List not checked", partial && "part of the list only",
+          entry?.historyUnavailable && "your past purchases couldn’t be loaded"].filter(Boolean).join(" · ")}</span>
+        {entry?.error && <p className="col-span-full">{entry.error}</p>}
+      </li>;
+    })}</ul>
+  </PortalFold></PortalFolds>;
 }
 
 export default function VoucherFinder() {
@@ -158,53 +189,35 @@ export default function VoucherFinder() {
     catch { /* Search still works when this browser disallows session storage. */ }
   }
 
-  const query = settings.query.trim(), store = storefrontOf(settings.store);
-  const results = catalogue && query ? findVouchers(catalogue, query, store, settings.sort) : [];
-  const stores = store ? [store] : storefronts;
+  const query = settings.query.trim(), store = storefrontOf(settings.store), stores = store ? [store] : storefronts;
+  const groups = catalogue && query ? compareVouchers(catalogue, query, store, settings.sort, now) : [];
   const total = stores.reduce((count, source) => count + (catalogue?.stores[source]?.rows.length ?? 0), 0);
-  const ishopListed = catalogue?.stores.ishop?.rows.filter(row => row.evidence === "catalogue").length ?? 0;
   const trouble = stores.some(source => Boolean(catalogue?.stores[source]?.checkedAt && catalogue.stores[source]?.error));
 
   return <section aria-label="Find vouchers" className="space-y-4">
-    <div className="grid gap-3 rounded-2xl border border-rim bg-sage p-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
-      <label className="min-w-0 space-y-1 text-sm font-semibold"><span>Search brand</span>
-        <input value={settings.query} onChange={event => change({ query: event.target.value })} maxLength={120} type="search" className={field} placeholder="Try Flipkart or Swiggy" />
-      </label>
-      <FinderSelect label="Storefront" id="voucher-finder-store" value={settings.store} onChange={event => change({ store: event.target.value })}>
-        <option value="">All storefronts</option>
+    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+      <input value={settings.query} onChange={event => change({ query: event.target.value })} maxLength={120} type="search" aria-label="Search brand" placeholder="Search a brand, like Flipkart"
+        className="h-11 w-full min-w-0 rounded-lg border border-rim bg-surface px-3 text-sm text-mist sm:col-span-2 xl:col-span-1" />
+      <PortalSelect aria-label="Shop" value={settings.store} onChange={event => change({ store: event.target.value })}>
+        <option value="">All shops</option>
         {storefronts.map(source => <option key={source} value={source}>{STOREFRONTS[source].name}</option>)}
-      </FinderSelect>
-      <FinderSelect label="Sort by" id="voucher-finder-sort" value={settings.sort} onChange={event => change({ sort: event.target.value as VoucherSort })}>
+      </PortalSelect>
+      <PortalSelect aria-label="Sort by" value={settings.sort} onChange={event => change({ sort: event.target.value as VoucherSort })}>
         {Object.entries(sortChoices).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </FinderSelect>
+      </PortalSelect>
     </div>
     {error && <Alert id="voucher-finder-load" what="voucher catalogue error" quiet={<p>Voucher listings couldn’t be loaded.</p>} className="rounded-lg border border-rim p-3">
       {error} <button type="button" className="min-h-11 px-2 font-semibold text-teal" onClick={() => { setError(""); setReload(reload + 1); }}>Try again</button>
     </Alert>}
     {!catalogue && !error && <p role="status">Loading saved vouchers…</p>}
     {catalogue && <>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-2">
-        <p aria-live="polite" className="font-semibold">{query ? `${results.length} ${results.length === 1 ? "listing" : "listings"} for “${query}”` : `${total.toLocaleString("en-IN")} saved listings`}</p>
-        <details className="text-sm text-mist">
-          <summary className="min-h-11 py-2 font-medium text-teal">Storefront coverage</summary>
-          <ul className="space-y-2 pb-2">{stores.map(source => {
-            const entry = catalogue.stores[source];
-            return <li key={source}>
-              <a className="font-medium text-teal underline underline-offset-2" href={STOREFRONTS[source].url} target="_blank" rel="noopener noreferrer">{STOREFRONTS[source].name}</a>
-              {entry?.checkedAt ? ` · ${source === "ishop" && ishopListed ? `${ishopListed} listings` : `${entry.rows.length} ${source === "ishop" ? "bank listings and purchase history" : "listings"}`} · ${checked(entry.checkedAt)}` : " · Catalogue unchecked"}
-              {source === "ishop" && !ishopListed && " · Partial coverage, stock unchecked"}
-              {entry?.historyUnavailable && <p>iShop purchase history couldn’t be loaded.</p>}
-              {entry?.error && <p>{entry.error}</p>}
-            </li>;
-          })}</ul>
-        </details>
-      </div>
-      {query && stores.includes("ishop") && !ishopListed && <p className="text-sm">iShop coverage is partial. Results come from ICICI’s published offers and your purchase history.</p>}
-      {trouble && <Alert id="voucher-finder-source" what="voucher storefront refresh" quiet={<p className="text-sm">Some storefront checks are pending.</p>} className="rounded-lg border border-rim p-3 text-sm">Some checks couldn’t finish. Saved offers retain their original dates.</Alert>}
-      {query && !results.length && <p className="rounded-xl border border-rim bg-surface p-4 text-sm">No saved listings match. Open Storefront coverage to see which catalogues cardIQ could check.</p>}
-      {results.length > 0 && <ul className="space-y-2" aria-label="Voucher results">{results.slice(0, limit).map(row =>
-        <VoucherResult key={`${row.store}/${row.id}`} row={row} listedAt={catalogue.stores[row.store]?.checkedAt} now={now} />)}</ul>}
-      {results.length > limit && <button type="button" className="min-h-11 rounded-lg border border-rim px-3 py-2 font-medium text-teal" onClick={() => setLimit(limit + PAGE)}>Show more vouchers</button>}
+      {trouble && <Alert id="voucher-finder-source" what="voucher storefront refresh" quiet={<p className="text-sm">Some shop checks are pending.</p>} className="rounded-lg border border-rim p-3 text-sm">Some shops couldn’t be checked last time. Each row shows the day it was last read.</Alert>}
+      {!query && <p>Search a brand to compare {plural(total, "voucher")} {store ? `at ${STOREFRONTS[store].name}` : `across ${storefronts.length} shops`}.</p>}
+      {query && !groups.length && <p className="rounded-xl border border-rim bg-surface px-3 py-3.5">No voucher found for “{query}”{store ? ` at ${STOREFRONTS[store].name}` : ""}. Try part of the name.
+        {store && <> <button type="button" className={link} onClick={() => change({ store: "" })}>Search all shops</button></>}</p>}
+      {groups.length > 0 && <Results groups={groups.slice(0, limit)} found={groups.length} query={query} />}
+      {groups.length > limit && <button type="button" className="min-h-11 rounded-lg border border-rim bg-surface px-3.5 py-2 font-semibold text-teal" onClick={() => setLimit(groups.length)}>Show {plural(groups.length - limit, "more voucher")}</button>}
+      <Coverage catalogue={catalogue} stores={stores} />
     </>}
   </section>;
 }
